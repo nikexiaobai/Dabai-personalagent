@@ -1,0 +1,146 @@
+import { useEffect, useState } from 'react';
+import { ArrowRight, Box, Cpu, RefreshCw, ShieldCheck, Wrench } from 'lucide-react';
+import type { SystemHealth } from '@dabai/shared';
+import { getSystemHealth } from '../api/chat';
+import './ToolsPage.scss';
+
+interface ToolsPageProps {
+  onGoChat: () => void;
+}
+
+const SANDBOX_LABEL: Record<SystemHealth['sandbox'], string> = {
+  e2b: 'E2B 云沙箱（零密钥隔离）',
+  docker: '本地 Docker 沙箱',
+  off: '已关闭',
+};
+
+const RISK_LABEL: Record<string, string> = {
+  L0: 'L0 只读安全',
+  L1: 'L1 本地幂等',
+  L2: 'L2 隔离沙箱',
+  L3: 'L3 高危审批',
+};
+
+export function ToolsPage({ onGoChat }: ToolsPageProps) {
+  const [health, setHealth] = useState<SystemHealth | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const data = await getSystemHealth();
+      setHealth(data);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '无法获取运行态信息');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  return (
+    <main className="tools-page">
+      <div className="tools-page__inner">
+        <div className="tools-page__head">
+          <div>
+            <h1>工具与沙箱</h1>
+            <p>查看当前模型引擎、零密钥隔离沙箱状态以及已装配的全部工具能力。</p>
+          </div>
+          <div className="tools-page__head-actions">
+            <button type="button" onClick={() => void load()} className="tools-page__ghost-btn">
+              <RefreshCw size={14} className={loading ? 'tools-page__spin' : ''} />
+              <span>刷新状态</span>
+            </button>
+            <button type="button" onClick={onGoChat} className="tools-page__primary-btn">
+              <span>去对话调用</span>
+              <ArrowRight size={14} />
+            </button>
+          </div>
+        </div>
+
+        {error && <div className="tools-page__error">{error}</div>}
+
+        {health && (
+          <>
+            {/* Status overview */}
+            <section className="tools-page__stats">
+              <div className="tools-page__stat">
+                <div className="tools-page__stat-label">
+                  <Cpu size={14} /> 主对话模型
+                </div>
+                <div className="tools-page__stat-value">{health.model}</div>
+                <div className="tools-page__stat-sub">
+                  {health.mode === 'llm' ? '真实模型在线' : '本地模拟模式'}
+                </div>
+              </div>
+
+              <div className="tools-page__stat">
+                <div className="tools-page__stat-label">
+                  <Wrench size={14} /> 工具调度模型
+                </div>
+                <div className="tools-page__stat-value">{health.toolModel}</div>
+                <div className="tools-page__stat-sub">引擎：{health.runtime}</div>
+              </div>
+
+              <div className="tools-page__stat">
+                <div className="tools-page__stat-label">
+                  <Box size={14} /> 执行沙箱（runner）
+                </div>
+                <div className="tools-page__stat-value">{SANDBOX_LABEL[health.sandbox]}</div>
+                <div className="tools-page__stat-sub">零明文密钥 · 仅与 brain 通信</div>
+              </div>
+
+              <div className="tools-page__stat">
+                <div className="tools-page__stat-label">
+                  <ShieldCheck size={14} /> 已加载资产
+                </div>
+                <div className="tools-page__stat-value">{health.tools.length} 项工具</div>
+                <div className="tools-page__stat-sub">
+                  {health.memories} 条长期记忆 · {health.agents} 个助手角色
+                </div>
+              </div>
+            </section>
+
+            {/* Tool catalog */}
+            <h2 className="tools-page__section-title">已装配工具清单</h2>
+            <section className="tools-page__grid">
+              {health.tools.map((tool) => {
+                const props =
+                  (tool.parameters?.properties as Record<string, { description?: string }> | undefined) ??
+                  {};
+                const propEntries = Object.entries(props);
+
+                return (
+                  <article key={tool.name} className="tools-page__card">
+                    <div className="tools-page__card-top">
+                      <code>{tool.name}</code>
+                      <span className={`tools-page__risk tools-page__risk--${tool.riskTier}`}>
+                        {RISK_LABEL[tool.riskTier] ?? tool.riskTier}
+                      </span>
+                    </div>
+                    <p className="tools-page__desc">{tool.description}</p>
+                    {propEntries.length > 0 && (
+                      <div className="tools-page__params">
+                        {propEntries.map(([k, v]) => (
+                          <div key={k} className="tools-page__param">
+                            <code>{k}</code>
+                            <span>{v.description || '参数'}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </section>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}

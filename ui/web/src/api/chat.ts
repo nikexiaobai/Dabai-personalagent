@@ -2,9 +2,13 @@ import type {
   AgentEvent,
   AgentProfile,
   GlobalEvent,
+  MemoryDetail,
+  MemoryMeta,
   SendPromptRequest,
   SessionSummary,
+  SystemHealth,
   UpsertAgentRequest,
+  UpsertMemoryRequest,
 } from '@dabai/shared';
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -67,6 +71,29 @@ export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () =>
     es.close();
   };
 }
+
+// ==================== 系统与记忆 ====================
+
+export const getSystemHealth = (): Promise<SystemHealth> => jsonFetch<SystemHealth>('/api/health');
+
+export const listMemories = async (): Promise<MemoryMeta[]> =>
+  (await jsonFetch<{ memories: MemoryMeta[] }>('/api/memories')).memories;
+
+export const getMemoryDetail = (uri: string): Promise<MemoryDetail> =>
+  jsonFetch<MemoryDetail>(`/api/memories/detail?uri=${encodeURIComponent(uri)}`);
+
+export const saveMemory = async (body: UpsertMemoryRequest): Promise<MemoryMeta> =>
+  (
+    await jsonFetch<{ memory: MemoryMeta }>('/api/memories', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).memory;
+
+export const deleteMemory = async (uri: string): Promise<void> => {
+  await jsonFetch(`/api/memories?uri=${encodeURIComponent(uri)}`, { method: 'DELETE' });
+};
 
 // ==================== 会话（Sessions） ====================
 

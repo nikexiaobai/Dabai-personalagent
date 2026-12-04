@@ -105,6 +105,41 @@ export interface MemoryMeta {
   updatedAt: string;
 }
 
+export interface MemoryDetail {
+  meta: MemoryMeta;
+  content: string;
+}
+
+export interface UpsertMemoryRequest {
+  uri: string;
+  scene: MemoryScene;
+  tier: MemoryTier;
+  summary: string;
+  body: string;
+  expectedVersion?: number;
+  expiresAt?: string | null;
+}
+
+export interface SystemToolInfo {
+  name: string;
+  riskTier: RiskTier;
+  description: string;
+  parameters?: Record<string, unknown>;
+}
+
+export interface SystemHealth {
+  ok: boolean;
+  service: string;
+  runtime: string;
+  mode: 'llm' | 'mock';
+  model: string;
+  toolModel: string;
+  sandbox: SandboxProviderType;
+  agents: number;
+  memories: number;
+  tools: SystemToolInfo[];
+}
+
 export interface SandboxExecResult {
   sandboxId: string;
   provider: Exclude<SandboxProviderType, 'off'>;

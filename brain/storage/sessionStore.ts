@@ -648,4 +648,9 @@ export const sessionStore = {
   bumpMemoryHit(uri: string): void {
     db.prepare(`UPDATE memory_meta SET hit_count = hit_count + 1 WHERE uri = ?`).run(uri);
   },
+
+  deleteMemoryMeta(uri: string): boolean {
+    db.prepare(`DELETE FROM memory_fts WHERE uri = ?`).run(uri);
+    return Number(db.prepare(`DELETE FROM memory_meta WHERE uri = ?`).run(uri).changes) > 0;
+  },
 };

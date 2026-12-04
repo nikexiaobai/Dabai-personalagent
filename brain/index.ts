@@ -1,9 +1,15 @@
-import type { AgentEvent, GlobalEvent, SendPromptRequest, UpsertAgentRequest } from '@dabai/shared';
+import type {
+  AgentEvent,
+  GlobalEvent,
+  SendPromptRequest,
+  UpsertAgentRequest,
+  UpsertMemoryRequest,
+} from '@dabai/shared';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
-import { ensureMemoryStore } from './memory/store.ts';
+import { deleteMemory, ensureMemoryStore, readMemory, upsertMemory } from './memory/store.ts';
 import { sessionRuntime } from './session/runtime.ts';
 import { startAgentScheduler } from './session/scheduler.ts';
 import { tools } from './skills/registry.ts';
@@ -39,7 +45,12 @@ app.get('/api/health', (c) => {
     sandbox: sandbox.provider,
     agents: sessionRuntime.listAgents().length,
     memories: sessionStore.listMemoryMeta().length,
-    tools: tools.map((t) => ({ name: t.name, riskTier: t.riskTier, description: t.description })),
+    tools: tools.map((t) => ({
+      name: t.name,
+      riskTier: t.riskTier,
+      description: t.description,
+      parameters: t.parameters,
+    })),
   });
 });
 
@@ -119,6 +130,50 @@ app.get('/api/events', (c) => {
 app.get('/api/memories', (c) => {
   ensureMemoryStore();
   return c.json({ memories: sessionStore.listMemoryMeta() });
+});
+
+app.get('/api/memories/detail', (c) => {
+  const uri = c.req.query('uri')?.trim();
+  if (!uri) return c.json({ error: '缺少 uri 参数' }, 400);
+  try {
+    const { meta, content } = readMemory(uri, { trackHit: false });
+    if (!meta) return c.json({ error: '记忆不存在' }, 404);
+    return c.json({ meta, content });
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : '读取记忆失败' }, 404);
+  }
+});
+
+app.put('/api/memories', async (c) => {
+  const body = await c.req.json<Partial<UpsertMemoryRequest>>().catch(() => null);
+  if (!body?.uri?.trim() || !body.scene || !body.tier || !body.summary?.trim() || typeof body.body !== 'string') {
+    return c.json({ error: 'uri、scene、tier、summary、body 不能为空' }, 400);
+  }
+  try {
+    const memory = upsertMemory({
+      uri: body.uri.trim(),
+      scene: body.scene,
+      tier: body.tier,
+      summary: body.summary.trim(),
+      body: body.body,
+      expectedVersion: body.expectedVersion,
+      expiresAt: body.expiresAt ?? null,
+    });
+    return c.json({ memory });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '保存记忆失败';
+    return c.json({ error: msg }, msg.includes('CAS') ? 409 : 400);
+  }
+});
+
+app.delete('/api/memories', (c) => {
+  const uri = c.req.query('uri')?.trim();
+  if (!uri) return c.json({ error: '缺少 uri 参数' }, 400);
+  try {
+    return c.json({ deleted: deleteMemory(uri) });
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : '删除记忆失败' }, 400);
+  }
 });
 
 app.get('/api/sessions', (c) => {

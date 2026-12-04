@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { MemoryMeta, MemoryScene, MemoryTier } from '@dabai/shared';
 import { sessionStore } from '../storage/sessionStore.ts';
@@ -135,13 +135,27 @@ export function appendMemoryBullet(params: {
   });
 }
 
-export function readMemory(uri: string): { meta: MemoryMeta | null; content: string } {
+export function readMemory(
+  uri: string,
+  options?: { trackHit?: boolean },
+): { meta: MemoryMeta | null; content: string } {
   ensureMemoryStore();
   const file = uriToFilePath(uri);
   if (!existsSync(file)) throw new Error(`未找到记忆条目：${uri}`);
-  sessionStore.bumpMemoryHit(uri);
+  if (options?.trackHit !== false) {
+    sessionStore.bumpMemoryHit(uri);
+  }
   const meta = sessionStore.listMemoryMeta().find((m) => m.uri === uri) ?? null;
   return { meta, content: readFileSync(file, 'utf8') };
+}
+
+export function deleteMemory(uri: string): boolean {
+  ensureMemoryStore();
+  const file = uriToFilePath(uri);
+  if (existsSync(file)) {
+    unlinkSync(file);
+  }
+  return sessionStore.deleteMemoryMeta(uri);
 }
 
 export function searchMemory(query: string): MemoryMeta[] {

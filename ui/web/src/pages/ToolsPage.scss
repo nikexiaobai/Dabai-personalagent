@@ -1,0 +1,244 @@
+@use '../styles/tokens' as *;
+
+.tools-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: calc(4.75rem + env(safe-area-inset-top)) 1.5rem 2.5rem;
+  background: $bg-canvas;
+
+  @media (max-width: $bp-mobile) {
+    padding: calc(4.25rem + env(safe-area-inset-top)) 0.9rem 2rem;
+  }
+
+  &__inner {
+    max-width: 62rem;
+    margin: 0 auto;
+  }
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+    }
+
+    p {
+      margin: 0.3rem 0 0;
+      font-size: 0.85rem;
+      color: $ink-muted;
+    }
+  }
+
+  &__head-actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  &__error {
+    margin-top: 1rem;
+    padding: 0.65rem 0.95rem;
+    font-size: 0.8rem;
+    color: #991b1b;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: $radius-md;
+  }
+
+  &__stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.85rem;
+    margin-top: 1.25rem;
+
+    @media (max-width: 900px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    @media (max-width: 520px) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  &__stat {
+    padding: 0.95rem 1.05rem;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-lg;
+    box-shadow: $shadow-xs;
+  }
+
+  &__stat-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.74rem;
+    color: $ink-muted;
+  }
+
+  &__stat-value {
+    margin-top: 0.45rem;
+    overflow: hidden;
+    font-size: 0.94rem;
+    font-weight: 600;
+    color: $ink-primary;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__stat-sub {
+    margin-top: 0.25rem;
+    font-size: 0.72rem;
+    color: $ink-muted;
+  }
+
+  &__section-title {
+    margin: 1.65rem 0 0.85rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: $ink-secondary;
+  }
+
+  &__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem;
+
+    @media (max-width: 760px) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  &__card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 1.05rem 1.15rem;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-lg;
+    box-shadow: $shadow-xs;
+  }
+
+  &__card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+
+    code {
+      font-family: $font-mono;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: $ink-primary;
+    }
+  }
+
+  &__risk {
+    flex-shrink: 0;
+    padding: 0.1rem 0.5rem;
+    font-size: 0.68rem;
+    font-weight: 600;
+    border-radius: $radius-full;
+
+    &--L0 {
+      color: #0f766e;
+      background: rgba(15, 118, 110, 0.1);
+    }
+
+    &--L1 {
+      color: $ink-secondary;
+      background: $bg-user-bubble;
+    }
+
+    &--L2,
+    &--L3 {
+      color: #b45309;
+      background: $accent-warm-soft;
+    }
+  }
+
+  &__desc {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: $ink-secondary;
+  }
+
+  &__params {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-top: 0.2rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid $border-subtle;
+  }
+
+  &__param {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    font-size: 0.74rem;
+    color: $ink-muted;
+
+    code {
+      flex-shrink: 0;
+      padding: 0.05rem 0.35rem;
+      font-family: $font-mono;
+      font-size: 0.72rem;
+      color: $ink-primary;
+      background: $bg-canvas;
+      border-radius: 5px;
+    }
+  }
+
+  &__primary-btn,
+  &__ghost-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.46rem 0.9rem;
+    font-size: 0.8rem;
+    font-weight: 500;
+    border-radius: $radius-full;
+    transition: opacity $ease, background $ease;
+  }
+
+  &__primary-btn {
+    color: $white;
+    background: $ink-primary;
+    border: none;
+
+    &:hover {
+      opacity: 0.88;
+    }
+  }
+
+  &__ghost-btn {
+    color: $ink-secondary;
+    background: transparent;
+    border: 1px solid $border-default;
+
+    &:hover {
+      color: $ink-primary;
+      background: $bg-hover;
+    }
+  }
+
+  &__spin {
+    animation: toolsSpin 900ms linear infinite;
+  }
+}
+
+@keyframes toolsSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
