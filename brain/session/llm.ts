@@ -1,4 +1,5 @@
 import type { AgentTool } from '../skills/registry.ts';
+import { getLLMConfig } from '../vault/secrets.ts';
 
 export type WireMessage =
   | { role: 'system' | 'user'; content: string }
@@ -17,6 +18,18 @@ export interface ParsedToolCall {
 }
 
 const FALLBACK_SESSION = `dabai-${crypto.randomUUID()}`;
+
+function buildHeaders(apiKey: string, baseUrl: string, sessionId?: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+    'User-Agent': 'dabai-brain/0.3',
+  };
+  if (baseUrl.includes('opencode.ai')) {
+    headers['x-opencode-session'] = sessionId || FALLBACK_SESSION;
+  }
+  return headers;
+}
 
 function parseArgs(raw: string): Record<string, unknown> {
   try {
@@ -53,6 +66,9 @@ async function mockStream(
   return { content: text, toolCalls: [], finishReason: 'stop' };
 }
 
+/**
+ * 主对话模型流式调用（含 Tool Calling 流式组装与完整结束校验）
+ */
 export async function streamLLM(params: {
   messages: WireMessage[];
   tools: AgentTool[];
@@ -60,24 +76,12 @@ export async function streamLLM(params: {
   signal: AbortSignal;
   onDelta: (text: string) => void;
 }): Promise<{ content: string; toolCalls: ParsedToolCall[]; finishReason: string }> {
-  const apiKey = process.env.LLM_API_KEY?.trim();
+  const { apiKey, baseUrl, model } = getLLMConfig();
   if (!apiKey) return mockStream(params.messages, params.onDelta, params.signal);
-
-  const baseUrl = (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
-  const model = process.env.LLM_MODEL || 'deepseek-v4.1-flash';
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${apiKey}`,
-    'User-Agent': 'dabai-brain/0.2',
-  };
-  if (baseUrl.includes('opencode.ai')) {
-    headers['x-opencode-session'] = params.sessionId || FALLBACK_SESSION;
-  }
 
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
-    headers,
+    headers: buildHeaders(apiKey, baseUrl, params.sessionId),
     signal: params.signal,
     body: JSON.stringify({
       model,
@@ -153,4 +157,34 @@ export async function streamLLM(params: {
     .filter((t) => t.name);
 
   return { content, toolCalls, finishReason: finishReason ?? 'stop' };
+}
+
+/**
+ * Alma 风格快小模型调用（后台专用：自动起标题、记忆提炼反思，不阻塞主对话）
+ */
+export async function callToolModel(systemPrompt: string, userPrompt: string): Promise<string | null> {
+  const { apiKey, baseUrl, toolModel } = getLLMConfig();
+  if (!apiKey) return null;
+
+  try {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: buildHeaders(apiKey, baseUrl, 'dabai-tool-model'),
+      signal: AbortSignal.timeout(12_000),
+      body: JSON.stringify({
+        model: toolModel,
+        stream: false,
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    return data.choices?.[0]?.message?.content?.trim() || null;
+  } catch {
+    return null;
+  }
 }

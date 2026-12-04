@@ -15,9 +15,9 @@ import { MarkdownContent } from '../components/MarkdownContent';
 import './ChatView.scss';
 
 const QUICK_PROMPTS = [
-  { title: '查看项目结构', desc: '调用只读工具扫描目录', prompt: '帮我看看这个项目根目录下有哪些文件和文件夹' },
-  { title: '查询当前时间', desc: '体验 Pi 工具循环', prompt: '现在几点了？顺便告诉我今天星期几' },
-  { title: '解读项目规范', desc: '读取 docs/SPEC.md 总结红线', prompt: '帮我读一下 docs/SPEC.md，用 3 句话总结最关键的规范' },
+  { title: '沙箱跑一段代码', desc: '在零密钥隔离沙箱里执行 Python', prompt: '在沙箱里用 Python 算一下 2 的 100 次方，并输出当前沙箱环境和目录' },
+  { title: '查询长期记忆', desc: '体验 OpenViking L0/L1/L2 按需读取', prompt: '翻一下你关于我的个人偏好和 Dabai 项目的长期记忆，简单告诉我你记住了什么' },
+  { title: '查看项目结构', desc: '调用只读工具扫描当前目录', prompt: '帮我看看这个项目根目录下有哪些文件和文件夹' },
 ];
 
 interface ChatViewProps {

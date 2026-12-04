@@ -11,7 +11,8 @@
     "noEmit": true,
     "verbatimModuleSyntax": true,
     "paths": {
-      "@dabai/shared": ["../shared/index.ts"]
+      "@dabai/shared": ["../shared/index.ts"],
+      "@dabai/runner": ["../runner/index.ts"]
     }
   },
   "include": ["**/*.ts"],

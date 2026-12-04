@@ -1,0 +1,41 @@
+import type { SandboxProviderType } from '@dabai/shared';
+
+/**
+ * brain/vault 密钥边界（红线：全仓库只有这里允许读取明文 API Key，严禁透传进 runner 沙箱内部）
+ */
+export interface LLMConfig {
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+  toolModel: string;
+}
+
+export interface SandboxVaultConfig {
+  provider: SandboxProviderType;
+  e2bApiKey: string;
+  dockerImage: string;
+}
+
+export function getLLMConfig(): LLMConfig {
+  const apiKey = process.env.LLM_API_KEY?.trim() || '';
+  const baseUrl = (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const model = process.env.LLM_MODEL?.trim() || 'deepseek-v4.1-flash';
+  const toolModel = process.env.TOOL_LLM_MODEL?.trim() || model;
+  return { apiKey, baseUrl, model, toolModel };
+}
+
+export function getSandboxVaultConfig(): SandboxVaultConfig {
+  const raw = (process.env.SANDBOX_PROVIDER || '').trim().toLowerCase();
+  const e2bApiKey = process.env.E2B_API_KEY?.trim() || '';
+  const dockerImage = process.env.DOCKER_SANDBOX_IMAGE?.trim() || 'python:3.12-alpine';
+
+  let provider: SandboxProviderType;
+  if (raw === 'e2b' || raw === 'docker' || raw === 'off') {
+    provider = raw;
+  } else {
+    // 默认策略：配置了 E2B_API_KEY 优先走云沙箱，否则走本机 Docker 免费兜底轨
+    provider = e2bApiKey ? 'e2b' : 'docker';
+  }
+
+  return { provider, e2bApiKey, dockerImage };
+}

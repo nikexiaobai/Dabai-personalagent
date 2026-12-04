@@ -29,7 +29,7 @@ export const sendPrompt = (id: string, body: SendPromptRequest) =>
   jsonFetch(`/api/sessions/${encodeURIComponent(id)}/prompt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ requestId: crypto.randomUUID(), ...body }),
   });
 
 export const abortSession = async (id: string): Promise<void> => {

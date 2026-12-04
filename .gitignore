@@ -11,12 +11,13 @@ dist/
 .env.*
 !.env.example
 
-# Local SQLite databases
+# Local SQLite databases & personal memory store
 *.db
 *.db-shm
 *.db-wal
 *.sqlite
 *.sqlite3
+brain/memory/store/
 
 # OS & Editor
 .DS_Store

@@ -3,23 +3,36 @@ import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
+import { ensureMemoryStore } from './memory/store.ts';
 import { sessionRuntime } from './session/runtime.ts';
 import { tools } from './skills/registry.ts';
+import { sessionStore } from './storage/sessionStore.ts';
+import { getLLMConfig, getSandboxVaultConfig } from './vault/secrets.ts';
 
 const app = new Hono();
 
 app.use('/api/*', cors({ origin: ['http://127.0.0.1:5173', 'http://localhost:5173'] }));
 
 app.get('/api/health', (c) => {
-  const hasKey = Boolean(process.env.LLM_API_KEY?.trim());
+  ensureMemoryStore();
+  const llm = getLLMConfig();
+  const sandbox = getSandboxVaultConfig();
   return c.json({
     ok: true,
     service: 'dabai-brain',
     runtime: 'pi-durable',
-    mode: hasKey ? 'llm' : 'mock',
-    model: hasKey ? process.env.LLM_MODEL || 'deepseek-v4.1-flash' : 'local-mock',
-    tools: tools.map((t) => t.name),
+    mode: llm.apiKey ? 'llm' : 'mock',
+    model: llm.apiKey ? llm.model : 'local-mock',
+    toolModel: llm.apiKey ? llm.toolModel : 'local-mock',
+    sandbox: sandbox.provider,
+    memories: sessionStore.listMemoryMeta().length,
+    tools: tools.map((t) => ({ name: t.name, riskTier: t.riskTier })),
   });
+});
+
+app.get('/api/memories', (c) => {
+  ensureMemoryStore();
+  return c.json({ memories: sessionStore.listMemoryMeta() });
 });
 
 app.get('/api/sessions', (c) => c.json({ sessions: sessionRuntime.list() }));
@@ -40,7 +53,7 @@ app.post('/api/sessions/:id/prompt', async (c) => {
   const body = await c.req.json<Partial<SendPromptRequest>>().catch(() => null);
   if (!body?.content?.trim()) return c.json({ error: 'content 不能为空' }, 400);
   try {
-    return c.json(sessionRuntime.prompt(c.req.param('id'), body.content, body.mode), 202);
+    return c.json(sessionRuntime.prompt(c.req.param('id'), body.content, body.mode, body.requestId), 202);
   } catch (e) {
     return c.json({ error: e instanceof Error ? e.message : '提交失败' }, 409);
   }

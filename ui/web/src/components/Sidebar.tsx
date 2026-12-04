@@ -73,7 +73,7 @@ export function Sidebar({ sessions, activeId, onCreate, onDelete }: SidebarProps
 
       <div className="sidebar__footer">
         <span className="sidebar__status-dot" />
-        <span className="sidebar__status-text">Pi Durable · SQLite</span>
+        <span className="sidebar__status-text">Pi Durable · Memory · Sandbox</span>
       </div>
     </aside>
   );
