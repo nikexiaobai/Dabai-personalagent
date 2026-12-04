@@ -11,6 +11,7 @@ import {
   type ApprovalStatus,
   type MemoryMeta,
   type MemoryScene,
+  type MemoryScope,
   type MemoryTier,
   type Message,
   type NotificationChannelId,
@@ -105,6 +106,7 @@ db.exec(`
 
   CREATE TABLE IF NOT EXISTS memory_meta (
     uri TEXT PRIMARY KEY,
+    scope TEXT NOT NULL DEFAULT 'global',
     scene TEXT NOT NULL,
     tier TEXT NOT NULL,
     summary TEXT NOT NULL,
@@ -116,8 +118,10 @@ db.exec(`
 
   CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
     uri UNINDEXED,
+    scope UNINDEXED,
     summary,
-    body
+    body,
+    tokenize = 'trigram'
   );
 
   CREATE TABLE IF NOT EXISTS approvals (
@@ -152,6 +156,24 @@ ensureColumn('sessions', 'agent_id', "TEXT NOT NULL DEFAULT 'dabai'");
 ensureColumn('sessions', 'compaction_summary', 'TEXT');
 ensureColumn('sessions', 'compacted_until_msg_id', 'TEXT');
 ensureColumn('messages', 'parent_id', 'TEXT');
+ensureColumn('memory_meta', 'scope', "TEXT NOT NULL DEFAULT 'global'");
+
+// 若旧库 memory_fts 尚未启用中文 trigram 分词或缺少 scope 列，则平滑重建（由 ensureMemoryStore 自动回灌索引）
+const ftsSchemaRow = db
+  .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'memory_fts'`)
+  .get() as { sql?: string } | undefined;
+if (ftsSchemaRow?.sql && (!ftsSchemaRow.sql.includes('trigram') || !ftsSchemaRow.sql.includes('scope'))) {
+  db.exec(`
+    DROP TABLE IF EXISTS memory_fts;
+    CREATE VIRTUAL TABLE memory_fts USING fts5(
+      uri UNINDEXED,
+      scope UNINDEXED,
+      summary,
+      body,
+      tokenize = 'trigram'
+    );
+  `);
+}
 
 interface AgentRow {
   id: string;
@@ -790,9 +812,10 @@ export const sessionStore = {
     return Number(res.changes) > 0;
   },
 
-  // ---------- Memory 元数据（MemCube CAS）与 FTS5 索引 ----------
+  // ---------- Memory 元数据（MemCube CAS）与中文 Trigram FTS5 索引 ----------
   upsertMemoryMeta(params: {
     uri: string;
+    scope?: MemoryScope;
     scene: MemoryScene;
     tier: MemoryTier;
     summary: string;
@@ -801,33 +824,40 @@ export const sessionStore = {
     expiresAt?: string | null;
   }): MemoryMeta {
     const ts = nowIso();
-    const existing = db.prepare(`SELECT version, hit_count FROM memory_meta WHERE uri = ?`).get(params.uri) as
-      | { version: number; hit_count: number }
+    const existing = db.prepare(`SELECT scope, version, hit_count FROM memory_meta WHERE uri = ?`).get(params.uri) as
+      | { scope: MemoryScope; version: number; hit_count: number }
       | undefined;
 
     if (params.expectedVersion !== undefined && existing && existing.version !== params.expectedVersion) {
       throw new Error(`记忆版本冲突 (CAS): ${params.uri} 当前为 v${existing.version}，预期 v${params.expectedVersion}`);
     }
 
+    const scope: MemoryScope = params.scope ?? existing?.scope ?? 'global';
     const nextVersion = existing ? existing.version + 1 : 1;
     const hitCount = existing?.hit_count ?? 0;
 
     db.exec('BEGIN IMMEDIATE');
     try {
       db.prepare(
-        `INSERT INTO memory_meta (uri, scene, tier, summary, version, expires_at, hit_count, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO memory_meta (uri, scope, scene, tier, summary, version, expires_at, hit_count, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(uri) DO UPDATE SET
+           scope = excluded.scope,
            scene = excluded.scene,
            tier = excluded.tier,
            summary = excluded.summary,
            version = excluded.version,
            expires_at = excluded.expires_at,
            updated_at = excluded.updated_at`,
-      ).run(params.uri, params.scene, params.tier, params.summary, nextVersion, params.expiresAt ?? null, hitCount, ts);
+      ).run(params.uri, scope, params.scene, params.tier, params.summary, nextVersion, params.expiresAt ?? null, hitCount, ts);
 
       db.prepare(`DELETE FROM memory_fts WHERE uri = ?`).run(params.uri);
-      db.prepare(`INSERT INTO memory_fts (uri, summary, body) VALUES (?, ?, ?)`).run(params.uri, params.summary, params.body);
+      db.prepare(`INSERT INTO memory_fts (uri, scope, summary, body) VALUES (?, ?, ?, ?)`).run(
+        params.uri,
+        scope,
+        params.summary,
+        params.body,
+      );
       db.exec('COMMIT');
     } catch (err) {
       try {
@@ -840,6 +870,7 @@ export const sessionStore = {
 
     return {
       uri: params.uri,
+      scope,
       scene: params.scene,
       tier: params.tier,
       summary: params.summary,
@@ -850,11 +881,56 @@ export const sessionStore = {
     };
   },
 
-  listMemoryMeta(): MemoryMeta[] {
-    const rows = db
-      .prepare(`SELECT * FROM memory_meta ORDER BY updated_at DESC`)
-      .all() as Array<{
+  reindexMemoryFtsEntry(uri: string, scope: MemoryScope, summary: string, body: string): void {
+    db.prepare(`DELETE FROM memory_fts WHERE uri = ?`).run(uri);
+    db.prepare(`INSERT INTO memory_fts (uri, scope, summary, body) VALUES (?, ?, ?, ?)`).run(uri, scope, summary, body);
+  },
+
+  countMemoryFts(): number {
+    const row = db.prepare(`SELECT COUNT(*) AS cnt FROM memory_fts`).get() as { cnt: number };
+    return row.cnt;
+  },
+
+  getMemoryMeta(uri: string): MemoryMeta | null {
+    const r = db.prepare(`SELECT * FROM memory_meta WHERE uri = ?`).get(uri) as
+      | {
+          uri: string;
+          scope: MemoryScope;
+          scene: MemoryScene;
+          tier: MemoryTier;
+          summary: string;
+          version: number;
+          expires_at: string | null;
+          hit_count: number;
+          updated_at: string;
+        }
+      | undefined;
+    if (!r) return null;
+    return {
+      uri: r.uri,
+      scope: r.scope || 'global',
+      scene: r.scene,
+      tier: r.tier,
+      summary: r.summary,
+      version: r.version,
+      expiresAt: r.expires_at,
+      hitCount: r.hit_count,
+      updatedAt: r.updated_at,
+    };
+  },
+
+  listMemoryMeta(scopes?: readonly MemoryScope[]): MemoryMeta[] {
+    const rows = (
+      scopes && scopes.length > 0
+        ? db
+            .prepare(
+              `SELECT * FROM memory_meta WHERE scope IN (${scopes.map(() => '?').join(', ')}) ORDER BY updated_at DESC`,
+            )
+            .all(...scopes)
+        : db.prepare(`SELECT * FROM memory_meta ORDER BY updated_at DESC`).all()
+    ) as Array<{
       uri: string;
+      scope: MemoryScope;
       scene: MemoryScene;
       tier: MemoryTier;
       summary: string;
@@ -865,6 +941,7 @@ export const sessionStore = {
     }>;
     return rows.map((r) => ({
       uri: r.uri,
+      scope: r.scope || 'global',
       scene: r.scene,
       tier: r.tier,
       summary: r.summary,
@@ -875,23 +952,48 @@ export const sessionStore = {
     }));
   },
 
-  searchMemoryUris(query: string, limit = 6): string[] {
-    const clean = query.trim().replace(/["'*():]/g, ' ');
+  searchMemoryUris(query: string, options?: { scopes?: readonly MemoryScope[]; limit?: number }): string[] {
+    const limit = options?.limit ?? 6;
+    const scopes = options?.scopes && options.scopes.length > 0 ? [...new Set(options.scopes)] : null;
+    const clean = query.trim().replace(/["'*():]/g, ' ').replace(/\s+/g, ' ');
     if (!clean) return [];
 
-    try {
-      const ftsRows = db
-        .prepare(`SELECT uri FROM memory_fts WHERE memory_fts MATCH ? LIMIT ?`)
-        .all(clean, limit) as Array<{ uri: string }>;
-      if (ftsRows.length > 0) return ftsRows.map((r) => r.uri);
-    } catch {
-      // ignore FTS syntax edge cases
+    const scopeClause = scopes ? ` AND scope IN (${scopes.map(() => '?').join(', ')})` : '';
+    const scopeArgs = scopes ?? [];
+
+    // 中文 / 英文 3 字以上优先走 SQLite FTS5 trigram 倒排检索（按 BM25 相关性排序）
+    const tokens = clean.split(' ').filter((t) => t.length >= 3);
+    if (tokens.length > 0) {
+      const andExpr = tokens.map((t) => `"${t}"`).join(' AND ');
+      try {
+        const ftsRows = db
+          .prepare(
+            `SELECT uri FROM memory_fts WHERE memory_fts MATCH ?${scopeClause} ORDER BY bm25(memory_fts) LIMIT ?`,
+          )
+          .all(andExpr, ...scopeArgs, limit) as Array<{ uri: string }>;
+        if (ftsRows.length > 0) return ftsRows.map((r) => r.uri);
+
+        if (tokens.length > 1) {
+          const orExpr = tokens.map((t) => `"${t}"`).join(' OR ');
+          const orRows = db
+            .prepare(
+              `SELECT uri FROM memory_fts WHERE memory_fts MATCH ?${scopeClause} ORDER BY bm25(memory_fts) LIMIT ?`,
+            )
+            .all(orExpr, ...scopeArgs, limit) as Array<{ uri: string }>;
+          if (orRows.length > 0) return orRows.map((r) => r.uri);
+        }
+      } catch {
+        // ignore FTS syntax edge cases
+      }
     }
 
+    // 1-2 字短词或兜底查询走 LIKE 子串匹配（同样严格受 scope 隔离约束）
     const pattern = `%${clean}%`;
     const fallback = db
-      .prepare(`SELECT uri FROM memory_fts WHERE summary LIKE ? OR body LIKE ? LIMIT ?`)
-      .all(pattern, pattern, limit) as Array<{ uri: string }>;
+      .prepare(
+        `SELECT uri FROM memory_fts WHERE (summary LIKE ? OR body LIKE ?)${scopeClause} LIMIT ?`,
+      )
+      .all(pattern, pattern, ...scopeArgs, limit) as Array<{ uri: string }>;
     return fallback.map((r) => r.uri);
   },
 

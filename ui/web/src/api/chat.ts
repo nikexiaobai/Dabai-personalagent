@@ -4,7 +4,9 @@ import type {
   ApprovalRequest,
   GlobalEvent,
   MemoryDetail,
+  MemoryGovernanceResult,
   MemoryMeta,
+  MemoryScope,
   NotificationChannelId,
   NotificationChannelInfo,
   NotificationDispatchResult,
@@ -139,8 +141,16 @@ export const listChannels = async (): Promise<NotificationChannelInfo[]> =>
 export const testChannel = (id: NotificationChannelId): Promise<{ result: NotificationDispatchResult }> =>
   jsonFetch(`/api/channels/${encodeURIComponent(id)}/test`, { method: 'POST' });
 
-export const listMemories = async (): Promise<MemoryMeta[]> =>
-  (await jsonFetch<{ memories: MemoryMeta[] }>('/api/memories')).memories;
+export const listMemories = async (params?: { scope?: MemoryScope; q?: string }): Promise<MemoryMeta[]> => {
+  const sp = new URLSearchParams();
+  if (params?.scope) sp.set('scope', params.scope);
+  if (params?.q?.trim()) sp.set('q', params.q.trim());
+  const qs = sp.toString();
+  return (await jsonFetch<{ memories: MemoryMeta[] }>(`/api/memories${qs ? `?${qs}` : ''}`)).memories;
+};
+
+export const governMemories = async (): Promise<MemoryGovernanceResult> =>
+  (await jsonFetch<{ result: MemoryGovernanceResult }>('/api/memories/govern', { method: 'POST' })).result;
 
 export const getMemoryDetail = (uri: string): Promise<MemoryDetail> =>
   jsonFetch<MemoryDetail>(`/api/memories/detail?uri=${encodeURIComponent(uri)}`);

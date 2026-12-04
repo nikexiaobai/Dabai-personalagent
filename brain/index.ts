@@ -1,4 +1,5 @@
 import {
+  isValidMemoryScope,
   VALID_MEMORY_SCENES,
   VALID_MEMORY_TIERS,
   VALID_NOTIFICATION_CHANNELS,
@@ -7,6 +8,7 @@ import {
   type AgentEvent,
   type AgentSchedule,
   type GlobalEvent,
+  type MemoryScope,
   type NotificationChannelId,
   type ResolveApprovalRequest,
   type SendPromptRequest,
@@ -18,7 +20,14 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
 import { dispatchNotifications, listNotificationChannels } from './channels/dispatcher.ts';
-import { deleteMemory, ensureMemoryStore, readMemory, upsertMemory } from './memory/store.ts';
+import {
+  deleteMemory,
+  ensureMemoryStore,
+  governMemories,
+  readMemory,
+  searchMemory,
+  upsertMemory,
+} from './memory/store.ts';
 import { sessionRuntime } from './session/runtime.ts';
 import { startAgentScheduler } from './session/scheduler.ts';
 import { tools } from './skills/registry.ts';
@@ -242,7 +251,23 @@ app.post('/api/approvals/:id/resolve', async (c) => {
 
 app.get('/api/memories', (c) => {
   ensureMemoryStore();
-  return c.json({ memories: sessionStore.listMemoryMeta() });
+  const scopeRaw = c.req.query('scope')?.trim();
+  const query = c.req.query('q')?.trim();
+
+  if (scopeRaw && !isValidMemoryScope(scopeRaw)) {
+    return c.json({ error: '无效的 scope 参数（仅支持 global 或 agent:<id>）' }, 400);
+  }
+  const scopes = scopeRaw ? [scopeRaw as MemoryScope] : undefined;
+
+  if (query) {
+    return c.json({ memories: searchMemory(query, { scopes, limit: 30 }) });
+  }
+  return c.json({ memories: sessionStore.listMemoryMeta(scopes) });
+});
+
+app.post('/api/memories/govern', (c) => {
+  const result = governMemories();
+  return c.json({ result });
 });
 
 app.get('/api/memories/detail', (c) => {
@@ -262,6 +287,9 @@ app.put('/api/memories', async (c) => {
   if (!body?.uri?.trim() || !body.scene || !body.tier || !body.summary?.trim() || typeof body.body !== 'string') {
     return c.json({ error: 'uri、scene、tier、summary、body 不能为空' }, 400);
   }
+  if (body.scope !== undefined && !isValidMemoryScope(body.scope)) {
+    return c.json({ error: 'scope 仅支持 global 或 agent:<id>' }, 400);
+  }
   if (!VALID_MEMORY_SCENES.includes(body.scene)) {
     return c.json({ error: `scene 仅支持 ${VALID_MEMORY_SCENES.join(' / ')}` }, 400);
   }
@@ -280,6 +308,7 @@ app.put('/api/memories', async (c) => {
   try {
     const memory = upsertMemory({
       uri: body.uri.trim(),
+      scope: body.scope,
       scene: body.scene,
       tier: body.tier,
       summary: body.summary.trim(),

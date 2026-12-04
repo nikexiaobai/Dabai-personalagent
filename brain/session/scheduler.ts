@@ -1,4 +1,5 @@
 import type { AgentProfile } from '@dabai/shared';
+import { governMemories } from '../memory/store.ts';
 import { sessionRuntime } from './runtime.ts';
 
 export interface SchedulerClock {
@@ -87,10 +88,24 @@ export function shouldTriggerAgent(
  */
 export function startAgentScheduler(): () => void {
   let tickCount = 0;
+  let lastGovernedDate = '';
 
   const tick = () => {
     tickCount += 1;
     const clock = getShanghaiClock();
+
+    // 每日自动执行一次记忆治理：清理过期条目/待办并去重
+    if (clock.dateStr !== lastGovernedDate) {
+      lastGovernedDate = clock.dateStr;
+      try {
+        const res = governMemories(clock.nowMs);
+        if (res.expiredRemoved + res.bulletsPruned + res.deduplicatedFiles > 0) {
+          console.log('[dabai-scheduler] 每日记忆治理完成:', res);
+        }
+      } catch {
+        // ignore governance errors
+      }
+    }
 
     for (const agent of sessionRuntime.listAgents()) {
       if (agent.isDefault) continue;

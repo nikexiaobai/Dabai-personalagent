@@ -48,6 +48,7 @@ const TOOL_OPTIONS = [
   { id: 'get_current_time', label: '当前时间' },
   { id: 'memory_search', label: '搜索记忆' },
   { id: 'memory_read', label: '读取记忆' },
+  { id: 'memory_write', label: '写入记忆' },
   { id: 'list_workspace_files', label: '查看目录' },
   { id: 'read_workspace_file', label: '读取文件' },
   { id: 'write_workspace_file', label: '写入文件（需审批）' },

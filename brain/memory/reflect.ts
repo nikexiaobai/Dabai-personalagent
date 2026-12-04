@@ -1,5 +1,5 @@
 import { callToolModel } from '../session/llm.ts';
-import { appendMemoryBullet } from './store.ts';
+import { agentMemoryScope, appendMemoryBullet } from './store.ts';
 
 interface ExtractedItem {
   scene: 'profile' | 'project' | 'intention';
@@ -13,9 +13,13 @@ const REFLECT_PROMPT = `你是 Dabai 的后台记忆提炼器（融合 Hy-Memory
 严格返回 JSON，格式：{"items":[{"scene":"profile|project|intention","fact":"简洁的一句话","expiresInHours":72}]}`;
 
 /**
- * 后台异步反思写入（Alma 快小模型 + MemOS MemScheduler 异步调度，绝不阻塞主对话）
+ * 后台异步反思写入（支持角色作用域隔离与单条待办过期标记，绝不阻塞主对话）
  */
-export async function reflectAfterTurn(userText: string, assistantText: string): Promise<void> {
+export async function reflectAfterTurn(
+  userText: string,
+  assistantText: string,
+  agentId = 'dabai',
+): Promise<void> {
   if (userText.trim().length < 6) return;
 
   const raw = await callToolModel(
@@ -27,14 +31,19 @@ export async function reflectAfterTurn(userText: string, assistantText: string):
   const match = raw.match(/\{[\s\S]*\}/);
   if (!match) return;
 
+  const scope = agentMemoryScope(agentId);
+  const isCustomAgent = scope !== 'global';
+
   try {
     const parsed = JSON.parse(match[0]) as { items?: ExtractedItem[] };
     for (const item of (parsed.items ?? []).slice(0, 2)) {
       if (!item?.fact || item.fact.trim().length < 4) continue;
 
       if (item.scene === 'profile') {
+        // 个人偏好默认全局共享
         appendMemoryBullet({
           uri: 'dabai://profile/preferences',
+          scope: 'global',
           scene: 'profile',
           tier: 'L0',
           summary: '个人长期画像与沟通/开发偏好',
@@ -42,22 +51,24 @@ export async function reflectAfterTurn(userText: string, assistantText: string):
         });
       } else if (item.scene === 'project') {
         appendMemoryBullet({
-          uri: 'dabai://projects/dabai/lessons',
+          uri: isCustomAgent ? `dabai://agents/${agentId}/notes` : 'dabai://projects/dabai/lessons',
+          scope,
           scene: 'project',
           tier: 'L2',
-          summary: 'Dabai 开发决策与可复用工程经验',
+          summary: isCustomAgent ? '专项助手沉淀的私有领域记录' : 'Dabai 开发决策与可复用工程经验',
           bullet: item.fact,
         });
       } else if (item.scene === 'intention') {
         const hours = Math.min(Math.max(Number(item.expiresInHours) || 72, 1), 24 * 30);
-        const expiresAt = new Date(Date.now() + hours * 3600_000).toISOString();
+        const bulletExpiresAt = new Date(Date.now() + hours * 3600_000).toISOString();
         appendMemoryBullet({
-          uri: 'dabai://intentions/active',
+          uri: isCustomAgent ? `dabai://agents/${agentId}/intentions` : 'dabai://intentions/active',
+          scope,
           scene: 'intention',
           tier: 'L1',
-          summary: '当前短期目标与待办（L7 自动过期）',
+          summary: isCustomAgent ? '专项助手近期任务与目标（单条自动过期）' : '当前短期目标与待办（单条自动过期）',
           bullet: item.fact,
-          expiresAt,
+          bulletExpiresAt,
         });
       }
     }

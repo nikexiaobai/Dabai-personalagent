@@ -454,7 +454,7 @@ export function App() {
               />
             }
           />
-          <Route path="/memory" element={<MemoryPage />} />
+          <Route path="/memory" element={<MemoryPage agents={agents} />} />
           <Route path="/tools" element={<ToolsPage onGoChat={() => handleSelectTab('chat')} />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

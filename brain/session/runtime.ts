@@ -306,7 +306,7 @@ class SessionRuntime {
     let resultText = '';
     try {
       if (!def) throw new Error(`工具 ${approval.toolName} 不存在`);
-      resultText = await def.execute(approval.args, { sessionId });
+      resultText = await def.execute(approval.args, { sessionId, agentId: agent?.id ?? 'dabai' });
     } catch (e) {
       status = 'error';
       resultText = e instanceof Error ? e.message : '高危工具执行失败';
@@ -490,7 +490,7 @@ class SessionRuntime {
 
     const assembled = assembleContextMessages({
       rolePrompt,
-      memoryPrompt: buildMemoryPrompt(),
+      memoryPrompt: buildMemoryPrompt({ agentId: agent?.id ?? 'dabai' }),
       messages: detail?.messages ?? [],
       compactionSummary: detail?.compactionSummary,
       compactedUntilMsgId: detail?.compactedUntilMsgId,
@@ -664,7 +664,7 @@ class SessionRuntime {
                 rec.result = `当前角色无权调用工具：${tc.name}`;
                 rec.status = 'error';
               } else {
-                rec.result = await def.execute(tc.args, { sessionId: id });
+                rec.result = await def.execute(tc.args, { sessionId: id, agentId: agent?.id ?? 'dabai' });
                 rec.status = 'success';
               }
             } catch (e) {
@@ -742,7 +742,15 @@ class SessionRuntime {
       }
       this.emitGlobal({ type: 'agents_changed' });
 
-      void this.postRunTasks(id, isFirstTurn, initialUserText, lastUserText, lastAssistantText, notifyOnFinish);
+      void this.postRunTasks(
+        id,
+        isFirstTurn,
+        initialUserText,
+        lastUserText,
+        lastAssistantText,
+        notifyOnFinish,
+        agent?.id ?? 'dabai',
+      );
     } catch (err) {
       const aborted = active.abort.signal.aborted;
       const errMsg = err instanceof Error ? err.message : '执行失败';
@@ -774,6 +782,7 @@ class SessionRuntime {
     lastUserText: string,
     lastAssistantText: string,
     isScheduled: boolean,
+    agentId: string,
   ): Promise<void> {
     if (isFirstTurn) {
       const smartTitle = await generateSmartTitle(initialUserText);
@@ -783,7 +792,7 @@ class SessionRuntime {
       }
     }
     if (!isScheduled && lastAssistantText) {
-      await reflectAfterTurn(lastUserText, lastAssistantText);
+      await reflectAfterTurn(lastUserText, lastAssistantText, agentId);
     }
     const compacted = await compactSessionIfNeeded(sessionId).catch(() => ({ compacted: false }));
     if (compacted.compacted) {

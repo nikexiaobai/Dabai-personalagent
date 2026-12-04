@@ -37,6 +37,22 @@
     }
   }
 
+  &__head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  &__notice {
+    margin-top: 1rem;
+    padding: 0.6rem 0.9rem;
+    font-size: 0.8rem;
+    color: #0f766e;
+    background: rgba(15, 118, 110, 0.08);
+    border: 1px solid rgba(15, 118, 110, 0.2);
+    border-radius: $radius-md;
+  }
+
   &__error {
     margin-top: 1rem;
     padding: 0.6rem 0.9rem;
@@ -54,6 +70,27 @@
     justify-content: space-between;
     gap: 0.75rem;
     margin-top: 1.25rem;
+  }
+
+  &__toolbar-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  &__scope-select {
+    padding: 0.38rem 0.75rem;
+    font-size: 0.78rem;
+    color: $ink-secondary;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-full;
+    outline: none;
+
+    &:focus {
+      border-color: $border-focus;
+    }
   }
 
   &__filters {

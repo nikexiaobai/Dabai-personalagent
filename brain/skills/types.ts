@@ -2,6 +2,7 @@ import type { RiskTier } from '@dabai/shared';
 
 export interface ToolContext {
   sessionId: string;
+  agentId?: string;
 }
 
 export interface AgentTool {
