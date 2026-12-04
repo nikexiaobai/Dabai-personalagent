@@ -1,4 +1,5 @@
-import { MessageSquare, SquarePen, Trash2 } from 'lucide-react';
+import { useEffect } from 'react';
+import { MessageSquare, SquarePen, Trash2, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { SessionSummary } from '@dabai/shared';
 import './Sidebar.scss';
@@ -6,75 +7,103 @@ import './Sidebar.scss';
 interface SidebarProps {
   sessions: SessionSummary[];
   activeId?: string;
+  open: boolean;
+  onClose: () => void;
   onCreate: () => void;
   onDelete: (id: string) => void;
 }
 
-export function Sidebar({ sessions, activeId, onCreate, onDelete }: SidebarProps) {
+export function Sidebar({ sessions, activeId, open, onClose, onCreate, onDelete }: SidebarProps) {
   const navigate = useNavigate();
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  const handleSelect = (id: string) => {
+    navigate(`/c/${id}`);
+    onClose();
+  };
+
   return (
-    <aside className="sidebar">
-      <div className="sidebar__header">
-        <div className="sidebar__brand">
-          <img src="/avatar.jpg" alt="Dabai" className="sidebar__logo" />
-          <div className="sidebar__brand-text">
-            <span className="sidebar__name">Dabai</span>
-            <span className="sidebar__tag">Personal Agent</span>
-          </div>
-        </div>
-      </div>
+    <>
+      {open && <div className="sidebar-backdrop" onClick={onClose} aria-hidden="true" />}
 
-      <div className="sidebar__actions">
-        <button type="button" onClick={onCreate} className="sidebar__new">
-          <SquarePen size={15} />
-          <span>新建对话</span>
-        </button>
-      </div>
-
-      <div className="sidebar__section-title">最近对话</div>
-
-      <nav className="sidebar__nav">
-        {sessions.map((session) => {
-          const active = session.id === activeId;
-          const isRunning = session.status === 'running';
-          return (
-            <div
-              key={session.id}
-              onClick={() => navigate(`/c/${session.id}`)}
-              className={`sidebar__item${active ? ' sidebar__item--active' : ''}`}
-            >
-              <div className="sidebar__label">
-                {isRunning ? (
-                  <span className="sidebar__running-dot" title="后台运行中" />
-                ) : (
-                  <MessageSquare size={14} className="sidebar__item-icon" />
-                )}
-                <span>{session.title}</span>
-              </div>
-              {sessions.length > 1 && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(session.id);
-                  }}
-                  className="sidebar__delete"
-                  title="删除对话"
-                  aria-label="删除对话"
-                >
-                  <Trash2 size={13} />
-                </button>
-              )}
+      <aside className={`sidebar${open ? ' sidebar--open' : ''}`}>
+        <div className="sidebar__header">
+          <div className="sidebar__brand">
+            <img src="/avatar.jpg" alt="Dabai" className="sidebar__logo" />
+            <div className="sidebar__brand-text">
+              <span className="sidebar__name">Dabai</span>
+              <span className="sidebar__tag">Personal Agent</span>
             </div>
-          );
-        })}
-      </nav>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="sidebar__close"
+            aria-label="关闭侧边栏"
+          >
+            <X size={18} />
+          </button>
+        </div>
 
-      <div className="sidebar__footer">
-        <span className="sidebar__status-dot" />
-        <span className="sidebar__status-text">Pi Durable · Memory · Sandbox</span>
-      </div>
-    </aside>
+        <div className="sidebar__actions">
+          <button type="button" onClick={onCreate} className="sidebar__new">
+            <SquarePen size={15} />
+            <span>新建对话</span>
+          </button>
+        </div>
+
+        <div className="sidebar__section-title">最近对话</div>
+
+        <nav className="sidebar__nav">
+          {sessions.map((session) => {
+            const active = session.id === activeId;
+            const isRunning = session.status === 'running';
+            return (
+              <div
+                key={session.id}
+                onClick={() => handleSelect(session.id)}
+                className={`sidebar__item${active ? ' sidebar__item--active' : ''}`}
+              >
+                <div className="sidebar__label">
+                  {isRunning ? (
+                    <span className="sidebar__running-dot" title="后台运行中" />
+                  ) : (
+                    <MessageSquare size={14} className="sidebar__item-icon" />
+                  )}
+                  <span>{session.title}</span>
+                </div>
+                {sessions.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDelete(session.id);
+                    }}
+                    className="sidebar__delete"
+                    title="删除对话"
+                    aria-label="删除对话"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </nav>
+
+        <div className="sidebar__footer">
+          <span className="sidebar__status-dot" />
+          <span className="sidebar__status-text">Pi Durable · Memory · Sandbox</span>
+        </div>
+      </aside>
+    </>
   );
 }

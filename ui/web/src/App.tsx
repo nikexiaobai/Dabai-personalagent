@@ -19,6 +19,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [active, setActive] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
 
   const activeId = useMatch('/c/:sessionId')?.params.sessionId;
@@ -69,6 +70,7 @@ export function App() {
   const handleNew = async () => {
     const created = await createSession();
     setSessions((prev) => [created, ...prev]);
+    setSidebarOpen(false);
     navigate(`/c/${created.id}`);
   };
 
@@ -102,6 +104,8 @@ export function App() {
       <Sidebar
         sessions={sessions}
         activeId={activeId}
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
         onCreate={() => void handleNew()}
         onDelete={(id) => void handleDelete(id)}
       />
@@ -127,6 +131,8 @@ export function App() {
                 key={active.id}
                 session={active}
                 errorBanner={error}
+                onOpenMenu={() => setSidebarOpen(true)}
+                onNewChat={() => void handleNew()}
                 onSend={(t, m) => void handleSend(t, m)}
                 onAbort={() => activeId && void abortSession(activeId)}
               />
