@@ -1,0 +1,360 @@
+@use '../styles/tokens' as *;
+
+.activity {
+  margin-bottom: 0.55rem;
+
+  &__trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    max-width: 100%;
+    padding: 0.28rem 0.62rem 0.28rem 0.52rem;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    color: $ink-muted;
+    background: rgba(28, 25, 23, 0.032);
+    border: 1px solid transparent;
+    border-radius: $radius-full;
+    transition: background $ease, border-color $ease, color $ease;
+
+    &:hover {
+      color: $ink-secondary;
+      background: rgba(28, 25, 23, 0.058);
+      border-color: $border-subtle;
+    }
+  }
+
+  &.is-expanded &__trigger {
+    color: $ink-secondary;
+    background: rgba(28, 25, 23, 0.05);
+    border-color: $border-subtle;
+  }
+
+  &--running &__trigger {
+    color: $ink-secondary;
+    background: rgba($accent-warm, 0.08);
+    border-color: rgba($accent-warm, 0.18);
+  }
+
+  &--warn &__trigger {
+    color: #b45309;
+    background: rgba($accent-warm, 0.1);
+    border-color: rgba($accent-warm, 0.24);
+  }
+
+  &--error &__trigger {
+    color: #b91c1c;
+    background: rgba(220, 38, 38, 0.06);
+    border-color: rgba(220, 38, 38, 0.16);
+  }
+
+  &__trigger-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: $ink-muted;
+
+    .activity--running & {
+      color: $accent-warm;
+    }
+
+    .activity--warn & {
+      color: #b45309;
+    }
+
+    .activity--error & {
+      color: #dc2626;
+    }
+
+    .activity--done & {
+      color: #16a34a;
+    }
+  }
+
+  &__trigger-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &--live {
+      background: linear-gradient(90deg, $ink-secondary 0%, $ink-primary 45%, $ink-muted 75%, $ink-secondary 100%);
+      background-size: 220% 100%;
+      background-clip: text;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: activity-shimmer 2.2s linear infinite;
+    }
+  }
+
+  &__trigger-time {
+    flex-shrink: 0;
+    font-size: 0.72rem;
+    color: $ink-faint;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__chevron {
+    flex-shrink: 0;
+    color: $ink-faint;
+    transition: transform $ease, color $ease;
+
+    &.is-open {
+      transform: rotate(90deg);
+      color: $ink-muted;
+    }
+  }
+
+  &__spin {
+    animation: activity-spin 0.9s linear infinite;
+  }
+
+  // 展开后的细时间线面板
+  &__drawer {
+    margin-top: 0.45rem;
+    padding: 0.65rem 0.75rem;
+    max-height: 22rem;
+    overflow-y: auto;
+    background: rgba($bg-surface, 0.76);
+    border: 1px solid $border-subtle;
+    border-radius: $radius-md;
+    box-shadow: $shadow-xs;
+  }
+
+  &__item {
+    display: flex;
+    align-items: stretch;
+    gap: 0.55rem;
+
+    & + & {
+      margin-top: 0.12rem;
+    }
+  }
+
+  &__rail {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex-shrink: 0;
+    width: 12px;
+    padding-top: 0.46rem;
+  }
+
+  &__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: $radius-full;
+    flex-shrink: 0;
+    background: $ink-faint;
+
+    &--success {
+      background: #22c55e;
+    }
+
+    &--running {
+      background: $accent-warm;
+      box-shadow: 0 0 0 3px rgba($accent-warm, 0.22);
+      animation: activity-pulse 1.3s ease-in-out infinite;
+    }
+
+    &--awaiting_approval {
+      background: $accent-warm;
+      box-shadow: 0 0 0 3px rgba($accent-warm, 0.2);
+    }
+
+    &--error {
+      background: #ef4444;
+    }
+
+    &--rejected {
+      background: $ink-faint;
+    }
+  }
+
+  &__line {
+    flex: 1;
+    width: 1px;
+    min-height: 0.9rem;
+    margin-top: 0.22rem;
+    background: $border-default;
+  }
+
+  &__item-main {
+    flex: 1;
+    min-width: 0;
+    padding-bottom: 0.25rem;
+  }
+
+  &__thought {
+    margin: 0.1rem 0 0.25rem 0.35rem;
+    padding-left: 0.5rem;
+    font-size: 0.74rem;
+    line-height: 1.45;
+    color: $ink-muted;
+    border-left: 2px solid $border-default;
+  }
+
+  &__step-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.24rem 0.42rem;
+    font-size: 0.76rem;
+    line-height: 1.35;
+    text-align: left;
+    color: $ink-secondary;
+    background: transparent;
+    border: none;
+    border-radius: 7px;
+    transition: background $ease, color $ease;
+
+    &:hover:not(:disabled) {
+      color: $ink-primary;
+      background: $bg-hover;
+    }
+
+    &:disabled {
+      cursor: default;
+    }
+
+    &.is-open {
+      color: $ink-primary;
+      background: rgba(28, 25, 23, 0.038);
+    }
+  }
+
+  &__step-left {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.36rem;
+    min-width: 0;
+  }
+
+  &__step-label {
+    font-weight: 500;
+  }
+
+  &__step-detail {
+    max-width: 16rem;
+    padding: 0.04rem 0.4rem;
+    overflow: hidden;
+    font-family: $font-mono;
+    font-size: 0.69rem;
+    color: $ink-muted;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: rgba(28, 25, 23, 0.045);
+    border-radius: 5px;
+  }
+
+  &__step-badge {
+    padding: 0.04rem 0.35rem;
+    font-size: 0.66rem;
+    border-radius: $radius-full;
+
+    &--error {
+      color: #b91c1c;
+      background: rgba(220, 38, 38, 0.08);
+    }
+
+    &--warn {
+      color: #b45309;
+      background: rgba($accent-warm, 0.14);
+    }
+  }
+
+  &__step-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-shrink: 0;
+  }
+
+  &__step-meta {
+    font-size: 0.69rem;
+    color: $ink-faint;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__step-chevron {
+    color: $ink-faint;
+    transition: transform $ease;
+
+    &.is-open {
+      transform: rotate(90deg);
+      color: $ink-muted;
+    }
+  }
+
+  // 二级展开的原始入参与结果（极客排错视图）
+  &__payload {
+    margin: 0.3rem 0 0.25rem 0.35rem;
+    padding: 0.5rem 0.65rem;
+    background: $bg-canvas;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-sm;
+
+    pre {
+      margin: 0;
+      max-height: 11rem;
+      overflow: auto;
+      font-family: $font-mono;
+      font-size: 0.71rem;
+      line-height: 1.48;
+      color: $ink-secondary;
+      white-space: pre-wrap;
+      word-break: break-word;
+
+      & + pre {
+        margin-top: 0.42rem;
+        padding-top: 0.42rem;
+        border-top: 1px dashed $border-subtle;
+      }
+    }
+  }
+
+  &__payload-tool {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.38rem;
+    font-size: 0.68rem;
+    color: $ink-faint;
+
+    code {
+      font-family: $font-mono;
+      color: $ink-muted;
+    }
+  }
+}
+
+@keyframes activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes activity-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes activity-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}

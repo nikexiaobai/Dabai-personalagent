@@ -1,7 +1,7 @@
 import type { AgentEvent, AgentProfile, GlobalEvent, PromptMode, QueuedPrompt } from '@dabai/shared';
 import type { ToolImageAttachment } from '../skills/types.ts';
 
-export const MAX_TURNS = 16;
+export const MAX_TURNS = 24;
 export const MAX_TURN_VISION_IMAGES = 2;
 export const LOCK_HEARTBEAT_MS = 20_000;
 export const SANDBOX_IDLE_PAUSE_MS = 5 * 60_000;
