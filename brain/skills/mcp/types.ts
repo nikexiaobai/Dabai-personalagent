@@ -17,6 +17,10 @@ export interface McpServerConfig {
   defaultRiskTier?: RiskTier;
   readOnlyTools?: string[];
   approvalTools?: string[];
+  /** 可选屏蔽不需要暴露给模型的远程工具名 */
+  disabledTools?: string[];
+  /** 可选单次 RPC 超时毫秒数（默认 30000ms，初始化至少 45000ms） */
+  timeoutMs?: number;
 }
 
 export interface McpConfigFile {
@@ -33,6 +37,7 @@ export interface McpToolCallResult {
   content?: Array<{
     type: string;
     text?: string;
+    data?: string;
     mimeType?: string;
     uri?: string;
   }>;

@@ -17,7 +17,7 @@ const SANDBOX_LABEL: Record<SystemHealth['sandbox'], string> = {
 const RISK_LABEL: Record<string, string> = {
   L0: 'L0 只读安全',
   L1: 'L1 本地幂等',
-  L2: 'L2 隔离沙箱',
+  L2: 'L2 受控操作',
   L3: 'L3 高危审批',
 };
 

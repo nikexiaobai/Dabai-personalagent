@@ -1,6 +1,47 @@
 {
   "servers": [
     {
+      "id": "mac_desktop",
+      "name": "Mac 本机桌面操控",
+      "enabled": false,
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@steipete/peekaboo", "mcp"],
+      "defaultRiskTier": "L2",
+      "readOnlyTools": ["permissions", "see", "image", "inspect_ui", "sleep", "verify_state"],
+      "approvalTools": ["clipboard"],
+      "disabledTools": ["agent", "analyze", "browser", "capture"],
+      "timeoutMs": 45000,
+      "env": {}
+    },
+    {
+      "id": "local_browser",
+      "name": "本机 Chrome 浏览器",
+      "enabled": false,
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp", "--browser", "chrome", "--output-dir", "/tmp/dabai-playwright"],
+      "defaultRiskTier": "L2",
+      "readOnlyTools": [
+        "browser_snapshot",
+        "browser_take_screenshot",
+        "browser_find",
+        "browser_wait_for",
+        "browser_console_messages",
+        "browser_network_requests",
+        "browser_network_request"
+      ],
+      "approvalTools": [
+        "browser_evaluate",
+        "browser_run_code_unsafe",
+        "browser_file_upload",
+        "browser_drop"
+      ],
+      "disabledTools": ["browser_emulate_media"],
+      "timeoutMs": 60000,
+      "env": {}
+    },
+    {
       "id": "obsidian",
       "name": "Obsidian 笔记库",
       "enabled": false,

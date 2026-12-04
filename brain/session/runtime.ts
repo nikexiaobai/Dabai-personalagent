@@ -16,6 +16,7 @@ import { generateSmartTitle, reflectAfterTurn } from '../memory/reflect.ts';
 import { buildMemoryPrompt, ensureMemoryStore } from '../memory/store.ts';
 import { getSandboxProvider } from '../skills/providers/sandbox.ts';
 import { toolMap, tools } from '../skills/registry.ts';
+import { normalizeToolOutput, type AgentTool, type ToolImageAttachment } from '../skills/types.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import {
   DEFAULT_APPROVAL_TTL_MS,
@@ -24,11 +25,40 @@ import {
   verifyApprovalForExecution,
 } from '../vault/approval.ts';
 import { assembleContextMessages, compactSessionIfNeeded } from './context.ts';
-import { streamLLM, type WireMessage } from './llm.ts';
+import {
+  buildVisionUserMessage,
+  compactOlderVisionMessages,
+  streamLLM,
+  type WireMessage,
+} from './llm.ts';
 
-const MAX_TURNS = 10;
+const MAX_TURNS = 16;
+const MAX_TURN_VISION_IMAGES = 2;
 const LOCK_HEARTBEAT_MS = 20_000;
 const SANDBOX_IDLE_PAUSE_MS = 5 * 60_000;
+
+function buildLocalControlGuidance(roleTools: AgentTool[]): string {
+  const hasMacDesktop = roleTools.some((t) => t.name.startsWith('mcp__mac_desktop__'));
+  const hasLocalBrowser = roleTools.some((t) => t.name.startsWith('mcp__local_browser__'));
+  if (!hasMacDesktop && !hasLocalBrowser) return '';
+
+  const lines = ['## 本机电脑与浏览器操控守则'];
+  if (hasLocalBrowser) {
+    lines.push(
+      '- 网页类任务优先使用 `mcp__local_browser__*` 工具：先通过 `browser_snapshot` 读取页面无障碍树与元素引用再交互，必要时配合 `browser_take_screenshot` 核对画面。',
+    );
+  }
+  if (hasMacDesktop) {
+    lines.push(
+      '- 桌面软件操控使用 `mcp__mac_desktop__*` 工具：先通过 `app` / `window` / `see` / `inspect_ui` 了解当前窗口与元素；需要直接看屏幕画面时调用 `image` 并设置 `format: "data"`（建议 `max_dimension: 1280`）。',
+      '- 若工具提示缺少 macOS「辅助功能（Accessibility）」或「屏幕录制（Screen Recording）」权限，立即明确告知用户在「系统设置 → 隐私与安全性」勾选授权，不要盲目重试。',
+    );
+  }
+  lines.push(
+    '- 严禁未经用户明确要求就执行删除重要文件、发送对外消息/邮件、支付转账或修改系统敏感设置等不可逆高风险动作。',
+  );
+  return lines.join('\n');
+}
 
 interface ActiveRun {
   runId: string;
@@ -304,9 +334,12 @@ class SessionRuntime {
     const t0 = Date.now();
     let status: 'success' | 'error' = 'success';
     let resultText = '';
+    let resultImages: ToolImageAttachment[] = [];
     try {
       if (!def) throw new Error(`工具 ${approval.toolName} 不存在`);
-      resultText = await def.execute(approval.args, { sessionId, agentId: agent?.id ?? 'dabai' });
+      const out = normalizeToolOutput(await def.execute(approval.args, { sessionId, agentId: agent?.id ?? 'dabai' }));
+      resultText = out.text;
+      resultImages = out.images.slice(0, MAX_TURN_VISION_IMAGES);
     } catch (e) {
       status = 'error';
       resultText = e instanceof Error ? e.message : '高危工具执行失败';
@@ -325,7 +358,7 @@ class SessionRuntime {
     this.pushSession(sessionId);
 
     const resumePrompt = `[系统回执] 你发起的 L3 高危工具 ${approval.toolName} 已获用户批准并执行完毕（状态：${status}），结果：${resultText}。请向用户简洁汇报结果或继续后续步骤。`;
-    await this.runLoop(sessionId, runId, token, active, resumePrompt, false, agent, false, resumePrompt);
+    await this.runLoop(sessionId, runId, token, active, resumePrompt, false, agent, false, resumePrompt, resultImages);
   }
 
   prompt(id: string, rawContent: string, mode?: PromptMode, requestId?: string) {
@@ -480,13 +513,16 @@ class SessionRuntime {
     agent: AgentProfile | null,
     notifyOnFinish: boolean,
     ephemeralContinuation?: string,
+    ephemeralImages?: ToolImageAttachment[],
   ) {
     const detail = sessionStore.getDetail(id);
-    const rolePrompt = agent?.systemPrompt || '你是 Dabai（大白），简洁、可靠、务实的个人 AI 助手。';
+    const baseRolePrompt = agent?.systemPrompt || '你是 Dabai（大白），简洁、可靠、务实的个人 AI 助手。';
 
     // 按角色工具白名单过滤能力（L4 Manifest 隔离）
     const allowedSet = agent?.allowedTools?.length ? new Set(agent.allowedTools) : null;
     const roleTools = allowedSet ? tools.filter((t) => allowedSet.has(t.name)) : tools;
+    const localControlGuidance = buildLocalControlGuidance(roleTools);
+    const rolePrompt = localControlGuidance ? `${baseRolePrompt}\n\n${localControlGuidance}` : baseRolePrompt;
 
     const assembled = assembleContextMessages({
       rolePrompt,
@@ -497,7 +533,11 @@ class SessionRuntime {
     });
     const wire: WireMessage[] = assembled.wire;
     if (ephemeralContinuation) {
-      wire.push({ role: 'user', content: ephemeralContinuation });
+      if (ephemeralImages && ephemeralImages.length > 0) {
+        wire.push(buildVisionUserMessage(ephemeralImages.slice(0, MAX_TURN_VISION_IMAGES), ephemeralContinuation));
+      } else {
+        wire.push({ role: 'user', content: ephemeralContinuation });
+      }
     }
 
     let lastUserText = initialUserText;
@@ -571,6 +611,8 @@ class SessionRuntime {
           });
 
           const records: ToolCallRecord[] = [];
+          const turnImages: ToolImageAttachment[] = [];
+          let interruptedBySteer = false;
           for (const tc of llm.toolCalls) {
             if (active.abort.signal.aborted) throw new DOMException('Aborted', 'AbortError');
             const def = toolMap.get(tc.name);
@@ -664,7 +706,13 @@ class SessionRuntime {
                 rec.result = `当前角色无权调用工具：${tc.name}`;
                 rec.status = 'error';
               } else {
-                rec.result = await def.execute(tc.args, { sessionId: id, agentId: agent?.id ?? 'dabai' });
+                const out = normalizeToolOutput(
+                  await def.execute(tc.args, { sessionId: id, agentId: agent?.id ?? 'dabai' }),
+                );
+                rec.result = out.text;
+                if (out.images.length > 0) {
+                  turnImages.push(...out.images);
+                }
                 rec.status = 'success';
               }
             } catch (e) {
@@ -687,11 +735,17 @@ class SessionRuntime {
 
             const steers = this.takeQueue(id, 'steer');
             if (steers.length > 0) {
+              interruptedBySteer = true;
               active.liveText.delete(msgId);
               sessionStore.updateMessage(msgId, text, 'done', records);
               injectQueued(steers);
               break;
             }
+          }
+
+          if (!interruptedBySteer && turnImages.length > 0) {
+            compactOlderVisionMessages(wire);
+            wire.push(buildVisionUserMessage(turnImages.slice(-MAX_TURN_VISION_IMAGES)));
           }
 
           active.liveText.delete(msgId);

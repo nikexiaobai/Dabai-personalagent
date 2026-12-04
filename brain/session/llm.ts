@@ -1,14 +1,74 @@
-import type { AgentTool } from '../skills/types.ts';
+import type { AgentTool, ToolImageAttachment } from '../skills/types.ts';
 import { getLLMConfig } from '../vault/secrets.ts';
 
+export type WireContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 export type WireMessage =
-  | { role: 'system' | 'user'; content: string }
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | WireContentPart[]; ephemeralVision?: boolean }
   | {
       role: 'assistant';
       content: string | null;
       tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>;
     }
   | { role: 'tool'; tool_call_id: string; content: string };
+
+/**
+ * 构造临时视觉回传消息（仅存于当前运行态内存，不写入 SQLite 历史）
+ */
+export function buildVisionUserMessage(
+  images: ToolImageAttachment[],
+  headerText = '[系统视觉回传] 以下是刚刚工具返回的最新画面，请结合图像细节继续完成任务：',
+): WireMessage {
+  const parts: WireContentPart[] = [{ type: 'text', text: headerText }];
+  for (const img of images) {
+    parts.push({
+      type: 'image_url',
+      image_url: { url: `data:${img.mimeType};base64,${img.base64}` },
+    });
+  }
+  return { role: 'user', content: parts, ephemeralVision: true };
+}
+
+/**
+ * 折叠较早轮次的临时视觉截图，防止多步电脑操控时请求体与视觉 Token 滚雪球膨胀
+ */
+export function compactOlderVisionMessages(wire: WireMessage[]): number {
+  let compacted = 0;
+  for (let i = 0; i < wire.length; i += 1) {
+    const m = wire[i];
+    if (m.role === 'user' && m.ephemeralVision && Array.isArray(m.content)) {
+      wire[i] = {
+        role: 'user',
+        content: '[历史视觉画面已省略，请以最新轮次的画面和工具结果为准]',
+      };
+      compacted += 1;
+    }
+  }
+  return compacted;
+}
+
+/**
+ * 剥离内部标记字段，输出严格符合 OpenAI / DeepSeek Chat Completions 规范的消息数组
+ */
+export function serializeWireMessages(messages: WireMessage[]): Array<Record<string, unknown>> {
+  return messages.map((m) => {
+    if (m.role === 'user') {
+      return { role: 'user', content: m.content };
+    }
+    return { ...m };
+  });
+}
+
+function extractTextFromWireContent(content: string | WireContentPart[] | null | undefined): string {
+  if (!content) return '';
+  if (typeof content === 'string') return content;
+  return content
+    .map((p) => (p.type === 'text' ? p.text : '[image]'))
+    .join('\n');
+}
 
 export interface ParsedToolCall {
   id: string;
@@ -46,7 +106,8 @@ async function mockStream(
   signal: AbortSignal,
 ): Promise<{ content: string; toolCalls: ParsedToolCall[]; finishReason: string }> {
   const last = messages[messages.length - 1];
-  if (last?.role === 'user' && /(几点|时间|日期)/.test(last.content)) {
+  const lastUserText = last?.role === 'user' ? extractTextFromWireContent(last.content) : '';
+  if (last?.role === 'user' && /(几点|时间|日期)/.test(lastUserText)) {
     return {
       content: '',
       toolCalls: [{ id: `call_${Date.now()}`, name: 'get_current_time', rawArgs: '{}', args: {} }],
@@ -86,7 +147,7 @@ export async function streamLLM(params: {
     body: JSON.stringify({
       model,
       stream: true,
-      messages: params.messages,
+      messages: serializeWireMessages(params.messages),
       tools: params.tools.map((t) => ({
         type: 'function',
         function: { name: t.name, description: t.description, parameters: t.parameters },

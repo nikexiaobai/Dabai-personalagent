@@ -20,6 +20,7 @@ const {
   uriToFilePath,
 } = await import('../memory/store.ts');
 const { memoryWriteTool } = await import('../skills/tools/memory.ts');
+const { normalizeToolOutput } = await import('../skills/types.ts');
 
 describe('memory/store CAS 原子写入、中文 Trigram 检索、角色隔离与定期治理', () => {
   before(() => {
@@ -113,10 +114,12 @@ describe('memory/store CAS 原子写入、中文 Trigram 检索、角色隔离�
     );
 
     // memory_write 工具对专项助手自动落入私有 scope
-    const receipt = await memoryWriteTool.execute(
-      { scene: 'intention', fact: '下周五完成马拉松配速测试', expiresInDays: 10 },
-      { sessionId: 's-alpha', agentId: 'agent-alpha' },
-    );
+    const receipt = normalizeToolOutput(
+      await memoryWriteTool.execute(
+        { scene: 'intention', fact: '下周五完成马拉松配速测试', expiresInDays: 10 },
+        { sessionId: 's-alpha', agentId: 'agent-alpha' },
+      ),
+    ).text;
     assert.match(receipt, /私有/);
     assert.ok(searchMemory('马拉松配速', { agentId: 'agent-alpha' }).length > 0);
     assert.equal(searchMemory('马拉松配速', { agentId: 'agent-beta' }).length, 0);

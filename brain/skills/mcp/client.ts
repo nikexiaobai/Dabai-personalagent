@@ -3,7 +3,16 @@ import { buildIsolatedChildEnv, resolveVaultTemplate } from '../../vault/secrets
 import type { McpRemoteTool, McpServerConfig, McpToolCallResult, McpTransportClient } from './types.ts';
 
 const PROTOCOL_VERSION = '2024-11-05';
-const RPC_TIMEOUT_MS = 15_000;
+const DEFAULT_RPC_TIMEOUT_MS = 30_000;
+const MIN_INIT_TIMEOUT_MS = 45_000;
+
+function resolveTimeoutMs(cfg: McpServerConfig, isInit = false): number {
+  const base =
+    typeof cfg.timeoutMs === 'number' && Number.isFinite(cfg.timeoutMs) && cfg.timeoutMs >= 1_000
+      ? Math.min(Math.floor(cfg.timeoutMs), 180_000)
+      : DEFAULT_RPC_TIMEOUT_MS;
+  return isInit ? Math.max(base, MIN_INIT_TIMEOUT_MS) : base;
+}
 
 interface JsonRpcResponse {
   jsonrpc?: string;
@@ -85,16 +94,17 @@ export function createStdioMcpClient(cfg: McpServerConfig): McpTransportClient {
     return proc;
   };
 
-  const request = (method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
+  const request = (method: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<unknown> => {
     const proc = ensureSpawned();
     const id = nextId++;
     const payload = JSON.stringify({ jsonrpc: '2.0', id, method, params });
+    const limitMs = timeoutMs ?? resolveTimeoutMs(cfg, method === 'initialize');
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id);
-        reject(new Error(`MCP 请求超时 (${cfg.id}:${method})`));
-      }, RPC_TIMEOUT_MS);
+        reject(new Error(`MCP 请求超时 (${cfg.id}:${method}, >${limitMs}ms)`));
+      }, limitMs);
       timer.unref?.();
       pending.set(id, { resolve, reject, timer });
       proc.stdin.write(`${payload}\n`, 'utf8', (err) => {
@@ -216,7 +226,7 @@ export function createHttpMcpClient(
       method: 'POST',
       headers: buildHeaders(),
       body: JSON.stringify(bodyObj),
-      signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+      signal: AbortSignal.timeout(resolveTimeoutMs(cfg, method === 'initialize')),
     });
 
     const sid = res.headers.get('mcp-session-id');

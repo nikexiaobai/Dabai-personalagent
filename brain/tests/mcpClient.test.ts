@@ -3,8 +3,15 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
+import {
+  buildVisionUserMessage,
+  compactOlderVisionMessages,
+  serializeWireMessages,
+  type WireMessage,
+} from '../session/llm.ts';
 import { McpManager } from '../skills/mcp/manager.ts';
 import { getTool, tools } from '../skills/registry.ts';
+import { normalizeToolOutput } from '../skills/types.ts';
 
 const tmpDir = mkdtempSync(join(tmpdir(), 'dabai-mcp-test-'));
 
@@ -52,6 +59,16 @@ rl.on('line', (line) => {
             description: '检查子进程环境变量隔离',
             inputSchema: { type: 'object', properties: {} },
           },
+          {
+            name: 'capture_screen',
+            description: '返回示例 PNG 截图',
+            inputSchema: { type: 'object', properties: {} },
+          },
+          {
+            name: 'hidden_tool',
+            description: '用于验证 disabledTools 过滤',
+            inputSchema: { type: 'object', properties: {} },
+          },
         ],
       },
     }) + '\\n');
@@ -66,6 +83,19 @@ rl.on('line', (line) => {
         jsonrpc: '2.0',
         id: req.id,
         result: { content: [{ type: 'text', text: '笔记内容：' + String(args.title ?? '') }] },
+      }) + '\\n');
+      return;
+    }
+    if (name === 'capture_screen') {
+      process.stdout.write(JSON.stringify({
+        jsonrpc: '2.0',
+        id: req.id,
+        result: {
+          content: [
+            { type: 'text', text: '已截取桌面窗口' },
+            { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=' },
+          ],
+        },
       }) + '\\n');
       return;
     }
@@ -119,8 +149,9 @@ describe('标准 MCP Client 适配器（stdio 真实子进程 + HTTP + 环境变
               command: process.execPath,
               args: [mockServerScript],
               defaultRiskTier: 'L2',
-              readOnlyTools: ['read_note'],
+              readOnlyTools: ['read_note', 'capture_screen'],
               approvalTools: ['delete_note'],
+              disabledTools: ['hidden_tool'],
               env: { MY_MCP_TOKEN: '${DABAI_TEST_MCP_SECRET}' },
             },
             {
@@ -139,23 +170,37 @@ describe('标准 MCP Client 适配器（stdio 真实子进程 + HTTP + 环境变
       const demo = statuses.find((s) => s.id === 'demo');
       const off = statuses.find((s) => s.id === 'off_srv');
       assert.equal(demo?.status, 'connected');
-      assert.equal(demo?.toolCount, 3);
+      assert.equal(demo?.toolCount, 4);
       assert.equal(off?.status, 'disabled');
+      assert.equal(getTool('mcp__demo__hidden_tool'), undefined);
 
       const readTool = getTool('mcp__demo__read_note');
       const delTool = getTool('mcp__demo__delete_note');
       const envTool = getTool('mcp__demo__inspect_env');
+      const screenTool = getTool('mcp__demo__capture_screen');
       assert.equal(readTool?.riskTier, 'L0');
       assert.equal(delTool?.riskTier, 'L3');
       assert.equal(envTool?.riskTier, 'L2');
+      assert.equal(screenTool?.riskTier, 'L0');
 
       const noteText = await readTool!.execute({ title: '架构笔记' }, { sessionId: 's-1', agentId: 'dabai' });
       assert.equal(noteText, '笔记内容：架构笔记');
 
+      // 多模态截图工具返回结构化图文：text 保留简洁摘要，images 保留 base64
+      const screenOut = normalizeToolOutput(
+        await screenTool!.execute({}, { sessionId: 's-1', agentId: 'dabai' }),
+      );
+      assert.match(screenOut.text, /已截取桌面窗口/);
+      assert.match(screenOut.text, /视觉截图已回传/);
+      assert.equal(screenOut.images.length, 1);
+      assert.equal(screenOut.images[0]?.mimeType, 'image/png');
+      assert.ok(screenOut.images[0]!.base64.startsWith('iVBOR'));
+
       // 安全验证：父进程 LLM_API_KEY 绝不透传进外部 MCP 子进程，显式声明的变量正常注入
-      const envJson = JSON.parse(
+      const envOut = normalizeToolOutput(
         await envTool!.execute({}, { sessionId: 's-1', agentId: 'dabai' }),
-      ) as { leakedLlmKey: boolean; declaredToken: string };
+      );
+      const envJson = JSON.parse(envOut.text) as { leakedLlmKey: boolean; declaredToken: string };
       assert.equal(envJson.leakedLlmKey, false);
       assert.equal(envJson.declaredToken, 'mcp-allowed-token-999');
 
@@ -239,5 +284,31 @@ describe('标准 MCP Client 适配器（stdio 真实子进程 + HTTP + 环境变
     const out = await pingTool!.execute({}, { sessionId: 's-2', agentId: 'dabai' });
     assert.equal(out, 'pong-from-http-mcp');
     assert.ok(seenSessions.includes('sess-abc-123'));
+  });
+
+  it('多模态视觉透传：正确构造 image_url、滚动折叠旧轮次截图并剥离内部标记字段', () => {
+    const wire: WireMessage[] = [
+      { role: 'system', content: '你是大白' },
+      { role: 'user', content: '帮我看看桌面' },
+      buildVisionUserMessage([{ mimeType: 'image/png', base64: 'AAA=' }]),
+      { role: 'assistant', content: '我看到第一个画面了' },
+    ];
+
+    const compactedCount = compactOlderVisionMessages(wire);
+    assert.equal(compactedCount, 1);
+    assert.equal(typeof wire[2]?.content, 'string');
+    assert.match(String(wire[2]?.content), /历史视觉画面已省略/);
+
+    wire.push(buildVisionUserMessage([{ mimeType: 'image/jpeg', base64: 'BBB=' }]));
+    const serialized = serializeWireMessages(wire);
+    const latest = serialized[serialized.length - 1] as {
+      role: string;
+      content: Array<{ type: string; image_url?: { url: string } }>;
+      ephemeralVision?: boolean;
+    };
+    assert.equal(latest.role, 'user');
+    assert.equal('ephemeralVision' in latest, false);
+    assert.equal(latest.content[1]?.type, 'image_url');
+    assert.equal(latest.content[1]?.image_url?.url, 'data:image/jpeg;base64,BBB=');
   });
 });
