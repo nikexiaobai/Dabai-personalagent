@@ -231,6 +231,8 @@ export interface SessionSummary {
 export interface SessionDetail extends SessionSummary {
   fencingToken: number;
   sandboxId?: string | null;
+  compactionSummary?: string | null;
+  compactedUntilMsgId?: string | null;
   messages: Message[];
   queue: QueuedPrompt[];
 }

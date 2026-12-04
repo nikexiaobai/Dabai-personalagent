@@ -126,6 +126,8 @@ function ensureColumn(table: string, column: string, def: string) {
 }
 ensureColumn('sessions', 'sandbox_id', 'TEXT');
 ensureColumn('sessions', 'agent_id', "TEXT NOT NULL DEFAULT 'dabai'");
+ensureColumn('sessions', 'compaction_summary', 'TEXT');
+ensureColumn('sessions', 'compacted_until_msg_id', 'TEXT');
 ensureColumn('messages', 'parent_id', 'TEXT');
 
 interface AgentRow {
@@ -414,6 +416,8 @@ export const sessionStore = {
           status: SessionStatus;
           fencing_token: number;
           sandbox_id: string | null;
+          compaction_summary: string | null;
+          compacted_until_msg_id: string | null;
           updated_at: string;
         }
       | undefined;
@@ -439,6 +443,8 @@ export const sessionStore = {
       status: s.status,
       fencingToken: s.fencing_token,
       sandboxId: s.sandbox_id,
+      compactionSummary: s.compaction_summary,
+      compactedUntilMsgId: s.compacted_until_msg_id,
       updatedAt: s.updated_at,
       queue,
       messages: msgs.map((m) => ({
@@ -460,6 +466,22 @@ export const sessionStore = {
 
   setSandboxId(id: string, sandboxId: string | null): void {
     db.prepare(`UPDATE sessions SET sandbox_id = ?, updated_at = ? WHERE id = ?`).run(sandboxId, nowIso(), id);
+  },
+
+  getCompactionState(id: string): { summary: string | null; untilMsgId: string | null } {
+    const row = db
+      .prepare(`SELECT compaction_summary, compacted_until_msg_id FROM sessions WHERE id = ?`)
+      .get(id) as { compaction_summary: string | null; compacted_until_msg_id: string | null } | undefined;
+    return {
+      summary: row?.compaction_summary ?? null,
+      untilMsgId: row?.compacted_until_msg_id ?? null,
+    };
+  },
+
+  saveCompactionState(id: string, summary: string, untilMsgId: string): void {
+    db.prepare(
+      `UPDATE sessions SET compaction_summary = ?, compacted_until_msg_id = ?, updated_at = ? WHERE id = ?`,
+    ).run(summary, untilMsgId, nowIso(), id);
   },
 
   getSandboxId(id: string): string | null {

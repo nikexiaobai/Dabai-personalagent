@@ -15,6 +15,7 @@ import { buildMemoryPrompt, ensureMemoryStore } from '../memory/store.ts';
 import { getSandboxProvider } from '../skills/providers/sandbox.ts';
 import { toolMap, tools } from '../skills/registry.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
+import { assembleContextMessages, compactSessionIfNeeded } from './context.ts';
 import { streamLLM, type WireMessage } from './llm.ts';
 
 const MAX_TURNS = 10;
@@ -312,16 +313,19 @@ class SessionRuntime {
   ) {
     const detail = sessionStore.getDetail(id);
     const rolePrompt = agent?.systemPrompt || '你是 Dabai（大白），简洁、可靠、务实的个人 AI 助手。';
-    const systemPrompt = `${rolePrompt}\n\n${buildMemoryPrompt()}`;
 
     // 按角色工具白名单过滤能力（L4 Manifest 隔离）
     const allowedSet = agent?.allowedTools?.length ? new Set(agent.allowedTools) : null;
     const roleTools = allowedSet ? tools.filter((t) => allowedSet.has(t.name)) : tools;
 
-    const wire: WireMessage[] = [
-      { role: 'system', content: systemPrompt },
-      ...(detail?.messages ?? []).filter((m) => m.content).map((m) => ({ role: m.role, content: m.content })),
-    ];
+    const assembled = assembleContextMessages({
+      rolePrompt,
+      memoryPrompt: buildMemoryPrompt(),
+      messages: detail?.messages ?? [],
+      compactionSummary: detail?.compactionSummary,
+      compactedUntilMsgId: detail?.compactedUntilMsgId,
+    });
+    const wire: WireMessage[] = assembled.wire;
 
     let lastUserText = initialUserText;
     let lastAssistantText = '';
@@ -529,6 +533,10 @@ class SessionRuntime {
     }
     if (!isScheduled && lastAssistantText) {
       await reflectAfterTurn(lastUserText, lastAssistantText);
+    }
+    const compacted = await compactSessionIfNeeded(sessionId).catch(() => ({ compacted: false }));
+    if (compacted.compacted) {
+      this.pushSession(sessionId);
     }
   }
 }
