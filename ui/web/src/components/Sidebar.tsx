@@ -15,6 +15,7 @@ interface SidebarProps {
 
 export function Sidebar({ sessions, activeId, open, onClose, onCreate, onDelete }: SidebarProps) {
   const navigate = useNavigate();
+  const runningCount = sessions.filter((s) => s.status === 'running').length;
 
   useEffect(() => {
     if (!open) return;
@@ -100,8 +101,17 @@ export function Sidebar({ sessions, activeId, open, onClose, onCreate, onDelete 
         </nav>
 
         <div className="sidebar__footer">
-          <span className="sidebar__status-dot" />
-          <span className="sidebar__status-text">Pi Durable · Memory · Sandbox</span>
+          <div className="sidebar__status-card">
+            <div className="sidebar__status-left">
+              <span
+                className={`sidebar__status-dot${runningCount > 0 ? ' sidebar__status-dot--busy' : ''}`}
+              />
+              <span className="sidebar__status-text">
+                {runningCount > 0 ? `正在处理 ${runningCount} 个任务` : 'Dabai 已就绪'}
+              </span>
+            </div>
+            <span className="sidebar__status-count">{sessions.length} 对话</span>
+          </div>
         </div>
       </aside>
     </>
