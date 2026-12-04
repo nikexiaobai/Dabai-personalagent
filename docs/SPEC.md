@@ -8,9 +8,11 @@
 
 - **定位**：参考 OpenDot 架构打造的个人持续委托 AI 助手（Personal Agent）。
 - **技术栈**：
-  - 前端（`ui/web`）：React 19 + Vite + TypeScript + `react-router-dom` + Sass（`.scss`）
-  - 后端（`brain`）：Node.js + Hono + TypeScript（后续持久化采用 SQLite + Drizzle）
-  - 包管理：`pnpm`
+  - 网页端（`ui/web`）：React 19 + Vite + TypeScript + `react-router-dom` + Sass（`.scss`）
+  - 移动端（`ui/mobile`）：Expo + React Native + TypeScript（通过 `metro.config.js` 复用 `@dabai/shared`）
+  - 后端（`brain`）：Node.js + Hono + TypeScript + Node 24 原生 `node:sqlite`
+  - 沙箱执行端（`runner`）：零密钥双轨沙箱（E2B Firecracker 云沙箱 + 本地 Docker 兜底）
+  - 包管理：`pnpm`（根 workspace）
 - **演进原则**：
   - **本地桌面网页端优先，小步快跑**：先跑通最简单、干净的最小闭环，再逐阶段叠加能力。
   - **禁止过度设计与提前堆砌**：后端尚未实现的能力（如复杂状态机面板、哈希摘要、记忆控制台等），**不要提前堆到前端界面里制造视觉噪音**。
@@ -23,7 +25,8 @@
 ```text
 Dabai-personalagent/
 ├── ui/                   # 所有人机交互层总目录（严禁直接在此根目录放具体端工程！）
-│   └── web/              # 桌面网页端（未来移动端/桌面壳同级放 ui/mobile、ui/desktop）
+│   ├── web/              # 桌面/H5 网页端（React + Vite + Sass）
+│   └── mobile/           # 安卓/iOS 原生移动端（Expo + React Native）
 ├── brain/                # 大脑与保险柜（核心后端，唯一持密钥与数据库）
 │   ├── session/          # 对话流、任务状态机、断点续跑、单写者锁
 │   ├── vault/            # 密钥保险柜、权限实时重算、高危参数摘要审批
@@ -86,5 +89,5 @@ Dabai-personalagent/
 - [ ] 新增或修改的跨端数据结构是否已放入 `shared/`，并统一从 `@dabai/shared` 引用？是否没有在前端或后端留下重复类型文件？
 - [ ] 文件是否放在正确的目录层级（没有直接堆在 `ui/` 根下，没有破坏 `brain/` 各子域边界）？
 - [ ] 是否没有违背当前前端技术栈约定（未引入已移除的 Tailwind，保留了现有 Sass 与路由结构）？
-- [ ] 是否分别执行过 `brain` 类型检查（`tsc --noEmit`）与 `ui/web` 类型检查和构建（`tsc -b && vite build`），确保零报错？
+- [ ] 是否分别执行过 `brain`（`tsc --noEmit`）、`ui/web`（`tsc -b && vite build`）与 `ui/mobile`（`tsc --noEmit`），确保零报错？
 - [ ] 修改验证通过后，是否已自动按 `.agents/skills/auto-commit/SKILL.md` 完成本次本地 Git 提交，并在回复中附上 Commit ID？

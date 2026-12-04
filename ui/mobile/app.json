@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Dabai",
+    "slug": "dabai-personal-agent",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/avatar.jpg",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#faf9f6",
+    "splash": {
+      "image": "./assets/avatar.jpg",
+      "resizeMode": "contain",
+      "backgroundColor": "#faf9f6"
+    },
+    "android": {
+      "package": "com.dabai.personalagent",
+      "softwareKeyboardLayoutMode": "resize",
+      "usesCleartextTraffic": true,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/avatar.jpg",
+        "backgroundColor": "#faf9f6"
+      }
+    }
+  }
+}

@@ -7,11 +7,23 @@ import { ensureMemoryStore } from './memory/store.ts';
 import { sessionRuntime } from './session/runtime.ts';
 import { tools } from './skills/registry.ts';
 import { sessionStore } from './storage/sessionStore.ts';
-import { getLLMConfig, getSandboxVaultConfig } from './vault/secrets.ts';
+import { getLLMConfig, getOwnerToken, getSandboxVaultConfig } from './vault/secrets.ts';
 
 const app = new Hono();
 
-app.use('/api/*', cors({ origin: ['http://127.0.0.1:5173', 'http://localhost:5173'] }));
+app.use('/api/*', cors({ origin: '*' }));
+
+// 可选 Owner Token 鉴权（配置 OWNER_TOKEN 后，保护除 /api/health 外的所有接口）
+app.use('/api/*', async (c, next) => {
+  const token = getOwnerToken();
+  if (!token || c.req.path === '/api/health') return next();
+  const auth = c.req.header('authorization')?.replace(/^Bearer\s+/i, '').trim();
+  const queryToken = c.req.query('token')?.trim();
+  if (auth !== token && queryToken !== token) {
+    return c.json({ error: '未授权访问：缺少或错误的 OWNER_TOKEN' }, 401);
+  }
+  return next();
+});
 
 app.get('/api/health', (c) => {
   ensureMemoryStore();
@@ -89,6 +101,9 @@ app.get('/api/sessions/:id/events', (c) => {
   });
 });
 
-serve({ fetch: app.fetch, port: Number(process.env.PORT || 8787), hostname: '127.0.0.1' }, (info) => {
+const host = process.env.HOST?.trim() || '0.0.0.0';
+const port = Number(process.env.PORT || 8787);
+
+serve({ fetch: app.fetch, port, hostname: host }, (info) => {
   console.log(`[dabai-brain] listening on http://${info.address}:${info.port}`);
 });

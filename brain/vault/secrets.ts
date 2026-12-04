@@ -24,6 +24,10 @@ export function getLLMConfig(): LLMConfig {
   return { apiKey, baseUrl, model, toolModel };
 }
 
+export function getOwnerToken(): string {
+  return process.env.OWNER_TOKEN?.trim() || '';
+}
+
 export function getSandboxVaultConfig(): SandboxVaultConfig {
   const raw = (process.env.SANDBOX_PROVIDER || '').trim().toLowerCase();
   const e2bApiKey = process.env.E2B_API_KEY?.trim() || '';

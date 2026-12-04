@@ -4,6 +4,7 @@ node_modules/
 
 # Build outputs
 dist/
+.expo/
 *.tsbuildinfo
 
 # Environment & Secrets (NEVER commit real keys)
