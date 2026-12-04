@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Edit3, Plus, Search, Trash2, X } from 'lucide-react';
-import type { MemoryDetail, MemoryMeta, MemoryScene, MemoryTier } from '@dabai/shared';
-import { deleteMemory, getMemoryDetail, listMemories, saveMemory } from '../api/chat';
+import { Check, Edit3, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import type { AgentProfile, MemoryDetail, MemoryMeta, MemoryScene, MemoryScope, MemoryTier } from '@dabai/shared';
+import { deleteMemory, getMemoryDetail, governMemories, listMemories, saveMemory } from '../api/chat';
 import { MarkdownContent } from '../components/MarkdownContent';
 import './MemoryPage.scss';
 
@@ -14,19 +14,20 @@ const SCENE_LABELS: Record<'all' | MemoryScene, string> = {
 
 const TIER_LABELS: Record<MemoryTier, string> = {
   L0: '始终记住',
-  L1: '常用背景',
-  L2: '用到再查',
+  L1: '只带摘要',
+  L2: '隐藏归档',
 };
 
 const TIER_OPTIONS: Array<{ value: MemoryTier; label: string }> = [
-  { value: 'L0', label: '始终记住 · 每次聊天都带上' },
-  { value: 'L1', label: '常用背景 · 开聊时自动参考' },
-  { value: 'L2', label: '用到再查 · 聊到相关话题再翻看' },
+  { value: 'L0', label: '始终记住 · 每次带完整正文' },
+  { value: 'L1', label: '只带摘要 · 只给一句话，需要再翻全文' },
+  { value: 'L2', label: '隐藏归档 · 平时不占空间，搜关键词才出现' },
 ];
 
 interface DraftMemory {
   isNew: boolean;
   uri: string;
+  scope: MemoryScope;
   scene: MemoryScene;
   tier: MemoryTier;
   summary: string;
@@ -34,37 +35,67 @@ interface DraftMemory {
   expectedVersion?: number;
 }
 
-export function MemoryPage() {
+interface MemoryPageProps {
+  agents?: AgentProfile[];
+}
+
+export function MemoryPage({ agents = [] }: MemoryPageProps) {
   const [items, setItems] = useState<MemoryMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [sceneFilter, setSceneFilter] = useState<'all' | MemoryScene>('all');
+  const [scopeFilter, setScopeFilter] = useState<'all' | MemoryScope>('all');
   const [query, setQuery] = useState('');
   const [selectedUri, setSelectedUri] = useState<string | null>(null);
   const [detail, setDetail] = useState<MemoryDetail | null>(null);
   const [draft, setDraft] = useState<DraftMemory | null>(null);
   const [saving, setSaving] = useState(false);
+  const [governing, setGoverning] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadList = useCallback(async (keepSelection?: string | null) => {
-    try {
-      const list = await listMemories();
-      setItems(list);
-      setError(null);
-      const nextUri =
-        keepSelection && list.some((m) => m.uri === keepSelection)
-          ? keepSelection
-          : list[0]?.uri ?? null;
-      setSelectedUri(nextUri);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '加载记忆失败');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const customAgents = useMemo(() => agents.filter((a) => !a.isDefault), [agents]);
+
+  const formatScopeLabel = useCallback(
+    (scope: MemoryScope): string => {
+      if (scope === 'global') return '全局共享';
+      const id = scope.replace(/^agent:/, '');
+      const found = customAgents.find((a) => a.id === id);
+      return found ? `${found.name} 私有` : `助手私有 (${id})`;
+    },
+    [customAgents],
+  );
+
+  const loadList = useCallback(
+    async (keepSelection?: string | null, opts?: { scope?: 'all' | MemoryScope; q?: string }) => {
+      const targetScope = opts?.scope ?? scopeFilter;
+      const targetQuery = opts?.q ?? query;
+      try {
+        const list = await listMemories({
+          scope: targetScope === 'all' ? undefined : targetScope,
+          q: targetQuery.trim() || undefined,
+        });
+        setItems(list);
+        setError(null);
+        setSelectedUri((prev) => {
+          const desired = keepSelection !== undefined ? keepSelection : prev;
+          if (desired && list.some((m) => m.uri === desired)) return desired;
+          return list[0]?.uri ?? null;
+        });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : '加载记忆失败');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [scopeFilter, query],
+  );
 
   useEffect(() => {
-    void loadList();
-  }, [loadList]);
+    const timer = window.setTimeout(() => {
+      void loadList();
+    }, query.trim() ? 180 : 0);
+    return () => window.clearTimeout(timer);
+  }, [loadList, query]);
 
   useEffect(() => {
     if (!selectedUri) {
@@ -85,23 +116,27 @@ export function MemoryPage() {
   }, [selectedUri]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return items.filter((m) => {
       if (sceneFilter !== 'all' && m.scene !== sceneFilter) return false;
-      if (!q) return true;
-      return m.uri.toLowerCase().includes(q) || m.summary.toLowerCase().includes(q);
+      return true;
     });
-  }, [items, sceneFilter, query]);
+  }, [items, sceneFilter]);
 
   const openCreate = () => {
     setError(null);
+    const defaultScope: MemoryScope = scopeFilter === 'all' ? 'global' : scopeFilter;
+    const defaultUri =
+      defaultScope === 'global'
+        ? 'dabai://projects/custom-note'
+        : `dabai://agents/${defaultScope.replace(/^agent:/, '')}/note`;
     setDraft({
       isNew: true,
-      uri: 'dabai://projects/custom-note',
+      uri: defaultUri,
+      scope: defaultScope,
       scene: 'project',
       tier: 'L1',
       summary: '',
-      body: '# 标题\n- 在这里记录希望 Dabai 长期记住的信息...\n',
+      body: '# 标题\n- 在这里记录希望长期记住的信息...\n',
     });
   };
 
@@ -111,6 +146,7 @@ export function MemoryPage() {
     setDraft({
       isNew: false,
       uri: detail.meta.uri,
+      scope: detail.meta.scope,
       scene: detail.meta.scene,
       tier: detail.meta.tier,
       summary: detail.meta.summary,
@@ -129,6 +165,7 @@ export function MemoryPage() {
         : `dabai://${draft.uri.trim().replace(/^\/+/, '')}`;
       const saved = await saveMemory({
         uri: normalizedUri,
+        scope: draft.scope,
         scene: draft.scene,
         tier: draft.tier,
         summary: draft.summary.trim(),
@@ -143,6 +180,27 @@ export function MemoryPage() {
       setError(e instanceof Error ? e.message : '保存失败');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleGovern = async () => {
+    if (governing) return;
+    setGoverning(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await governMemories();
+      const total = res.expiredRemoved + res.bulletsPruned + res.deduplicatedFiles;
+      setNotice(
+        total > 0
+          ? `记忆整理完成：清理 ${res.expiredRemoved} 条过期记忆、${res.bulletsPruned} 条过期目标，去重 ${res.deduplicatedFiles} 篇。`
+          : '记忆很整洁，暂无过期条目或重复内容需要清理。',
+      );
+      await loadList();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '记忆整理失败');
+    } finally {
+      setGoverning(false);
     }
   };
 
@@ -164,26 +222,55 @@ export function MemoryPage() {
             <h1>长期记忆</h1>
             <p>大白记住的偏好、项目背景和近期目标，你可以随时查看、修改或补充。</p>
           </div>
-          <button type="button" onClick={openCreate} className="memory-page__primary-btn">
-            <Plus size={15} />
-            <span>新建记忆</span>
-          </button>
+          <div className="memory-page__head-actions">
+            <button
+              type="button"
+              disabled={governing}
+              onClick={() => void handleGovern()}
+              className="memory-page__ghost-btn"
+            >
+              <Sparkles size={14} />
+              <span>{governing ? '整理中...' : '整理过期记忆'}</span>
+            </button>
+            <button type="button" onClick={openCreate} className="memory-page__primary-btn">
+              <Plus size={15} />
+              <span>新建记忆</span>
+            </button>
+          </div>
         </div>
 
+        {notice && <div className="memory-page__notice">{notice}</div>}
         {error && <div className="memory-page__error">{error}</div>}
 
         <div className="memory-page__toolbar">
-          <div className="memory-page__filters">
-            {(['all', 'profile', 'project', 'intention'] as const).map((scene) => (
-              <button
-                key={scene}
-                type="button"
-                onClick={() => setSceneFilter(scene)}
-                className={sceneFilter === scene ? 'is-active' : ''}
-              >
-                {SCENE_LABELS[scene]}
-              </button>
-            ))}
+          <div className="memory-page__toolbar-left">
+            <div className="memory-page__filters">
+              {(['all', 'profile', 'project', 'intention'] as const).map((scene) => (
+                <button
+                  key={scene}
+                  type="button"
+                  onClick={() => setSceneFilter(scene)}
+                  className={sceneFilter === scene ? 'is-active' : ''}
+                >
+                  {SCENE_LABELS[scene]}
+                </button>
+              ))}
+            </div>
+
+            <select
+              className="memory-page__scope-select"
+              value={scopeFilter}
+              onChange={(e) => setScopeFilter(e.target.value as 'all' | MemoryScope)}
+              aria-label="按助手范围筛选记忆"
+            >
+              <option value="all">全部范围</option>
+              <option value="global">全局共享</option>
+              {customAgents.map((a) => (
+                <option key={a.id} value={`agent:${a.id}`}>
+                  {a.name} 私有
+                </option>
+              ))}
+            </select>
           </div>
 
           <label className="memory-page__search">
@@ -191,7 +278,7 @@ export function MemoryPage() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索记忆标题或摘要..."
+              placeholder="全文搜索中文关键词或摘要..."
             />
           </label>
         </div>
@@ -224,6 +311,7 @@ export function MemoryPage() {
                     </div>
                     <p className="memory-page__summary">{item.summary}</p>
                     <div className="memory-page__meta">
+                      <span>{formatScopeLabel(item.scope)}</span>
                       <span>{SCENE_LABELS[item.scene]}</span>
                       <span>第 {item.version} 版</span>
                       <span>查阅 {item.hitCount} 次</span>
@@ -279,6 +367,20 @@ export function MemoryPage() {
 
                   <div className="memory-page__form-row">
                     <div className="memory-page__field">
+                      <label>可见范围（角色隔离）</label>
+                      <select
+                        value={draft.scope}
+                        onChange={(e) => setDraft({ ...draft, scope: e.target.value as MemoryScope })}
+                      >
+                        <option value="global">全局共享（所有助手可见）</option>
+                        {customAgents.map((a) => (
+                          <option key={a.id} value={`agent:${a.id}`}>
+                            仅「{a.name}」私有
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="memory-page__field">
                       <label>归属分类</label>
                       <select
                         value={draft.scene}
@@ -291,19 +393,20 @@ export function MemoryPage() {
                         <option value="intention">近期目标</option>
                       </select>
                     </div>
-                    <div className="memory-page__field">
-                      <label>记住方式</label>
-                      <select
-                        value={draft.tier}
-                        onChange={(e) => setDraft({ ...draft, tier: e.target.value as MemoryTier })}
-                      >
-                        {TIER_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  </div>
+
+                  <div className="memory-page__field">
+                    <label>记住方式</label>
+                    <select
+                      value={draft.tier}
+                      onChange={(e) => setDraft({ ...draft, tier: e.target.value as MemoryTier })}
+                    >
+                      {TIER_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="memory-page__field">
@@ -334,6 +437,7 @@ export function MemoryPage() {
                       <span className={`memory-page__tier memory-page__tier--${detail.meta.tier}`}>
                         {TIER_LABELS[detail.meta.tier]}
                       </span>
+                      <span className="memory-page__pill">{formatScopeLabel(detail.meta.scope)}</span>
                       <span className="memory-page__pill">{SCENE_LABELS[detail.meta.scene]}</span>
                       <span className="memory-page__pill">第 {detail.meta.version} 版</span>
                       <span className="memory-page__pill">大白已查阅 {detail.meta.hitCount} 次</span>
