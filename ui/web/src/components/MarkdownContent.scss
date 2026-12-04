@@ -1,0 +1,91 @@
+@use '../styles/tokens' as *;
+
+.md {
+  font-size: 0.9375rem;
+  line-height: 1.75;
+  color: $ink-primary;
+  word-break: break-word;
+
+  &__p {
+    margin: 0;
+
+    & + .md__p,
+    & + .md__list,
+    & + .md__codeblock {
+      margin-top: 0.85em;
+    }
+  }
+
+  &__strong {
+    font-weight: 600;
+    color: $ink-primary;
+  }
+
+  &__inline-code {
+    padding: 0.14em 0.42em;
+    margin: 0 0.1em;
+    font-family: $font-mono;
+    font-size: 0.84em;
+    color: #9a3412;
+    background: rgba(28, 25, 23, 0.055);
+    border-radius: 6px;
+  }
+
+  &__list {
+    margin: 0.75em 0;
+    padding-left: 1.35rem;
+
+    li + li {
+      margin-top: 0.35em;
+    }
+  }
+
+  &__codeblock {
+    margin: 0.9em 0;
+    overflow: hidden;
+    background: #1f1d1b;
+    border-radius: $radius-md;
+    box-shadow: $shadow-xs;
+
+    &-lang {
+      padding: 0.45rem 0.9rem;
+      font-family: $font-mono;
+      font-size: 0.72rem;
+      color: #a8a29e;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    pre {
+      margin: 0;
+      padding: 0.9rem 1rem;
+      overflow-x: auto;
+      font-family: $font-mono;
+      font-size: 0.8125rem;
+      line-height: 1.6;
+      color: #f5f5f4;
+    }
+  }
+
+  // Subtle caret while streaming
+  &--streaming > :last-child::after {
+    content: '';
+    display: inline-block;
+    width: 0.42em;
+    height: 1.05em;
+    margin-left: 0.22em;
+    vertical-align: -0.16em;
+    background: $accent-warm;
+    border-radius: 2px;
+    animation: mdCaret 900ms ease-in-out infinite;
+  }
+}
+
+@keyframes mdCaret {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 0.15;
+  }
+}

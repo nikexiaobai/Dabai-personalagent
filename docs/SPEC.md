@@ -1,0 +1,90 @@
+# Dabai Personal Agent · 项目开发规范（SPEC）
+
+> 本文档是本仓库的工程与架构单一规范。所有后续参与开发的 Agent 与开发者在新增模块、定义类型、编写接口或修改界面前，**必须先阅读并严格遵守本文档**。
+
+---
+
+## 1. 项目定位与开发原则
+
+- **定位**：参考 OpenDot 架构打造的个人持续委托 AI 助手（Personal Agent）。
+- **技术栈**：
+  - 前端（`ui/web`）：React 19 + Vite + TypeScript + `react-router-dom` + Sass（`.scss`）
+  - 后端（`brain`）：Node.js + Hono + TypeScript（后续持久化采用 SQLite + Drizzle）
+  - 包管理：`pnpm`
+- **演进原则**：
+  - **本地桌面网页端优先，小步快跑**：先跑通最简单、干净的最小闭环，再逐阶段叠加能力。
+  - **禁止过度设计与提前堆砌**：后端尚未实现的能力（如复杂状态机面板、哈希摘要、记忆控制台等），**不要提前堆到前端界面里制造视觉噪音**。
+  - **见名知意**：目录名、文件名、接口名保持直观直白，拒绝空洞黑话。
+
+---
+
+## 2. 目录分层与职责红线
+
+```text
+Dabai-personalagent/
+├── ui/                   # 所有人机交互层总目录（严禁直接在此根目录放具体端工程！）
+│   └── web/              # 桌面网页端（未来移动端/桌面壳同级放 ui/mobile、ui/desktop）
+├── brain/                # 大脑与保险柜（核心后端，唯一持密钥与数据库）
+│   ├── session/          # 对话流、任务状态机、断点续跑、单写者锁
+│   ├── vault/            # 密钥保险柜、权限实时重算、高危参数摘要审批
+│   ├── skills/           # 内置工具、Skill、MCP 能力装配清单
+│   ├── memory/           # 分工作区隔离记忆（CAS 版本防污染）
+│   └── storage/          # SQLite 数据库表结构与持久化
+├── runner/               # 干活的手脚（独立执行端：本机/Docker 沙箱，零明文密钥）
+├── shared/               # 跨端共享类型与协议（包名：@dabai/shared）
+└── docs/                 # 架构设计与工程规范文档
+```
+
+### 目录铁律
+1. **`ui/` 下必须按端分目录**：网页端代码只能在 `ui/web/` 内；**严禁**把 `package.json`、`src/` 等直接铺在 `ui/` 根目录。
+2. **`brain/` 按子域放代码**：会话与流式逻辑放 `brain/session/`，密钥与审批放 `brain/vault/`，工具清单放 `brain/skills/`，记忆放 `brain/memory/`，数据库放 `brain/storage/`。
+3. **`runner/` 严禁持有密钥**：任何 API Key、OAuth Token、Webhook Secret 只允许存在于 `brain/vault/`（或 `brain/.env`），严禁传给 `runner/`。
+
+---
+
+## 3. 共享类型与协议规范（核心红线）
+
+> **历史教训**：严禁一边建了 `shared/` 目录，一边又在 `ui/web/` 和 `brain/` 里各自重复定义消息、会话、接口类型！
+
+1. **单一事实来源（Single Source of Truth）**：
+   - 凡是跨端（`ui/*`、`brain`、`runner`）共用的 TypeScript 类型、API 请求/响应体、SSE 事件载荷、状态枚举、工具调用契约、审批单结构，**必须统一定义在 `shared/` 中**，并通过 `shared/index.ts` 统一导出。
+   - 各端统一通过 **`import type { ... } from '@dabai/shared'`** 引入，**禁止在 `ui/web/src/`、`brain/`、`runner/` 中重新声明同名或等价的跨端类型**。
+2. **局部类型的边界**：
+   - 仅限单个端内部使用的纯局部类型（如某个 React 组件的 `Props`、某个后端函数的内部回调参数），保留在对应文件内部，不要污染 `shared/`。
+3. **单向依赖原则**：
+   - `shared/` 只能放纯类型、常量和无副作用校验 Schema，**严禁反向依赖** `ui/`、`brain/` 或 `runner/`。
+
+---
+
+## 4. 跨层通信与安全边界
+
+1. **单向调用链**：`ui/*` ↔ `brain` ↔ `runner`
+   - `ui/*` **只能**通过 HTTP / SSE 调用 `brain`（开发期通过 Vite 代理 `/api -> http://127.0.0.1:8787`），严禁直连 `runner` 或数据库。
+   - `runner` **只能**通过受控接口与 `brain` 通信，严禁直连 `brain/storage/` 或读取 `brain/vault/` 密钥。
+2. **SSE 流式完整校验**：
+   - 流式对话协议统一为 `event: delta`（`StreamDeltaEvent`）、`event: done`（`StreamDoneEvent`）、`event: error`（`StreamErrorEvent`）。
+   - 前后端均不得把“连接断开”等同于“正常完成”，必须收到显式 `done` / 结束标记才算完成。
+3. **副作用分级与冻结原则（后续接入工具时强制执行）**：
+   - L0 只读 / L1 本地幂等写 / L2 可补偿外部写 / L3 不可逆高危写。
+   - L3 高危写入必须参数摘要审批；遇到中途断连导致外部写入结果不明时，必须冻结待人工核对，**严禁盲目自动重试**。
+
+---
+
+## 5. 前端（`ui/web`）约定
+
+- **样式方案**：使用 **Sass（`.scss`）**，**不要重新引入 Tailwind CSS**。
+- **路由方案**：使用 `react-router-dom`，会话路由格式为 `/c/:sessionId`。
+- **产品形象**：品牌头像固定位于 `ui/web/public/avatar.jpg`，不要随意替换或删除。
+- **界面风格**：保持干净、克制、对话优先；新增功能时优先保持主界面清爽。
+
+---
+
+## 6. Agent 改动前后的强制自检清单
+
+每次修改代码后、回复用户前，必须逐项确认：
+
+- [ ] 新增或修改的跨端数据结构是否已放入 `shared/`，并统一从 `@dabai/shared` 引用？是否没有在前端或后端留下重复类型文件？
+- [ ] 文件是否放在正确的目录层级（没有直接堆在 `ui/` 根下，没有破坏 `brain/` 各子域边界）？
+- [ ] 是否没有违背当前前端技术栈约定（未引入已移除的 Tailwind，保留了现有 Sass 与路由结构）？
+- [ ] 是否分别执行过 `brain` 类型检查（`tsc --noEmit`）与 `ui/web` 类型检查和构建（`tsc -b && vite build`），确保零报错？
+- [ ] 修改验证通过后，是否已自动按 `.agents/skills/auto-commit/SKILL.md` 完成本次本地 Git 提交，并在回复中附上 Commit ID？

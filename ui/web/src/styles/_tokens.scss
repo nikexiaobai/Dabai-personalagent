@@ -1,0 +1,73 @@
+// Warm Alabaster & Ink Design System (inspired by Claude / editorial workspaces)
+$bg-canvas: #faf9f6;
+$bg-sidebar: #f3f1ec;
+$bg-surface: #ffffff;
+$bg-user-bubble: #efece6;
+$bg-hover: rgba(28, 25, 23, 0.05);
+$bg-active: rgba(28, 25, 23, 0.085);
+
+$ink-primary: #1c1917;
+$ink-secondary: #57534e;
+$ink-muted: #8a837b;
+$ink-faint: #b8b2aa;
+
+$border-subtle: rgba(28, 25, 23, 0.08);
+$border-default: rgba(28, 25, 23, 0.12);
+$border-focus: rgba(28, 25, 23, 0.26);
+
+$accent-warm: #d97706;
+$accent-warm-soft: rgba(217, 119, 6, 0.12);
+$status-online: #22c55e;
+
+$white: #ffffff;
+
+// Backward-compatible aliases if needed
+$slate-50: $bg-canvas;
+$slate-100: $bg-user-bubble;
+$slate-200: #e7e4dd;
+$slate-300: #d6d1c8;
+$slate-400: $ink-muted;
+$slate-500: $ink-secondary;
+$slate-600: $ink-secondary;
+$slate-700: #292524;
+$slate-800: #1c1917;
+$slate-900: $ink-primary;
+
+$font-sans:
+  -apple-system,
+  BlinkMacSystemFont,
+  'SF Pro Text',
+  'Inter',
+  'PingFang SC',
+  'Hiragino Sans GB',
+  'Microsoft YaHei',
+  sans-serif;
+
+$font-mono:
+  'SF Mono',
+  'JetBrains Mono',
+  ui-monospace,
+  SFMono-Regular,
+  Menlo,
+  Monaco,
+  Consolas,
+  monospace;
+
+$radius-sm: 8px;
+$radius-md: 12px;
+$radius-lg: 18px;
+$radius-xl: 24px;
+$radius-full: 9999px;
+
+$shadow-xs: 0 1px 2px rgba(28, 25, 23, 0.04);
+$shadow-sm:
+  0 2px 6px rgba(28, 25, 23, 0.04),
+  0 1px 2px rgba(28, 25, 23, 0.03);
+$shadow-composer:
+  0 4px 20px rgba(28, 25, 23, 0.06),
+  0 1px 3px rgba(28, 25, 23, 0.04);
+$shadow-composer-focus:
+  0 8px 28px rgba(28, 25, 23, 0.09),
+  0 2px 6px rgba(28, 25, 23, 0.05);
+
+$ease: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
