@@ -1,23 +1,20 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   ArrowUp,
   Check,
-  ChevronDown,
-  ChevronRight,
   Clock,
   Copy,
-  Loader2,
   Play,
   Settings,
   ShieldAlert,
   Sparkles,
   Square,
-  Wrench,
   X,
 } from 'lucide-react';
-import type { AgentProfile, ApprovalRequest, PromptMode, SessionDetail, ToolCallRecord } from '@dabai/shared';
+import type { AgentProfile, ApprovalRequest, Message, PromptMode, SessionDetail } from '@dabai/shared';
 import { AgentAvatar } from '../components/AgentAvatar';
 import { MarkdownContent } from '../components/MarkdownContent';
+import { ToolActivityGroup, type ActivityStep } from '../components/ToolActivityGroup';
 import './ChatView.scss';
 
 const QUICK_PROMPTS = [
@@ -37,36 +34,75 @@ interface ChatViewProps {
   onResolveApproval?: (approvalId: string, decision: 'approve' | 'reject') => Promise<void>;
 }
 
-function ToolChip({ tool }: { tool: ToolCallRecord }) {
-  const [open, setOpen] = useState(false);
-  const statusText =
-    tool.status === 'running'
-      ? '执行中...'
-      : tool.status === 'awaiting_approval'
-        ? '待审批'
-        : tool.status === 'rejected'
-          ? '已拒绝'
-          : tool.durationMs !== undefined
-            ? `${tool.durationMs}ms`
-            : tool.status;
-  return (
-    <div className="chat__tool">
-      <button type="button" onClick={() => setOpen((v) => !v)} className="chat__tool-head">
-        <span className="chat__tool-left">
-          {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          {tool.status === 'running' ? <Loader2 size={13} className="chat__spin" /> : <Wrench size={13} />}
-          <code>{tool.name}</code>
-        </span>
-        <span className="chat__tool-meta">{statusText}</span>
-      </button>
-      {open && (
-        <div className="chat__tool-body">
-          {Object.keys(tool.args).length > 0 && <pre>{JSON.stringify(tool.args, null, 2)}</pre>}
-          {tool.result && <pre>{tool.result}</pre>}
-        </div>
-      )}
-    </div>
-  );
+type RenderItem =
+  | { kind: 'user'; message: Message }
+  | {
+      kind: 'assistant_turn';
+      id: string;
+      steps: ActivityStep[];
+      finalMessage: Message | null;
+      isLatest: boolean;
+    };
+
+/**
+ * 将连续的工具调用步骤与紧随其后的最终回复聚合为单个助手回合，
+ * 避免每调用一次工具就重复渲染一个头像与一整条工具框。
+ */
+function groupMessagesIntoTurns(messages: Message[]): RenderItem[] {
+  const items: RenderItem[] = [];
+  let currentTurn: { id: string; steps: ActivityStep[]; finalMessage: Message | null } | null = null;
+
+  const flushTurn = () => {
+    if (!currentTurn) return;
+    if (currentTurn.steps.length > 0 || currentTurn.finalMessage?.content) {
+      items.push({
+        kind: 'assistant_turn',
+        id: currentTurn.id,
+        steps: currentTurn.steps,
+        finalMessage: currentTurn.finalMessage,
+        isLatest: false,
+      });
+    }
+    currentTurn = null;
+  };
+
+  for (const msg of messages) {
+    if (msg.role === 'user') {
+      flushTurn();
+      items.push({ kind: 'user', message: msg });
+      continue;
+    }
+
+    const hasTools = Boolean(msg.toolCalls && msg.toolCalls.length > 0);
+    const hasText = Boolean(msg.content && msg.content.trim());
+    if (!hasTools && !hasText) continue;
+
+    // 若上一个回合已经有独立的最终文本回复（例如定时助手连发多条独立消息），则新起一个回合
+    if (currentTurn && currentTurn.finalMessage) {
+      flushTurn();
+    }
+
+    if (!currentTurn) {
+      currentTurn = { id: msg.id, steps: [], finalMessage: null };
+    }
+
+    if (hasTools && msg.toolCalls) {
+      const thought = msg.content.trim() || undefined;
+      msg.toolCalls.forEach((tool, idx) => {
+        currentTurn!.steps.push({ tool, thought: idx === 0 ? thought : undefined });
+      });
+    } else if (hasText) {
+      currentTurn.finalMessage = msg;
+    }
+  }
+
+  flushTurn();
+
+  const last = items[items.length - 1];
+  if (last && last.kind === 'assistant_turn') {
+    last.isLatest = true;
+  }
+  return items;
 }
 
 function ApprovalCard({
@@ -202,9 +238,14 @@ export function ChatView({
     : '未开启定时提醒';
 
   const isEmpty = session.messages.length === 0;
-  const showThinking =
+  const renderItems = useMemo(() => groupMessagesIntoTurns(session.messages), [session.messages]);
+  const lastRender = renderItems[renderItems.length - 1];
+  const hasActiveLatestTurn = Boolean(
     isRunning &&
-    (lastMsg?.role !== 'assistant' || (!lastMsg.content && !lastMsg.toolCalls?.length));
+      lastRender?.kind === 'assistant_turn' &&
+      (lastRender.steps.length > 0 || Boolean(lastRender.finalMessage?.content)),
+  );
+  const showThinking = isRunning && !hasActiveLatestTurn;
 
   return (
     <main className="chat">
@@ -292,8 +333,9 @@ export function ChatView({
             </div>
           ) : (
             <div className="chat__messages">
-              {session.messages.map((msg, idx) => {
-                if (msg.role === 'user') {
+              {renderItems.map((item) => {
+                if (item.kind === 'user') {
+                  const msg = item.message;
                   const tagNode =
                     msg.deliveryMode === 'steer' ? (
                       'Steer'
@@ -313,22 +355,31 @@ export function ChatView({
                     </div>
                   );
                 }
-                if (!msg.content && !msg.toolCalls?.length) return null;
-                const streaming = isRunning && idx === session.messages.length - 1 && msg.content.length > 0;
+
+                const turnRunning = isRunning && item.isLatest;
+                const finalMsg = item.finalMessage;
+                const streaming = Boolean(turnRunning && finalMsg && finalMsg.content.length > 0);
                 return (
-                  <div key={msg.id} className="chat__row chat__row--assistant">
+                  <div key={item.id} className="chat__row chat__row--assistant">
                     <AssistantAvatar agent={agent} />
                     <div className="chat__body">
-                      {msg.toolCalls?.length ? (
-                        <div className="chat__tools">
-                          {msg.toolCalls.map((t) => <ToolChip key={t.id} tool={t} />)}
-                        </div>
-                      ) : null}
-                      {msg.content && <MarkdownContent content={msg.content} streaming={streaming} />}
-                      {!streaming && msg.content && (
+                      {item.steps.length > 0 && (
+                        <ToolActivityGroup
+                          steps={item.steps}
+                          isTurnRunning={turnRunning && !finalMsg?.content}
+                        />
+                      )}
+                      {finalMsg?.content && (
+                        <MarkdownContent content={finalMsg.content} streaming={streaming} />
+                      )}
+                      {!streaming && finalMsg?.content && (
                         <div className="chat__actions">
-                          <button type="button" onClick={() => copyText(msg.id, msg.content)} className="chat__copy">
-                            {copiedId === msg.id ? <><Check size={13} /> 已复制</> : <><Copy size={13} /> 复制</>}
+                          <button
+                            type="button"
+                            onClick={() => copyText(finalMsg.id, finalMsg.content)}
+                            className="chat__copy"
+                          >
+                            {copiedId === finalMsg.id ? <><Check size={13} /> 已复制</> : <><Copy size={13} /> 复制</>}
                           </button>
                         </div>
                       )}
