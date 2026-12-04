@@ -1,12 +1,10 @@
-import { useState } from 'react';
 import { Clock, MessageSquare, Play, Plus, Settings2 } from 'lucide-react';
 import type { AgentProfile } from '@dabai/shared';
-import { AssistantScene, type AssistantSceneState } from '../components/AssistantScene';
+import { AgentAvatar } from '../components/AgentAvatar';
 import './AgentsPage.scss';
 
 interface AgentsPageProps {
   agents: AgentProfile[];
-  runningAgentIds?: Set<string>;
   notice?: string | null;
   error?: string | null;
   onOpenNew: () => void;
@@ -25,7 +23,6 @@ function formatSchedule(agent: AgentProfile): string | null {
 
 export function AgentsPage({
   agents,
-  runningAgentIds,
   notice,
   error,
   onOpenNew,
@@ -33,8 +30,6 @@ export function AgentsPage({
   onTrigger,
   onOpenChat,
 }: AgentsPageProps) {
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-
   return (
     <main className="agents-page">
       <div className="agents-page__inner">
@@ -55,30 +50,11 @@ export function AgentsPage({
         <div className="agents-page__grid">
           {agents.map((agent) => {
             const scheduleText = formatSchedule(agent);
-            const isRunning = Boolean(runningAgentIds?.has(agent.id));
-            const sceneState: AssistantSceneState = isRunning
-              ? 'typing'
-              : hoveredId === agent.id
-                ? 'typing'
-                : agent.unreadCount > 0
-                  ? 'celebrate'
-                  : 'idle';
             return (
-              <article
-                key={agent.id}
-                className="agents-page__card"
-                onMouseEnter={() => setHoveredId(agent.id)}
-                onMouseLeave={() => setHoveredId((cur) => (cur === agent.id ? null : cur))}
-              >
+              <article key={agent.id} className="agents-page__card">
                 <div className="agents-page__card-head">
                   <div className="agents-page__identity">
-                    <AssistantScene
-                      avatar={agent.avatar}
-                      name={agent.name}
-                      size="sm"
-                      state={sceneState}
-                      interactive
-                    />
+                    <AgentAvatar avatar={agent.avatar} name={agent.name} size="lg" />
                     <div>
                       <div className="agents-page__name-row">
                         <h2>{agent.name}</h2>

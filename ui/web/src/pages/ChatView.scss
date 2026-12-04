@@ -60,38 +60,10 @@
     min-width: 0;
   }
 
-  &__role-banner-name-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.45rem;
-  }
-
   &__role-banner-name {
     font-size: 0.9rem;
     font-weight: 600;
     color: $ink-primary;
-  }
-
-  &__live-pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.08rem 0.5rem;
-    font-size: 0.68rem;
-    font-weight: 500;
-    color: $accent-warm;
-    background: $accent-warm-soft;
-    border-radius: $radius-full;
-
-    &--listening {
-      color: $ink-secondary;
-      background: $bg-user-bubble;
-    }
-
-    &--celebrate {
-      color: #0f766e;
-      background: rgba(15, 118, 110, 0.1);
-    }
   }
 
   &__role-banner-sub {
@@ -205,6 +177,20 @@
     padding: 5px;
     background: linear-gradient(135deg, rgba(251, 191, 36, 0.28), rgba(217, 119, 6, 0.06));
     border-radius: 26px;
+  }
+
+  &__hero-avatar {
+    width: 4.75rem;
+    height: 4.75rem;
+    border-radius: 21px;
+    object-fit: cover;
+    box-shadow: 0 6px 20px rgba(28, 25, 23, 0.1);
+
+    @media (max-width: $bp-mobile) {
+      width: 4rem;
+      height: 4rem;
+      border-radius: 18px;
+    }
   }
 
   &__greeting {
@@ -441,55 +427,6 @@
     }
   }
 
-  // 实时场景动态卡片（在电脑前敲键盘 / 查资料 / 欢呼庆祝）
-  &__live-stage {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    padding: 0.75rem 1rem;
-    background: rgba($bg-surface, 0.92);
-    border: 1px solid $border-subtle;
-    border-radius: $radius-lg;
-    box-shadow: $shadow-sm;
-    animation: fadeSlideUp 220ms ease;
-
-    @media (max-width: $bp-mobile) {
-      gap: 0.75rem;
-      padding: 0.65rem 0.75rem;
-    }
-
-    &--celebrate {
-      border-color: rgba(15, 118, 110, 0.24);
-      background: rgba(240, 253, 250, 0.75);
-    }
-  }
-
-  &__live-stage-info {
-    flex: 1;
-    min-width: 0;
-  }
-
-  &__live-stage-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
-    font-size: 0.875rem;
-    font-weight: 600;
-    color: $ink-primary;
-  }
-
-  &__live-stage-dot {
-    color: $ink-faint;
-  }
-
-  &__live-stage-sub {
-    margin-top: 0.25rem;
-    font-size: 0.76rem;
-    line-height: 1.45;
-    color: $ink-muted;
-  }
-
   &__thinking {
     display: inline-flex;
     align-items: center;
@@ -692,15 +629,4 @@
 
 @keyframes spin {
   to { transform: rotate(360deg); }
-}
-
-@keyframes fadeSlideUp {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }

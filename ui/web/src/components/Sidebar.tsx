@@ -39,7 +39,6 @@ export function Sidebar({
   const customAgents = agents.filter((a) => !a.isDefault);
   const dabaiSessions = sessions.filter((s) => !s.agentId || s.agentId === 'dabai');
   const sessionStatusMap = new Map(sessions.map((s) => [s.id, s.status]));
-  const dabaiRunning = dabaiSessions.some((s) => s.status === 'running');
   const runningCount = sessions.filter((s) => s.status === 'running').length;
 
   useEffect(() => {
@@ -63,13 +62,7 @@ export function Sidebar({
       <aside className={`sidebar${open ? ' sidebar--open' : ''}`}>
         <div className="sidebar__header">
           <div className="sidebar__brand">
-            <AgentAvatar
-              avatar="dabai"
-              name="Dabai"
-              size="md"
-              state={dabaiRunning ? 'thinking' : 'idle'}
-              interactive
-            />
+            <img src="/avatar.jpg" alt="Dabai" className="sidebar__logo" />
             <div className="sidebar__brand-text">
               <span className="sidebar__name">Dabai</span>
               <span className="sidebar__tag">主力个人助手</span>
@@ -125,12 +118,7 @@ export function Sidebar({
                     onClick={() => sid && handleSelect(sid)}
                     className={`sidebar__role${active ? ' sidebar__role--active' : ''}`}
                   >
-                    <AgentAvatar
-                      avatar={agent.avatar}
-                      name={agent.name}
-                      size="sm"
-                      state={isRunning ? 'working' : agent.unreadCount > 0 ? 'celebrate' : 'idle'}
-                    />
+                    <AgentAvatar avatar={agent.avatar} name={agent.name} size="sm" />
                     <div className="sidebar__role-info">
                       <div className="sidebar__role-name">{agent.name}</div>
                       {scheduleText ? (
