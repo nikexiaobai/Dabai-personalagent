@@ -1,9 +1,45 @@
-import { useEffect, useState } from 'react';
-import { Bell, Play, Trash2, X } from 'lucide-react';
-import type { AgentProfile, ScheduleRepeat, UpsertAgentRequest } from '@dabai/shared';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { Bell, ImagePlus, Play, Trash2, X } from 'lucide-react';
+import {
+  AGENT_AVATAR_PRESETS,
+  DEFAULT_AGENT_AVATAR,
+  isCustomAvatarImage,
+  normalizeAgentAvatar,
+  type AgentProfile,
+  type ScheduleRepeat,
+  type UpsertAgentRequest,
+} from '@dabai/shared';
+import { AgentAvatar } from './AgentAvatar';
 import './AgentModal.scss';
 
-const AVATAR_OPTIONS = ['⏰', '📝', '💻', '📰', '📅', '💡', '📚', '🎯'];
+function compressAvatarImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('无法解析该图片'));
+      img.onload = () => {
+        const size = 160;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('浏览器不支持图片处理'));
+          return;
+        }
+        const side = Math.min(img.width, img.height);
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/jpeg', 0.84));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 const TOOL_OPTIONS = [
   { id: 'get_current_time', label: '当前时间' },
@@ -16,11 +52,11 @@ const TOOL_OPTIONS = [
 
 const TEMPLATES: Array<{ label: string; data: UpsertAgentRequest }> = [
   {
-    label: '⏰ 早间闹钟助手',
+    label: '早间闹钟助手',
     data: {
       name: '早间闹钟助手',
       tagline: '每天 9 点叫醒并推送今日行动清单',
-      avatar: '⏰',
+      avatar: 'assistant-amber',
       systemPrompt:
         '你是用户的早间闹钟助手。每次触发先获取当前日期星期并检索用户近期待办记忆，用简短温暖、有行动力的 100 字以内内容提醒今天最值得先做的 3 件事。',
       allowedTools: ['get_current_time', 'memory_search', 'memory_read'],
@@ -33,11 +69,11 @@ const TEMPLATES: Array<{ label: string; data: UpsertAgentRequest }> = [
     },
   },
   {
-    label: '📝 晚间复盘助手',
+    label: '晚间复盘助手',
     data: {
       name: '晚间复盘助手',
       tagline: '每晚 21:30 带你做 3 分钟轻量复盘',
-      avatar: '📝',
+      avatar: 'assistant-lavender',
       systemPrompt:
         '你是用户的晚间复盘伙伴。主动发消息时，用温和克制的语气提出 3 个简短问题，帮用户快速回顾今天最有成就感的事、遇到的卡点和明天最重要的一件事。',
       allowedTools: ['get_current_time', 'memory_search', 'memory_read'],
@@ -50,11 +86,11 @@ const TEMPLATES: Array<{ label: string; data: UpsertAgentRequest }> = [
     },
   },
   {
-    label: '💻 沙箱代码助手',
+    label: '沙箱代码助手',
     data: {
       name: '沙箱代码助手',
       tagline: '专注写脚本并在隔离云沙箱里直接验证',
-      avatar: '💻',
+      avatar: 'assistant-sky',
       systemPrompt:
         '你是专注代码验证的工程师分身。拿到需求后直接写最简代码并通过 sandbox_exec 在云沙箱里实测运行，再给出验证后的结果和结论。',
       allowedTools: ['sandbox_exec', 'list_workspace_files', 'read_workspace_file'],
@@ -82,7 +118,7 @@ export function AgentModal({
 }: AgentModalProps) {
   const [name, setName] = useState('');
   const [tagline, setTagline] = useState('');
-  const [avatar, setAvatar] = useState('⏰');
+  const [avatar, setAvatar] = useState<string>(DEFAULT_AGENT_AVATAR);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [allowedTools, setAllowedTools] = useState<string[]>(['get_current_time', 'memory_search', 'memory_read']);
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
@@ -91,13 +127,14 @@ export function AgentModal({
   const [intervalMinutes, setIntervalMinutes] = useState(30);
   const [schedulePrompt, setSchedulePrompt] = useState('');
   const [saving, setSaving] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
     if (editing) {
       setName(editing.name);
       setTagline(editing.tagline);
-      setAvatar(editing.avatar === 'dabai' ? '🤖' : editing.avatar);
+      setAvatar(editing.avatar === 'dabai' ? DEFAULT_AGENT_AVATAR : normalizeAgentAvatar(editing.avatar));
       setSystemPrompt(editing.systemPrompt);
       setAllowedTools(editing.allowedTools);
       setScheduleEnabled(Boolean(editing.schedule?.enabled));
@@ -113,7 +150,7 @@ export function AgentModal({
   const applyTemplate = (tpl: UpsertAgentRequest) => {
     setName(tpl.name);
     setTagline(tpl.tagline ?? '');
-    setAvatar(tpl.avatar ?? '⏰');
+    setAvatar(normalizeAgentAvatar(tpl.avatar));
     setSystemPrompt(tpl.systemPrompt);
     setAllowedTools(tpl.allowedTools ?? []);
     setScheduleEnabled(Boolean(tpl.schedule?.enabled));
@@ -121,6 +158,18 @@ export function AgentModal({
     setTime(tpl.schedule?.time ?? '09:00');
     setIntervalMinutes(tpl.schedule?.intervalMinutes ?? 30);
     setSchedulePrompt(tpl.schedule?.prompt ?? '');
+  };
+
+  const handleAvatarUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await compressAvatarImage(file);
+      setAvatar(dataUrl);
+    } catch {
+      // ignore invalid image
+    }
   };
 
   if (!open) return null;
@@ -188,25 +237,56 @@ export function AgentModal({
                   onClick={() => applyTemplate(t.data)}
                   className="agent-modal__tpl-btn"
                 >
-                  {t.label}
+                  <AgentAvatar avatar={t.data.avatar} name={t.data.name} size="xs" />
+                  <span>{t.label}</span>
                 </button>
               ))}
             </div>
           )}
 
           <div className="agent-modal__field">
-            <label>图标</label>
+            <label>助手头像</label>
             <div className="agent-modal__avatars">
-              {AVATAR_OPTIONS.map((em) => (
+              {AGENT_AVATAR_PRESETS.map((preset) => (
                 <button
-                  key={em}
+                  key={preset.id}
                   type="button"
-                  onClick={() => setAvatar(em)}
-                  className={`agent-modal__avatar-btn${avatar === em ? ' is-active' : ''}`}
+                  title={preset.label}
+                  aria-label={preset.label}
+                  onClick={() => setAvatar(preset.id)}
+                  className={`agent-modal__avatar-btn${avatar === preset.id ? ' is-active' : ''}`}
                 >
-                  {em}
+                  <AgentAvatar avatar={preset.id} name={preset.label} size="md" />
                 </button>
               ))}
+
+              {isCustomAvatarImage(avatar) && (
+                <button
+                  type="button"
+                  title="当前自定义头像"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="agent-modal__avatar-btn is-active"
+                >
+                  <AgentAvatar avatar={avatar} name={name || '自定义头像'} size="md" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                title="上传自定义头像"
+                onClick={() => fileInputRef.current?.click()}
+                className="agent-modal__upload-btn"
+              >
+                <ImagePlus size={15} />
+                <span>上传</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={(e) => void handleAvatarUpload(e)}
+                hidden
+              />
             </div>
           </div>
 

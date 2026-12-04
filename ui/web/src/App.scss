@@ -46,18 +46,6 @@
     backdrop-filter: blur(12px);
   }
 
-  &__toast-icon {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    font-size: 1.05rem;
-    background: $bg-user-bubble;
-    border-radius: 10px;
-  }
-
   &__toast-body {
     flex: 1;
     min-width: 0;

@@ -1,5 +1,6 @@
 import { Clock, MessageSquare, Play, Plus, Settings2 } from 'lucide-react';
 import type { AgentProfile } from '@dabai/shared';
+import { AgentAvatar } from '../components/AgentAvatar';
 import './AgentsPage.scss';
 
 interface AgentsPageProps {
@@ -53,11 +54,7 @@ export function AgentsPage({
               <article key={agent.id} className="agents-page__card">
                 <div className="agents-page__card-head">
                   <div className="agents-page__identity">
-                    {agent.avatar === 'dabai' ? (
-                      <img src="/avatar.jpg" alt={agent.name} className="agents-page__img" />
-                    ) : (
-                      <div className="agents-page__emoji">{agent.avatar}</div>
-                    )}
+                    <AgentAvatar avatar={agent.avatar} name={agent.name} size="lg" />
                     <div>
                       <div className="agents-page__name-row">
                         <h2>{agent.name}</h2>

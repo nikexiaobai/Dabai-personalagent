@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { MessageSquare, Plus, Settings, SquarePen, Trash2, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { AgentProfile, SessionSummary } from '@dabai/shared';
+import { AgentAvatar } from './AgentAvatar';
 import './Sidebar.scss';
 
 interface SidebarProps {
@@ -101,7 +102,7 @@ export function Sidebar({
 
           {customAgents.length === 0 ? (
             <button type="button" onClick={onOpenNewAgent} className="sidebar__empty-role">
-              + 添加一个专项角色（如早 9 点闹钟）
+              + 添加一个专项助手（如早 9 点提醒）
             </button>
           ) : (
             <div className="sidebar__group">
@@ -117,7 +118,7 @@ export function Sidebar({
                     onClick={() => sid && handleSelect(sid)}
                     className={`sidebar__role${active ? ' sidebar__role--active' : ''}`}
                   >
-                    <div className="sidebar__role-avatar">{agent.avatar}</div>
+                    <AgentAvatar avatar={agent.avatar} name={agent.name} size="sm" />
                     <div className="sidebar__role-info">
                       <div className="sidebar__role-name">{agent.name}</div>
                       {scheduleText ? (

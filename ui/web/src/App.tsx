@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
-import { Bot, Brain, MessageSquare, Wrench } from 'lucide-react';
+import { Bot, Brain, MessageSquare, Wrench, X } from 'lucide-react';
 import type {
   AgentProfile,
   PromptMode,
@@ -23,6 +23,7 @@ import {
   triggerAgent,
   updateAgent,
 } from './api/chat';
+import { AgentAvatar } from './components/AgentAvatar';
 import { AgentModal } from './components/AgentModal';
 import { Sidebar } from './components/Sidebar';
 import { TopNav, type TopNavTab } from './components/TopNav';
@@ -40,6 +41,14 @@ const NAV_TABS: TopNavTab[] = [
   { key: 'tools', label: '工具', icon: <Wrench size={14} /> },
 ];
 
+interface ToastNotice {
+  id: string;
+  avatar: string;
+  agentName: string;
+  preview: string;
+  sessionId: string;
+}
+
 export function App() {
   const [agents, setAgents] = useState<AgentProfile[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -47,6 +56,7 @@ export function App() {
   const [active, setActive] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [agentModalOpen, setAgentModalOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentProfile | null>(null);
@@ -81,10 +91,28 @@ export function App() {
   }, [refreshAll]);
 
   useEffect(() => {
-    return subscribeGlobalEvents(() => {
+    return subscribeGlobalEvents((ev) => {
       void refreshAll().catch(() => {});
+      if (ev.type === 'agent_notification') {
+        const id = `${ev.agentId}-${ev.createdAt}`;
+        setToast({
+          id,
+          avatar: ev.avatar,
+          agentName: ev.agentName,
+          preview: ev.preview,
+          sessionId: ev.sessionId,
+        });
+        setTimeout(() => setToast((cur) => (cur?.id === id ? null : cur)), 6500);
+        if ('Notification' in window && Notification.permission === 'granted') {
+          const n = new Notification(`${ev.agentName} 发来新提醒`, { body: ev.preview });
+          n.onclick = () => {
+            window.focus();
+            navigate(`/c/${ev.sessionId}`);
+          };
+        }
+      }
     });
-  }, [refreshAll]);
+  }, [refreshAll, navigate]);
 
   useEffect(() => {
     if (!activeId) return;
@@ -218,6 +246,8 @@ export function App() {
   };
 
   const exists = Boolean(activeId && sessions.some((s) => s.id === activeId));
+  const activeAgent = active ? (agents.find((a) => a.id === active.agentId) ?? null) : null;
+  const defaultLandingSession = sessions.find((s) => !s.agentId || s.agentId === 'dabai') ?? sessions[0];
 
   return (
     <div className="app">
@@ -250,12 +280,39 @@ export function App() {
           onNewChat={() => void handleNew()}
         />
 
+        {toast && (
+          <div
+            className="app__toast"
+            onClick={() => {
+              navigate(`/c/${toast.sessionId}`);
+              setToast(null);
+            }}
+          >
+            <AgentAvatar avatar={toast.avatar} name={toast.agentName} size="sm" />
+            <div className="app__toast-body">
+              <div className="app__toast-title">{toast.agentName} 发来新提醒</div>
+              <div className="app__toast-preview">{toast.preview}</div>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setToast(null);
+              }}
+              className="app__toast-close"
+              aria-label="关闭提醒"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         <Routes>
           <Route
             path="/"
             element={
-              sessions.length ? (
-                <Navigate to={`/c/${sessions[0].id}`} replace />
+              defaultLandingSession ? (
+                <Navigate to={`/c/${defaultLandingSession.id}`} replace />
               ) : (
                 <main className="app__loading">{loading ? '正在连接 Dabai Brain...' : error || '暂无会话'}</main>
               )
@@ -270,9 +327,23 @@ export function App() {
                 <ChatView
                   key={active.id}
                   session={active}
+                  agent={activeAgent}
                   errorBanner={error}
                   onSend={(t, m) => void handleSend(t, m)}
                   onAbort={() => activeId && void abortSession(activeId)}
+                  onEditAgent={
+                    activeAgent && !activeAgent.isDefault
+                      ? () => {
+                          setEditingAgent(activeAgent);
+                          setAgentModalOpen(true);
+                        }
+                      : undefined
+                  }
+                  onTriggerAgent={
+                    activeAgent && !activeAgent.isDefault
+                      ? () => void handleTriggerAgent(activeAgent)
+                      : undefined
+                  }
                 />
               ) : exists ? (
                 <main className="app__loading">正在同步...</main>

@@ -1,20 +1,22 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type {
-  AgentProfile,
-  AgentSchedule,
-  MemoryMeta,
-  MemoryScene,
-  MemoryTier,
-  Message,
-  QueuedPrompt,
-  RiskTier,
-  SessionDetail,
-  SessionStatus,
-  SessionSummary,
-  ToolCallRecord,
-  UpsertAgentRequest,
+import {
+  DEFAULT_AGENT_AVATAR,
+  normalizeAgentAvatar,
+  type AgentProfile,
+  type AgentSchedule,
+  type MemoryMeta,
+  type MemoryScene,
+  type MemoryTier,
+  type Message,
+  type QueuedPrompt,
+  type RiskTier,
+  type SessionDetail,
+  type SessionStatus,
+  type SessionSummary,
+  type ToolCallRecord,
+  type UpsertAgentRequest,
 } from '@dabai/shared';
 
 const DB_PATH = join(import.meta.dirname, 'dabai.db');
@@ -38,7 +40,7 @@ db.exec(`
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     tagline TEXT NOT NULL DEFAULT '',
-    avatar TEXT NOT NULL DEFAULT '🤖',
+    avatar TEXT NOT NULL DEFAULT 'assistant-amber',
     system_prompt TEXT NOT NULL,
     allowed_tools_json TEXT NOT NULL DEFAULT '[]',
     schedule_json TEXT,
@@ -159,10 +161,24 @@ function rowToAgent(r: AgentRow): AgentProfile {
 export const sessionStore = {
   /**
    * 初始化内置主力大白 + 1 个开箱可试的「早间闹钟助手」示例角色（仅首次空表时写入）
+   * 同时将历史遗留的工具型 emoji 头像（如 ⏰）平滑迁移为助手形象头像
    */
   ensureDefaultAgents(): void {
     const { cnt } = db.prepare(`SELECT COUNT(*) AS cnt FROM agents`).get() as { cnt: number };
-    if (cnt > 0) return;
+    if (cnt > 0) {
+      const rows = db.prepare(`SELECT id, avatar FROM agents WHERE is_default = 0`).all() as Array<{
+        id: string;
+        avatar: string;
+      }>;
+      const updateStmt = db.prepare(`UPDATE agents SET avatar = ?, updated_at = ? WHERE id = ?`);
+      for (const row of rows) {
+        const normalized = normalizeAgentAvatar(row.avatar);
+        if (normalized !== row.avatar) {
+          updateStmt.run(normalized, nowIso(), row.id);
+        }
+      }
+      return;
+    }
 
     const ts = nowIso();
     db.prepare(
@@ -174,7 +190,7 @@ export const sessionStore = {
     this.createAgent({
       name: '早间闹钟助手',
       tagline: '每天早上 9 点叫醒并推送今日清单',
-      avatar: '⏰',
+      avatar: DEFAULT_AGENT_AVATAR,
       systemPrompt: [
         '你是用户的专属「早间闹钟助手」，职责只有一件事：用简短、清爽、有行动力的话叫醒用户，并提醒今天最值得先做的 2-3 件事。',
         '每次触发时，先调用 get_current_time 获取当前日期星期，再调用 memory_search / memory_read 翻一下用户近期的短期意图与待办，整理成不超过 120 字的早间行动清单。',
@@ -208,7 +224,8 @@ export const sessionStore = {
     const ts = nowIso();
     const name = req.name.trim();
     const tagline = (req.tagline ?? '').trim();
-    const avatar = (req.avatar ?? '🤖').trim() || '🤖';
+    const rawAvatar = req.avatar && req.avatar.length <= 120_000 ? req.avatar : DEFAULT_AGENT_AVATAR;
+    const avatar = normalizeAgentAvatar(rawAvatar);
     const allowedTools = Array.isArray(req.allowedTools) ? req.allowedTools : [];
     const schedule = req.schedule ?? null;
 
@@ -244,7 +261,10 @@ export const sessionStore = {
     const ts = nowIso();
     const nextName = req.name !== undefined ? req.name.trim() || existing.name : existing.name;
     const nextTagline = req.tagline !== undefined ? req.tagline.trim() : existing.tagline;
-    const nextAvatar = req.avatar !== undefined ? req.avatar.trim() || existing.avatar : existing.avatar;
+    const nextAvatar =
+      req.avatar !== undefined && req.avatar.length <= 120_000
+        ? normalizeAgentAvatar(req.avatar)
+        : existing.avatar;
     const nextPrompt = req.systemPrompt !== undefined ? req.systemPrompt.trim() : existing.systemPrompt;
     const nextTools = req.allowedTools !== undefined ? req.allowedTools : existing.allowedTools;
     const nextSchedule =

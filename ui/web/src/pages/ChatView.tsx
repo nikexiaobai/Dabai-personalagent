@@ -14,6 +14,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { AgentProfile, PromptMode, SessionDetail, ToolCallRecord } from '@dabai/shared';
+import { AgentAvatar } from '../components/AgentAvatar';
 import { MarkdownContent } from '../components/MarkdownContent';
 import './ChatView.scss';
 
@@ -58,10 +59,15 @@ function ToolChip({ tool }: { tool: ToolCallRecord }) {
 }
 
 function AssistantAvatar({ agent }: { agent?: AgentProfile | null }) {
-  if (agent && !agent.isDefault) {
-    return <div className="chat__role-avatar">{agent.avatar}</div>;
-  }
-  return <img src="/avatar.jpg" alt="Dabai" className="chat__avatar" />;
+  return (
+    <AgentAvatar
+      avatar={agent?.avatar ?? 'dabai'}
+      name={agent?.name ?? '大白'}
+      size="sm"
+      rounded
+      className="chat__msg-avatar"
+    />
+  );
 }
 
 export function ChatView({
@@ -134,7 +140,7 @@ export function ChatView({
           {isRole && agent && (
             <div className="chat__role-banner">
               <div className="chat__role-banner-left">
-                <div className="chat__role-banner-icon">{agent.avatar}</div>
+                <AgentAvatar avatar={agent.avatar} name={agent.name} size="md" />
                 <div className="chat__role-banner-meta">
                   <div className="chat__role-banner-name">{agent.name}</div>
                   <div className="chat__role-banner-sub">
@@ -171,7 +177,7 @@ export function ChatView({
             <div className="chat__empty">
               {isRole && agent ? (
                 <>
-                  <div className="chat__hero-role">{agent.avatar}</div>
+                  <AgentAvatar avatar={agent.avatar} name={agent.name} size="xl" />
                   <h1 className="chat__greeting">{agent.name}</h1>
                   <p className="chat__subtitle">
                     {agent.tagline || '这是一个专为单一任务定制的专项助手。'}
@@ -212,18 +218,20 @@ export function ChatView({
             <div className="chat__messages">
               {session.messages.map((msg, idx) => {
                 if (msg.role === 'user') {
-                  const tagText =
-                    msg.deliveryMode === 'steer'
-                      ? 'Steer'
-                      : msg.deliveryMode === 'follow_up'
-                        ? 'Follow-up'
-                        : msg.deliveryMode === 'scheduled'
-                          ? '⏰ 定时触发'
-                          : null;
+                  const tagNode =
+                    msg.deliveryMode === 'steer' ? (
+                      'Steer'
+                    ) : msg.deliveryMode === 'follow_up' ? (
+                      'Follow-up'
+                    ) : msg.deliveryMode === 'scheduled' ? (
+                      <>
+                        <Clock size={11} /> 定时触发
+                      </>
+                    ) : null;
                   return (
                     <div key={msg.id} className="chat__row chat__row--user">
                       <div className="chat__user-bubble">
-                        {tagText && <span className="chat__tag">{tagText}</span>}
+                        {tagNode && <span className="chat__tag">{tagNode}</span>}
                         {msg.content}
                       </div>
                     </div>

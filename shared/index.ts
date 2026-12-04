@@ -7,6 +7,153 @@ export type MemoryTier = 'L0' | 'L1' | 'L2';
 export type SandboxProviderType = 'e2b' | 'docker' | 'off';
 export type ScheduleRepeat = 'daily' | 'weekdays' | 'interval';
 
+export type AgentAvatarPresetId =
+  | 'assistant-amber'
+  | 'assistant-lavender'
+  | 'assistant-sky'
+  | 'assistant-mint'
+  | 'assistant-rose'
+  | 'assistant-peach'
+  | 'assistant-teal'
+  | 'assistant-stone';
+
+export type AgentAvatarMood =
+  | 'cheerful'
+  | 'calm'
+  | 'glasses'
+  | 'sprout'
+  | 'gentle'
+  | 'wink'
+  | 'headset'
+  | 'focused';
+
+export interface AgentAvatarPreset {
+  id: AgentAvatarPresetId;
+  label: string;
+  bgFrom: string;
+  bgTo: string;
+  body: string;
+  accent: string;
+  cheek: string;
+  mood: AgentAvatarMood;
+}
+
+export const DEFAULT_AGENT_AVATAR: AgentAvatarPresetId = 'assistant-amber';
+
+export const AGENT_AVATAR_PRESETS: readonly AgentAvatarPreset[] = [
+  {
+    id: 'assistant-amber',
+    label: '晨光助手',
+    bgFrom: '#FEF3C7',
+    bgTo: '#FDE68A',
+    body: '#FFFDF7',
+    accent: '#D97706',
+    cheek: '#FCA5A5',
+    mood: 'cheerful',
+  },
+  {
+    id: 'assistant-lavender',
+    label: '星雾助手',
+    bgFrom: '#EDE9FE',
+    bgTo: '#DDD6FE',
+    body: '#FCFBFF',
+    accent: '#7C3AED',
+    cheek: '#F9A8D4',
+    mood: 'calm',
+  },
+  {
+    id: 'assistant-sky',
+    label: '晴空助手',
+    bgFrom: '#E0F2FE',
+    bgTo: '#BAE6FD',
+    body: '#F8FCFF',
+    accent: '#0284C7',
+    cheek: '#FDA4AF',
+    mood: 'glasses',
+  },
+  {
+    id: 'assistant-mint',
+    label: '薄荷助手',
+    bgFrom: '#DCFCE7',
+    bgTo: '#BBF7D0',
+    body: '#F8FFF9',
+    accent: '#059669',
+    cheek: '#FDBA74',
+    mood: 'sprout',
+  },
+  {
+    id: 'assistant-rose',
+    label: '樱花助手',
+    bgFrom: '#FFE4E6',
+    bgTo: '#FECDD3',
+    body: '#FFF9FA',
+    accent: '#E11D48',
+    cheek: '#FB7185',
+    mood: 'gentle',
+  },
+  {
+    id: 'assistant-peach',
+    label: '暖杏助手',
+    bgFrom: '#FFEDD5',
+    bgTo: '#FED7AA',
+    body: '#FFFBF5',
+    accent: '#EA580C',
+    cheek: '#FCA5A5',
+    mood: 'wink',
+  },
+  {
+    id: 'assistant-teal',
+    label: '青瓷助手',
+    bgFrom: '#CCFBF1',
+    bgTo: '#99F6E4',
+    body: '#F7FFFD',
+    accent: '#0D9488',
+    cheek: '#FDBA74',
+    mood: 'headset',
+  },
+  {
+    id: 'assistant-stone',
+    label: '岩灰助手',
+    bgFrom: '#E7E5E4',
+    bgTo: '#D6D3D1',
+    body: '#292524',
+    accent: '#F59E0B',
+    cheek: '#78716C',
+    mood: 'focused',
+  },
+] as const;
+
+const LEGACY_AVATAR_MAP: Record<string, AgentAvatarPresetId> = {
+  '⏰': 'assistant-amber',
+  '📝': 'assistant-lavender',
+  '💻': 'assistant-sky',
+  '📰': 'assistant-teal',
+  '📅': 'assistant-peach',
+  '💡': 'assistant-amber',
+  '📚': 'assistant-mint',
+  '🎯': 'assistant-rose',
+  '🤖': 'assistant-amber',
+};
+
+const PRESET_ID_SET = new Set<string>(AGENT_AVATAR_PRESETS.map((p) => p.id));
+
+export function isCustomAvatarImage(avatar?: string | null): boolean {
+  if (!avatar) return false;
+  return (
+    avatar.startsWith('data:image/') ||
+    avatar.startsWith('http://') ||
+    avatar.startsWith('https://') ||
+    avatar.startsWith('/')
+  );
+}
+
+export function normalizeAgentAvatar(avatar?: string | null): string {
+  const raw = (avatar ?? '').trim();
+  if (!raw) return DEFAULT_AGENT_AVATAR;
+  if (raw === 'dabai' || PRESET_ID_SET.has(raw) || isCustomAvatarImage(raw)) return raw;
+  return LEGACY_AVATAR_MAP[raw] ?? DEFAULT_AGENT_AVATAR;
+}
+
 export interface AgentSchedule {
   enabled: boolean;
   repeat: ScheduleRepeat;
@@ -23,7 +170,7 @@ export interface AgentProfile {
   id: string;
   name: string;
   tagline: string;
-  /** 'dabai' 表示使用主头像 /avatar.jpg，其余为 emoji 如 '⏰' */
+  /** 'dabai' 为主头像 /avatar.jpg；预设助手形象 ID（如 'assistant-amber'）；或自定义图片 URL / data:image */
   avatar: string;
   systemPrompt: string;
   /** 空数组表示默认允许全部工具 */

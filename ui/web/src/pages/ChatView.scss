@@ -56,18 +56,6 @@
     min-width: 0;
   }
 
-  &__role-banner-icon {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 2.35rem;
-    height: 2.35rem;
-    font-size: 1.25rem;
-    background: $bg-user-bubble;
-    border-radius: 12px;
-  }
-
   &__role-banner-meta {
     min-width: 0;
   }
@@ -136,17 +124,13 @@
     }
   }
 
-  &__hero-role {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 4.5rem;
-    height: 4.5rem;
-    font-size: 2.2rem;
-    background: $bg-surface;
-    border: 1px solid $border-subtle;
-    border-radius: 22px;
-    box-shadow: $shadow-sm;
+  &__msg-avatar {
+    margin-top: 0.15rem;
+
+    @media (max-width: $bp-mobile) {
+      width: 1.65rem;
+      height: 1.65rem;
+    }
   }
 
   &__role-cta {
@@ -173,20 +157,6 @@
       opacity: 0.45;
       cursor: default;
     }
-  }
-
-  &__role-avatar {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 1.875rem;
-    height: 1.875rem;
-    margin-top: 0.15rem;
-    font-size: 0.95rem;
-    background: $bg-surface;
-    border: 1px solid $border-subtle;
-    border-radius: $radius-full;
   }
 
   // 空状态
@@ -480,6 +450,9 @@
   }
 
   &__tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
     padding: 0.08rem 0.45rem;
     font-size: 0.68rem;
     font-weight: 600;
