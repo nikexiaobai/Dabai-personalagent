@@ -1,9 +1,14 @@
-import type {
-  AgentEvent,
-  GlobalEvent,
-  SendPromptRequest,
-  UpsertAgentRequest,
-  UpsertMemoryRequest,
+import {
+  VALID_MEMORY_SCENES,
+  VALID_MEMORY_TIERS,
+  VALID_PROMPT_MODES,
+  VALID_SCHEDULE_REPEATS,
+  type AgentEvent,
+  type AgentSchedule,
+  type GlobalEvent,
+  type SendPromptRequest,
+  type UpsertAgentRequest,
+  type UpsertMemoryRequest,
 } from '@dabai/shared';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
@@ -31,6 +36,55 @@ app.use('/api/*', async (c, next) => {
   return next();
 });
 
+const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+function validateSchedule(schedule: unknown): string | null {
+  if (schedule === null || schedule === undefined) return null;
+  if (typeof schedule !== 'object' || Array.isArray(schedule)) return 'schedule 格式错误';
+  const s = schedule as Partial<AgentSchedule>;
+  if (typeof s.enabled !== 'boolean') return 'schedule.enabled 必须为布尔值';
+  if (!s.repeat || !VALID_SCHEDULE_REPEATS.includes(s.repeat)) {
+    return `schedule.repeat 仅支持 ${VALID_SCHEDULE_REPEATS.join(' / ')}`;
+  }
+  if (s.repeat === 'interval') {
+    const mins = Number(s.intervalMinutes);
+    if (!Number.isFinite(mins) || mins < 1 || mins > 1440) {
+      return 'schedule.intervalMinutes 需在 1 ~ 1440 分钟之间';
+    }
+  } else if (typeof s.time !== 'string' || !HHMM_RE.test(s.time.trim())) {
+    return 'schedule.time 格式必须为 HH:mm（如 09:00）';
+  }
+  if (typeof s.prompt !== 'string' || s.prompt.length > 4000) {
+    return 'schedule.prompt 格式错误或超出长度限制';
+  }
+  return null;
+}
+
+function validateAgentPayload(body: Partial<UpsertAgentRequest>, isCreate: boolean): string | null {
+  if (isCreate && (!body.name?.trim() || !body.systemPrompt?.trim())) {
+    return '角色名称和角色指令不能为空';
+  }
+  if (body.name !== undefined && (typeof body.name !== 'string' || body.name.trim().length > 60)) {
+    return '角色名称不能超过 60 个字符';
+  }
+  if (body.tagline !== undefined && (typeof body.tagline !== 'string' || body.tagline.length > 160)) {
+    return '一句话定位不能超过 160 个字符';
+  }
+  if (body.avatar !== undefined && (typeof body.avatar !== 'string' || body.avatar.length > 120_000)) {
+    return '头像内容过大或格式无效';
+  }
+  if (body.systemPrompt !== undefined && (typeof body.systemPrompt !== 'string' || body.systemPrompt.length > 12_000)) {
+    return '角色指令不能超过 12000 个字符';
+  }
+  if (
+    body.allowedTools !== undefined &&
+    (!Array.isArray(body.allowedTools) || !body.allowedTools.every((t) => typeof t === 'string'))
+  ) {
+    return 'allowedTools 必须为字符串数组';
+  }
+  return validateSchedule(body.schedule);
+}
+
 app.get('/api/health', (c) => {
   ensureMemoryStore();
   const llm = getLLMConfig();
@@ -39,6 +93,7 @@ app.get('/api/health', (c) => {
     ok: true,
     service: 'dabai-brain',
     runtime: 'pi-durable',
+    authRequired: Boolean(getOwnerToken()),
     mode: llm.apiKey ? 'llm' : 'mock',
     model: llm.apiKey ? llm.model : 'local-mock',
     toolModel: llm.apiKey ? llm.toolModel : 'local-mock',
@@ -60,14 +115,14 @@ app.get('/api/agents', (c) => c.json({ agents: sessionRuntime.listAgents() }));
 
 app.post('/api/agents', async (c) => {
   const body = await c.req.json<Partial<UpsertAgentRequest>>().catch(() => null);
-  if (!body?.name?.trim() || !body?.systemPrompt?.trim()) {
-    return c.json({ error: '角色名称和角色指令不能为空' }, 400);
-  }
+  if (!body) return c.json({ error: '请求格式错误' }, 400);
+  const validationErr = validateAgentPayload(body, true);
+  if (validationErr) return c.json({ error: validationErr }, 400);
   const agent = sessionRuntime.createAgent({
-    name: body.name,
+    name: body.name!,
     tagline: body.tagline,
     avatar: body.avatar,
-    systemPrompt: body.systemPrompt,
+    systemPrompt: body.systemPrompt!,
     allowedTools: body.allowedTools,
     schedule: body.schedule ?? null,
   });
@@ -77,6 +132,8 @@ app.post('/api/agents', async (c) => {
 app.put('/api/agents/:id', async (c) => {
   const body = await c.req.json<Partial<UpsertAgentRequest>>().catch(() => null);
   if (!body) return c.json({ error: '请求格式错误' }, 400);
+  const validationErr = validateAgentPayload(body, false);
+  if (validationErr) return c.json({ error: validationErr }, 400);
   const agent = sessionRuntime.updateAgent(c.req.param('id'), body);
   return agent ? c.json({ agent }) : c.json({ error: '角色不存在' }, 404);
 });
@@ -149,6 +206,21 @@ app.put('/api/memories', async (c) => {
   if (!body?.uri?.trim() || !body.scene || !body.tier || !body.summary?.trim() || typeof body.body !== 'string') {
     return c.json({ error: 'uri、scene、tier、summary、body 不能为空' }, 400);
   }
+  if (!VALID_MEMORY_SCENES.includes(body.scene)) {
+    return c.json({ error: `scene 仅支持 ${VALID_MEMORY_SCENES.join(' / ')}` }, 400);
+  }
+  if (!VALID_MEMORY_TIERS.includes(body.tier)) {
+    return c.json({ error: `tier 仅支持 ${VALID_MEMORY_TIERS.join(' / ')}` }, 400);
+  }
+  if (body.body.length > 200_000) {
+    return c.json({ error: '记忆正文不能超过 200,000 字符' }, 400);
+  }
+  if (body.expectedVersion !== undefined && (!Number.isInteger(body.expectedVersion) || body.expectedVersion < 0)) {
+    return c.json({ error: 'expectedVersion 必须为非负整数' }, 400);
+  }
+  if (body.expiresAt && Number.isNaN(Date.parse(body.expiresAt))) {
+    return c.json({ error: 'expiresAt 不是有效的时间格式' }, 400);
+  }
   try {
     const memory = upsertMemory({
       uri: body.uri.trim(),
@@ -196,6 +268,10 @@ app.delete('/api/sessions/:id', (c) => c.json({ deleted: sessionRuntime.remove(c
 app.post('/api/sessions/:id/prompt', async (c) => {
   const body = await c.req.json<Partial<SendPromptRequest>>().catch(() => null);
   if (!body?.content?.trim()) return c.json({ error: 'content 不能为空' }, 400);
+  if (body.content.length > 50_000) return c.json({ error: '单条消息不能超过 50,000 字符' }, 400);
+  if (body.mode !== undefined && !VALID_PROMPT_MODES.includes(body.mode)) {
+    return c.json({ error: `mode 仅支持 ${VALID_PROMPT_MODES.join(' / ')}` }, 400);
+  }
   try {
     return c.json(sessionRuntime.prompt(c.req.param('id'), body.content, body.mode, body.requestId), 202);
   } catch (e) {
@@ -233,11 +309,25 @@ app.get('/api/sessions/:id/events', (c) => {
   });
 });
 
-startAgentScheduler();
+const stopScheduler = startAgentScheduler();
 
 const host = process.env.HOST?.trim() || '0.0.0.0';
 const port = Number(process.env.PORT || 8787);
 
-serve({ fetch: app.fetch, port, hostname: host }, (info) => {
+const server = serve({ fetch: app.fetch, port, hostname: host }, (info) => {
   console.log(`[dabai-brain] listening on http://${info.address}:${info.port}`);
 });
+
+let shuttingDown = false;
+async function gracefulShutdown(signal: string): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[dabai-brain] 收到 ${signal}，正在优雅释放锁与资源...`);
+  stopScheduler();
+  server.close();
+  await sessionRuntime.shutdown().catch(() => {});
+  process.exit(0);
+}
+
+process.on('SIGINT', () => void gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));

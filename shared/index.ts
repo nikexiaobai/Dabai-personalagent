@@ -274,10 +274,16 @@ export interface SystemToolInfo {
   parameters?: Record<string, unknown>;
 }
 
+export const VALID_MEMORY_SCENES: readonly MemoryScene[] = ['profile', 'project', 'intention'];
+export const VALID_MEMORY_TIERS: readonly MemoryTier[] = ['L0', 'L1', 'L2'];
+export const VALID_SCHEDULE_REPEATS: readonly ScheduleRepeat[] = ['daily', 'weekdays', 'interval'];
+export const VALID_PROMPT_MODES: readonly PromptMode[] = ['steer', 'follow_up'];
+
 export interface SystemHealth {
   ok: boolean;
   service: string;
   runtime: string;
+  authRequired?: boolean;
   mode: 'llm' | 'mock';
   model: string;
   toolModel: string;

@@ -7,6 +7,7 @@
     "dev:brain": "pnpm --filter @dabai/brain dev",
     "dev:web": "pnpm --filter @dabai/ui-web dev",
     "build:web": "pnpm --filter @dabai/ui-web build",
+    "test": "pnpm --filter @dabai/brain test",
     "typecheck": "pnpm --filter @dabai/brain typecheck && pnpm --filter @dabai/ui-web build"
   }
 }

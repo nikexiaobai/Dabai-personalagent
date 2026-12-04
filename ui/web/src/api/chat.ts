@@ -11,11 +11,63 @@ import type {
   UpsertMemoryRequest,
 } from '@dabai/shared';
 
+const OWNER_TOKEN_KEY = 'dabai.owner.token';
+
+export class UnauthorizedError extends Error {
+  constructor(message = '需要访问令牌（OWNER_TOKEN）') {
+    super(message);
+    this.name = 'UnauthorizedError';
+  }
+}
+
+function bootstrapTokenFromUrl(): void {
+  if (typeof window === 'undefined') return;
+  const params = new URLSearchParams(window.location.search);
+  const urlToken = params.get('token')?.trim();
+  if (urlToken) {
+    localStorage.setItem(OWNER_TOKEN_KEY, urlToken);
+    params.delete('token');
+    const qs = params.toString();
+    const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+    window.history.replaceState(null, '', cleanUrl);
+  }
+}
+
+bootstrapTokenFromUrl();
+
+export function getOwnerToken(): string {
+  if (typeof window === 'undefined') return '';
+  return localStorage.getItem(OWNER_TOKEN_KEY)?.trim() || '';
+}
+
+export function setOwnerToken(token: string): void {
+  if (typeof window === 'undefined') return;
+  const trimmed = token.trim();
+  if (trimmed) localStorage.setItem(OWNER_TOKEN_KEY, trimmed);
+  else localStorage.removeItem(OWNER_TOKEN_KEY);
+}
+
+function authHeaders(extra?: HeadersInit): Headers {
+  const headers = new Headers(extra);
+  const token = getOwnerToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  return headers;
+}
+
+function withSseToken(path: string): string {
+  const token = getOwnerToken();
+  if (!token) return path;
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}token=${encodeURIComponent(token)}`;
+}
+
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await fetch(url, { ...init, headers: authHeaders(init?.headers) });
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error || `请求失败 (${res.status})`);
+    const msg = err.error || `请求失败 (${res.status})`;
+    if (res.status === 401) throw new UnauthorizedError(msg);
+    throw new Error(msg);
   }
   return (await res.json()) as T;
 }
@@ -52,11 +104,11 @@ export const triggerAgent = async (id: string): Promise<void> => {
 };
 
 export const markAgentRead = async (id: string): Promise<void> => {
-  await fetch(`/api/agents/${encodeURIComponent(id)}/read`, { method: 'POST' });
+  await fetch(`/api/agents/${encodeURIComponent(id)}/read`, { method: 'POST', headers: authHeaders() });
 };
 
 export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () => void {
-  const es = new EventSource('/api/events');
+  const es = new EventSource(withSseToken('/api/events'));
   const handle = (e: MessageEvent<string>) => {
     try {
       onEvent(JSON.parse(e.data) as GlobalEvent);
@@ -110,7 +162,7 @@ export const createSession = async (title?: string): Promise<SessionSummary> =>
   ).session;
 
 export const deleteSession = async (id: string): Promise<void> => {
-  await fetch(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  await fetch(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeaders() });
 };
 
 export const sendPrompt = (id: string, body: SendPromptRequest) =>
@@ -121,11 +173,11 @@ export const sendPrompt = (id: string, body: SendPromptRequest) =>
   });
 
 export const abortSession = async (id: string): Promise<void> => {
-  await fetch(`/api/sessions/${encodeURIComponent(id)}/abort`, { method: 'POST' });
+  await fetch(`/api/sessions/${encodeURIComponent(id)}/abort`, { method: 'POST', headers: authHeaders() });
 };
 
 export function subscribeSession(id: string, onEvent: (ev: AgentEvent) => void): () => void {
-  const es = new EventSource(`/api/sessions/${encodeURIComponent(id)}/events`);
+  const es = new EventSource(withSseToken(`/api/sessions/${encodeURIComponent(id)}/events`));
   const handle = (e: MessageEvent<string>) => {
     try {
       onEvent(JSON.parse(e.data) as AgentEvent);

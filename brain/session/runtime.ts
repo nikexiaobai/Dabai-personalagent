@@ -18,8 +18,12 @@ import { sessionStore } from '../storage/sessionStore.ts';
 import { streamLLM, type WireMessage } from './llm.ts';
 
 const MAX_TURNS = 10;
+const LOCK_HEARTBEAT_MS = 20_000;
+const SANDBOX_IDLE_PAUSE_MS = 5 * 60_000;
 
 interface ActiveRun {
+  runId: string;
+  token: number;
   abort: AbortController;
   liveText: Map<string, string>;
 }
@@ -33,6 +37,7 @@ class SessionRuntime {
   private readonly globalListeners = new Set<(e: GlobalEvent) => void>();
   private readonly runs = new Map<string, ActiveRun>();
   private readonly queues = new Map<string, QueuedPrompt[]>();
+  private readonly pausedSandboxes = new Set<string>();
 
   constructor() {
     ensureMemoryStore();
@@ -65,6 +70,7 @@ class SessionRuntime {
       this.abort(res.sessionId);
       const sandboxId = sessionStore.getSandboxId(res.sessionId);
       if (sandboxId) {
+        this.pausedSandboxes.delete(sandboxId);
         const provider = getSandboxProvider();
         if (provider) void provider.destroy(sandboxId);
       }
@@ -107,6 +113,7 @@ class SessionRuntime {
     this.abort(id);
     const sandboxId = sessionStore.getSandboxId(id);
     if (sandboxId) {
+      this.pausedSandboxes.delete(sandboxId);
       const provider = getSandboxProvider();
       if (provider) void provider.destroy(sandboxId);
     }
@@ -204,13 +211,65 @@ class SessionRuntime {
       agentId: agent?.id ?? 'dabai',
     });
 
-    const active: ActiveRun = { abort: new AbortController(), liveText: new Map() };
+    const active: ActiveRun = { runId, token, abort: new AbortController(), liveText: new Map() };
     this.runs.set(id, active);
+    if (detail?.sandboxId) this.pausedSandboxes.delete(detail.sandboxId);
     this.pushSession(id);
     this.emitGlobal({ type: 'agents_changed' });
 
     void this.runLoop(id, runId, token, active, content, isFirstTurn, agent, notifyOnFinish);
     return { accepted: true, delivery: deliveryMode };
+  }
+
+  /**
+   * 定时巡检空闲沙箱：会话无活跃执行且超过阈值后调用 provider.pause 释放资源
+   */
+  async reapIdleSandboxes(idleMs = SANDBOX_IDLE_PAUSE_MS): Promise<number> {
+    const provider = getSandboxProvider();
+    if (!provider) return 0;
+
+    const now = Date.now();
+    let pausedCount = 0;
+    for (const item of sessionStore.listBoundSandboxes()) {
+      if (this.runs.has(item.id) || item.status === 'running') continue;
+      if (this.pausedSandboxes.has(item.sandboxId)) continue;
+      const updatedMs = Date.parse(item.updatedAt);
+      if (Number.isFinite(updatedMs) && now - updatedMs >= idleMs) {
+        this.pausedSandboxes.add(item.sandboxId);
+        try {
+          await provider.pause(item.sandboxId);
+          pausedCount += 1;
+        } catch {
+          this.pausedSandboxes.delete(item.sandboxId);
+        }
+      }
+    }
+    return pausedCount;
+  }
+
+  /**
+   * 进程优雅停机：中止活跃会话、释放 SQLite 写锁、暂停活跃沙箱并关闭数据库
+   */
+  async shutdown(): Promise<void> {
+    for (const [id, run] of this.runs.entries()) {
+      run.abort.abort();
+      for (const [msgId, partial] of run.liveText.entries()) {
+        sessionStore.updateMessage(msgId, partial || '（服务正在重启，已安全中止）', 'aborted');
+      }
+      sessionStore.checkpoint(id, run.runId, 'idle', run.token, '进程优雅停机并释放写锁');
+      sessionStore.releaseLock(id, run.token, 'idle');
+    }
+    this.runs.clear();
+    this.queues.clear();
+
+    const provider = getSandboxProvider();
+    if (provider) {
+      const activeSandboxes = sessionStore
+        .listBoundSandboxes()
+        .filter((s) => !this.pausedSandboxes.has(s.sandboxId));
+      await Promise.allSettled(activeSandboxes.map((s) => provider.pause(s.sandboxId)));
+    }
+    sessionStore.close();
   }
 
   private emit(id: string, event: AgentEvent) {
@@ -276,6 +335,11 @@ class SessionRuntime {
       }
       this.pushSession(id);
     };
+
+    const heartbeat = setInterval(() => {
+      sessionStore.renewLock(id, this.owner, token);
+    }, LOCK_HEARTBEAT_MS);
+    heartbeat.unref?.();
 
     try {
       let turn = 0;
@@ -443,6 +507,8 @@ class SessionRuntime {
       if (!aborted) this.emit(id, { type: 'error', sessionId: id, message: errMsg });
       this.pushSession(id);
       this.emitGlobal({ type: 'agents_changed' });
+    } finally {
+      clearInterval(heartbeat);
     }
   }
 

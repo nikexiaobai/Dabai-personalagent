@@ -1,8 +1,16 @@
 import type { AgentProfile } from '@dabai/shared';
 import { sessionRuntime } from './runtime.ts';
 
-function getShanghaiNow() {
-  const now = new Date();
+export interface SchedulerClock {
+  nowMs: number;
+  dateStr: string;
+  hhmm: string;
+  isWeekend: boolean;
+}
+
+const DEFAULT_GRACE_MINUTES = 15;
+
+export function getShanghaiClock(now = new Date()): SchedulerClock {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Shanghai',
     year: 'numeric',
@@ -32,7 +40,22 @@ function getShanghaiDate(iso: string): string {
   }).format(new Date(iso));
 }
 
-function shouldTrigger(agent: AgentProfile, clock: ReturnType<typeof getShanghaiNow>): boolean {
+function parseMinutes(hhmm: string): number | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+/**
+ * 判断定时角色是否应触发：
+ * - daily / weekdays 支持默认 15 分钟休眠/重启错失宽限窗口，且通过 lastTriggeredAt 严格按日去重
+ * - interval 按距上次触发间隔分钟判定
+ */
+export function shouldTriggerAgent(
+  agent: AgentProfile,
+  clock: SchedulerClock,
+  graceMinutes = DEFAULT_GRACE_MINUTES,
+): boolean {
   const s = agent.schedule;
   if (!s || !s.enabled || !agent.sessionId) return false;
 
@@ -43,7 +66,13 @@ function shouldTrigger(agent: AgentProfile, clock: ReturnType<typeof getShanghai
   }
 
   if (s.repeat === 'weekdays' && clock.isWeekend) return false;
-  if (clock.hhmm !== s.time) return false;
+
+  const targetMin = parseMinutes(s.time);
+  const nowMin = parseMinutes(clock.hhmm);
+  if (targetMin === null || nowMin === null) return false;
+
+  const diff = nowMin - targetMin;
+  if (diff < 0 || diff > graceMinutes) return false;
 
   if (s.lastTriggeredAt && getShanghaiDate(s.lastTriggeredAt) === clock.dateStr) {
     return false;
@@ -52,14 +81,20 @@ function shouldTrigger(agent: AgentProfile, clock: ReturnType<typeof getShanghai
 }
 
 /**
- * 轻量定时调度器：每 20 秒检查一次已启用定时的专项角色，到点自动唤醒并主动发消息
+ * 轻量定时调度器：
+ * - 每 20 秒检查已启用定时的专项角色（支持休眠宽限补触发）
+ * - 每 60 秒巡检空闲沙箱并暂停释放资源
  */
 export function startAgentScheduler(): () => void {
+  let tickCount = 0;
+
   const tick = () => {
-    const clock = getShanghaiNow();
+    tickCount += 1;
+    const clock = getShanghaiClock();
+
     for (const agent of sessionRuntime.listAgents()) {
       if (agent.isDefault) continue;
-      if (!shouldTrigger(agent, clock)) continue;
+      if (!shouldTriggerAgent(agent, clock)) continue;
 
       try {
         console.log(`[dabai-scheduler] 触发定时角色：${agent.name} (${clock.hhmm})`);
@@ -68,8 +103,13 @@ export function startAgentScheduler(): () => void {
         console.warn(`[dabai-scheduler] 跳过触发 ${agent.name}:`, err instanceof Error ? err.message : err);
       }
     }
+
+    if (tickCount % 3 === 0) {
+      void sessionRuntime.reapIdleSandboxes().catch(() => {});
+    }
   };
 
   const timer = setInterval(tick, 20_000);
+  timer.unref?.();
   return () => clearInterval(timer);
 }

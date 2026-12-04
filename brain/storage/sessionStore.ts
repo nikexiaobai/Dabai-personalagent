@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   DEFAULT_AGENT_AVATAR,
@@ -19,7 +20,8 @@ import {
   type UpsertAgentRequest,
 } from '@dabai/shared';
 
-const DB_PATH = join(import.meta.dirname, 'dabai.db');
+const DB_PATH = process.env.DABAI_DB_PATH?.trim() || join(import.meta.dirname, 'dabai.db');
+mkdirSync(dirname(DB_PATH), { recursive: true });
 const nowIso = () => new Date().toISOString();
 const shortHash = (v: unknown) =>
   createHash('sha256').update(JSON.stringify(v ?? {})).digest('hex').slice(0, 16);
@@ -467,6 +469,26 @@ export const sessionStore = {
     return row?.sandbox_id ?? null;
   },
 
+  listBoundSandboxes(): Array<{ id: string; sandboxId: string; status: SessionStatus; updatedAt: string }> {
+    const rows = db
+      .prepare(`SELECT id, sandbox_id, status, updated_at FROM sessions WHERE sandbox_id IS NOT NULL AND sandbox_id != ''`)
+      .all() as Array<{ id: string; sandbox_id: string; status: SessionStatus; updated_at: string }>;
+    return rows.map((r) => ({
+      id: r.id,
+      sandboxId: r.sandbox_id,
+      status: r.status,
+      updatedAt: r.updated_at,
+    }));
+  },
+
+  close(): void {
+    try {
+      db.close();
+    } catch {
+      // already closed
+    }
+  },
+
   remove(id: string): boolean {
     return Number(db.prepare(`DELETE FROM sessions WHERE id = ?`).run(id).changes) > 0;
   },
@@ -593,20 +615,31 @@ export const sessionStore = {
     const nextVersion = existing ? existing.version + 1 : 1;
     const hitCount = existing?.hit_count ?? 0;
 
-    db.prepare(
-      `INSERT INTO memory_meta (uri, scene, tier, summary, version, expires_at, hit_count, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(uri) DO UPDATE SET
-         scene = excluded.scene,
-         tier = excluded.tier,
-         summary = excluded.summary,
-         version = excluded.version,
-         expires_at = excluded.expires_at,
-         updated_at = excluded.updated_at`,
-    ).run(params.uri, params.scene, params.tier, params.summary, nextVersion, params.expiresAt ?? null, hitCount, ts);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(
+        `INSERT INTO memory_meta (uri, scene, tier, summary, version, expires_at, hit_count, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(uri) DO UPDATE SET
+           scene = excluded.scene,
+           tier = excluded.tier,
+           summary = excluded.summary,
+           version = excluded.version,
+           expires_at = excluded.expires_at,
+           updated_at = excluded.updated_at`,
+      ).run(params.uri, params.scene, params.tier, params.summary, nextVersion, params.expiresAt ?? null, hitCount, ts);
 
-    db.prepare(`DELETE FROM memory_fts WHERE uri = ?`).run(params.uri);
-    db.prepare(`INSERT INTO memory_fts (uri, summary, body) VALUES (?, ?, ?)`).run(params.uri, params.summary, params.body);
+      db.prepare(`DELETE FROM memory_fts WHERE uri = ?`).run(params.uri);
+      db.prepare(`INSERT INTO memory_fts (uri, summary, body) VALUES (?, ?, ?)`).run(params.uri, params.summary, params.body);
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback error
+      }
+      throw err;
+    }
 
     return {
       uri: params.uri,

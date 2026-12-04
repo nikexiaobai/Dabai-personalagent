@@ -9,15 +9,18 @@ import type {
   UpsertAgentRequest,
 } from '@dabai/shared';
 import {
+  UnauthorizedError,
   abortSession,
   createAgent,
   createSession,
   deleteAgent,
   deleteSession,
+  getOwnerToken,
   listAgents,
   listSessions,
   markAgentRead,
   sendPrompt,
+  setOwnerToken,
   subscribeGlobalEvents,
   subscribeSession,
   triggerAgent,
@@ -55,6 +58,8 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [active, setActive] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [tokenInput, setTokenInput] = useState(() => getOwnerToken());
   const [notice, setNotice] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -86,11 +91,38 @@ export function App() {
 
   useEffect(() => {
     refreshAll()
-      .catch((e) => setError(e instanceof Error ? e.message : '无法连接 brain 服务'))
+      .then(() => {
+        setAuthRequired(false);
+        setError(null);
+      })
+      .catch((e) => {
+        if (e instanceof UnauthorizedError) {
+          setAuthRequired(true);
+          setError(e.message);
+        } else {
+          setError(e instanceof Error ? e.message : '无法连接 brain 服务');
+        }
+      })
       .finally(() => setLoading(false));
   }, [refreshAll]);
 
+  const handleSubmitToken = async () => {
+    setOwnerToken(tokenInput);
+    setLoading(true);
+    try {
+      await refreshAll();
+      setAuthRequired(false);
+      setError(null);
+    } catch (e) {
+      setAuthRequired(true);
+      setError(e instanceof Error ? e.message : '令牌校验失败');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
+    if (authRequired) return;
     return subscribeGlobalEvents((ev) => {
       void refreshAll().catch(() => {});
       if (ev.type === 'agent_notification') {
@@ -124,7 +156,7 @@ export function App() {
   }, [activeId, agents]);
 
   useEffect(() => {
-    if (!activeId) {
+    if (!activeId || authRequired) {
       setActive(null);
       return;
     }
@@ -154,7 +186,7 @@ export function App() {
         setError(ev.message);
       }
     });
-  }, [activeId]);
+  }, [activeId, authRequired]);
 
   useEffect(() => {
     if (activeTab === 'agents') document.title = '助手 · Dabai';
@@ -248,6 +280,35 @@ export function App() {
   const exists = Boolean(activeId && sessions.some((s) => s.id === activeId));
   const activeAgent = active ? (agents.find((a) => a.id === active.agentId) ?? null) : null;
   const defaultLandingSession = sessions.find((s) => !s.agentId || s.agentId === 'dabai') ?? sessions[0];
+
+  if (authRequired) {
+    return (
+      <div className="app app--auth">
+        <form
+          className="app__auth-card"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSubmitToken();
+          }}
+        >
+          <img src="/avatar.jpg" alt="Dabai" className="app__auth-logo" />
+          <h1>输入访问令牌</h1>
+          <p>当前 Brain 已开启 OWNER_TOKEN 鉴权，请输入令牌后继续使用。</p>
+          {error && <div className="app__auth-err">{error}</div>}
+          <input
+            type="password"
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+            placeholder="请输入 brain/.env 中配置的 OWNER_TOKEN"
+            autoFocus
+          />
+          <button type="submit" disabled={loading || !tokenInput.trim()}>
+            {loading ? '验证中...' : '解锁进入 Dabai'}
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="app">

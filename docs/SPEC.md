@@ -28,11 +28,12 @@ Dabai-personalagent/
 │   ├── web/              # 桌面/H5 网页端（React + Vite + Sass）
 │   └── mobile/           # 安卓/iOS 原生移动端（Expo + React Native）
 ├── brain/                # 大脑与保险柜（核心后端，唯一持密钥与数据库）
-│   ├── session/          # 对话流、任务状态机、断点续跑、单写者锁
+│   ├── session/          # 对话流、任务状态机、断点续跑、心跳锁与定时调度
 │   ├── vault/            # 密钥保险柜、权限实时重算、高危参数摘要审批
-│   ├── skills/           # 内置工具、Skill、MCP 能力装配清单
-│   ├── memory/           # 分工作区隔离记忆（CAS 版本防污染）
-│   └── storage/          # SQLite 数据库表结构与持久化
+│   ├── skills/           # 内置工具按 guards / providers / tools / registry 分层装配
+│   ├── memory/           # OpenViking 分层记忆（CAS 原子写与 FTS5 检索）
+│   ├── storage/          # SQLite 数据库表结构与持久化
+│   └── tests/            # Node 原生自动化测试（安全红线、CAS、锁、调度器）
 ├── runner/               # 干活的手脚（独立执行端：本机/Docker 沙箱，零明文密钥）
 ├── shared/               # 跨端共享类型与协议（包名：@dabai/shared）
 └── docs/                 # 架构设计与工程规范文档
@@ -65,8 +66,9 @@ Dabai-personalagent/
    - `ui/*` **只能**通过 HTTP / SSE 调用 `brain`（开发期通过 Vite 代理 `/api -> http://127.0.0.1:8787`），严禁直连 `runner` 或数据库。
    - `runner` **只能**通过受控接口与 `brain` 通信，严禁直连 `brain/storage/` 或读取 `brain/vault/` 密钥。
 2. **SSE 流式完整校验**：
-   - 流式对话协议统一为 `event: delta`（`StreamDeltaEvent`）、`event: done`（`StreamDoneEvent`）、`event: error`（`StreamErrorEvent`）。
-   - 前后端均不得把“连接断开”等同于“正常完成”，必须收到显式 `done` / 结束标记才算完成。
+   - 会话级流式协议统一为极简 3 事件模型（`AgentEvent`）：`session`（SQLite 完整快照）、`delta`（流式增量片段）、`error`（显式错误）；全局主动提醒与角色变更走 `GlobalEvent`（`agent_notification` / `agents_changed`）。
+   - 前后端均不得把“连接断开”等同于“正常完成”，上游流必须收到显式 `[DONE]` / `finish_reason` 结束标记才算完成。
+   - 若服务端启用 `OWNER_TOKEN`，HTTP 请求携带 `Authorization: Bearer <token>`，SSE 订阅通过 `?token=` 透传鉴权。
 3. **副作用分级与冻结原则（后续接入工具时强制执行）**：
    - L0 只读 / L1 本地幂等写 / L2 可补偿外部写 / L3 不可逆高危写。
    - L3 高危写入必须参数摘要审批；遇到中途断连导致外部写入结果不明时，必须冻结待人工核对，**严禁盲目自动重试**。
@@ -89,5 +91,5 @@ Dabai-personalagent/
 - [ ] 新增或修改的跨端数据结构是否已放入 `shared/`，并统一从 `@dabai/shared` 引用？是否没有在前端或后端留下重复类型文件？
 - [ ] 文件是否放在正确的目录层级（没有直接堆在 `ui/` 根下，没有破坏 `brain/` 各子域边界）？
 - [ ] 是否没有违背当前前端技术栈约定（未引入已移除的 Tailwind，保留了现有 Sass 与路由结构）？
-- [ ] 是否分别执行过 `brain`（`tsc --noEmit`）、`ui/web`（`tsc -b && vite build`）与 `ui/mobile`（`tsc --noEmit`），确保零报错？
+- [ ] 是否分别执行过 `brain` 自动化测试（`pnpm test`）、`brain`（`tsc --noEmit`）、`ui/web`（`tsc -b && vite build`）与 `ui/mobile`（`tsc --noEmit`），确保零报错？
 - [ ] 修改验证通过后，是否已自动按 `.agents/skills/auto-commit/SKILL.md` 完成本次本地 Git 提交，并在回复中附上 Commit ID？

@@ -1,17 +1,38 @@
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { MemoryMeta, MemoryScene, MemoryTier } from '@dabai/shared';
 import { sessionStore } from '../storage/sessionStore.ts';
 
-const STORE_ROOT = join(import.meta.dirname, 'store');
+const STORE_ROOT = resolve(process.env.DABAI_MEMORY_DIR?.trim() || join(import.meta.dirname, 'store'));
 
-function uriToFilePath(uri: string): string {
+export function uriToFilePath(uri: string): string {
   const clean = uri.replace(/^dabai:\/\//, '').replace(/^\/+/, '');
-  if (!clean || clean.includes('..')) throw new Error(`非法记忆 URI：${uri}`);
+  if (!clean || clean.includes('..') || clean.includes('\0')) {
+    throw new Error(`非法记忆 URI：${uri}`);
+  }
   const rel = clean.endsWith('.md') ? clean : `${clean}.md`;
   const target = resolve(STORE_ROOT, rel);
-  if (!target.startsWith(STORE_ROOT)) throw new Error(`记忆路径越界：${uri}`);
+  const relFromRoot = relative(STORE_ROOT, target);
+  if (!relFromRoot || relFromRoot.startsWith('..') || isAbsolute(relFromRoot) || resolve(STORE_ROOT, relFromRoot) !== target) {
+    throw new Error(`记忆路径越界：${uri}`);
+  }
   return target;
+}
+
+function atomicWriteFile(file: string, content: string): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+  try {
+    writeFileSync(tmp, content, 'utf8');
+    renameSync(tmp, file);
+  } catch (err) {
+    try {
+      if (existsSync(tmp)) unlinkSync(tmp);
+    } catch {
+      // ignore cleanup error
+    }
+    throw err;
+  }
 }
 
 const DEFAULT_SEEDS: Array<{
@@ -102,10 +123,11 @@ export function upsertMemory(params: {
   expiresAt?: string | null;
 }): MemoryMeta {
   ensureMemoryStore();
+  // 先校验 URI 合法性与 SQLite CAS 版本号，冲突时直接抛 409，绝不污染磁盘原文件
   const file = uriToFilePath(params.uri);
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, params.body, 'utf8');
-  return sessionStore.upsertMemoryMeta(params);
+  const meta = sessionStore.upsertMemoryMeta(params);
+  atomicWriteFile(file, params.body);
+  return meta;
 }
 
 export function appendMemoryBullet(params: {
