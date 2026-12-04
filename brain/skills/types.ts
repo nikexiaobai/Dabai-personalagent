@@ -7,6 +7,8 @@ export interface ToolContext {
 
 export interface AgentTool {
   name: string;
+  title?: string;
+  category?: string;
   riskTier: RiskTier;
   description: string;
   parameters: Record<string, unknown>;

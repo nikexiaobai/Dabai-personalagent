@@ -145,10 +145,17 @@
 
     code {
       font-family: $font-mono;
-      font-size: 0.84rem;
-      font-weight: 600;
-      color: $ink-primary;
+      font-size: 0.78rem;
+      font-weight: 500;
+      color: $ink-muted;
     }
+  }
+
+  &__tool-title {
+    margin-right: 0.35rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: $ink-primary;
   }
 
   &__risk {

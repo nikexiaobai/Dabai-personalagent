@@ -1,8 +1,8 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { SandboxExecResult } from '@dabai/shared';
-import type { SandboxProvider } from '../sandbox.ts';
+import { normalizeSandboxPath, type SandboxProvider } from '../sandbox.ts';
 
 const execFileAsync = promisify(execFile);
 const CONTAINER_PREFIX = 'dabai-sbx-';
@@ -99,6 +99,39 @@ export function createDockerSandboxProvider(image = 'python:3.12-alpine'): Sandb
           durationMs: Date.now() - t0,
         };
       }
+    },
+
+    async writeFile(sandboxId: string, sandboxPath: string, content: string): Promise<string> {
+      const cid = safeContainerId(sandboxId);
+      const target = normalizeSandboxPath(sandboxPath);
+      await new Promise<void>((resolve, reject) => {
+        const child = spawn(
+          'docker',
+          ['exec', '-i', cid, 'sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', '--', target],
+          { stdio: ['pipe', 'ignore', 'pipe'] },
+        );
+        let stderr = '';
+        child.stderr?.on('data', (chunk: Buffer) => {
+          stderr += chunk.toString('utf8');
+        });
+        child.on('error', reject);
+        child.on('close', (code) => {
+          if (code === 0) resolve();
+          else reject(new Error(stderr.trim() || `写入沙箱文件失败 (exit ${code})`));
+        });
+        child.stdin?.end(content, 'utf8');
+      });
+      return target;
+    },
+
+    async readFile(sandboxId: string, sandboxPath: string): Promise<string> {
+      const cid = safeContainerId(sandboxId);
+      const target = normalizeSandboxPath(sandboxPath);
+      const { stdout } = await execFileAsync('docker', ['exec', cid, 'cat', '--', target], {
+        timeout: 10_000,
+        maxBuffer: 512 * 1024,
+      });
+      return stdout;
     },
 
     async pause(sandboxId: string): Promise<void> {

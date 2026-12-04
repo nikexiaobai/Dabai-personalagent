@@ -3,7 +3,7 @@ import { createE2BSandboxProvider } from './cloud/e2b.ts';
 import { createDockerSandboxProvider } from './local/docker.ts';
 import type { SandboxProvider } from './sandbox.ts';
 
-export type { SandboxProvider } from './sandbox.ts';
+export { normalizeSandboxPath, SANDBOX_WORKSPACE, type SandboxProvider } from './sandbox.ts';
 
 export function createSandboxProvider(opts: {
   provider: SandboxProviderType;

@@ -330,6 +330,8 @@ export interface MemoryGovernanceResult {
 
 export interface SystemToolInfo {
   name: string;
+  title?: string;
+  category?: string;
   riskTier: RiskTier;
   description: string;
   parameters?: Record<string, unknown>;

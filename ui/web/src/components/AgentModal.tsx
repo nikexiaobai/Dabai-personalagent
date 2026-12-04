@@ -9,9 +9,10 @@ import {
   type NotificationChannelId,
   type NotificationChannelInfo,
   type ScheduleRepeat,
+  type SystemToolInfo,
   type UpsertAgentRequest,
 } from '@dabai/shared';
-import { listChannels } from '../api/chat';
+import { getSystemHealth, listChannels } from '../api/chat';
 import { AgentAvatar } from './AgentAvatar';
 import './AgentModal.scss';
 
@@ -44,15 +45,17 @@ function compressAvatarImage(file: File): Promise<string> {
   });
 }
 
-const TOOL_OPTIONS = [
-  { id: 'get_current_time', label: '当前时间' },
-  { id: 'memory_search', label: '搜索记忆' },
-  { id: 'memory_read', label: '读取记忆' },
-  { id: 'memory_write', label: '写入记忆' },
-  { id: 'list_workspace_files', label: '查看目录' },
-  { id: 'read_workspace_file', label: '读取文件' },
-  { id: 'write_workspace_file', label: '写入文件（需审批）' },
-  { id: 'sandbox_exec', label: '云沙箱代码' },
+const FALLBACK_TOOLS: Array<{ name: string; title: string }> = [
+  { name: 'get_current_time', title: '当前时间' },
+  { name: 'memory_search', title: '搜索记忆' },
+  { name: 'memory_read', title: '读取记忆' },
+  { name: 'memory_write', title: '写入记忆' },
+  { name: 'list_workspace_files', title: '查看目录' },
+  { name: 'read_workspace_file', title: '读取文件' },
+  { name: 'write_workspace_file', title: '写入文件（需审批）' },
+  { name: 'sandbox_exec', title: '云沙箱代码' },
+  { name: 'web_search', title: '联网搜索' },
+  { name: 'web_fetch', title: '抓取网页' },
 ];
 
 const TEMPLATES: Array<{ label: string; data: UpsertAgentRequest }> = [
@@ -126,6 +129,7 @@ export function AgentModal({
   const [avatar, setAvatar] = useState<string>(DEFAULT_AGENT_AVATAR);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [allowedTools, setAllowedTools] = useState<string[]>(['get_current_time', 'memory_search', 'memory_read']);
+  const [toolOptions, setToolOptions] = useState<Array<{ name: string; title: string; description?: string }>>(FALLBACK_TOOLS);
   const [notifyChannels, setNotifyChannels] = useState<NotificationChannelId[]>([]);
   const [channelOptions, setChannelOptions] = useState<NotificationChannelInfo[]>([]);
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
@@ -140,6 +144,19 @@ export function AgentModal({
     if (!open) return;
     void listChannels()
       .then(setChannelOptions)
+      .catch(() => {});
+    void getSystemHealth()
+      .then((health) => {
+        if (health.tools?.length) {
+          setToolOptions(
+            health.tools.map((t: SystemToolInfo) => ({
+              name: t.name,
+              title: t.title || t.name,
+              description: t.description,
+            })),
+          );
+        }
+      })
       .catch(() => {});
     if (editing) {
       setName(editing.name);
@@ -339,16 +356,17 @@ export function AgentModal({
           <div className="agent-modal__field">
             <label>允许使用的能力（不选则默认全部可用）</label>
             <div className="agent-modal__tools">
-              {TOOL_OPTIONS.map((t) => {
-                const active = allowedTools.includes(t.id);
+              {toolOptions.map((t) => {
+                const active = allowedTools.includes(t.name);
                 return (
                   <button
-                    key={t.id}
+                    key={t.name}
                     type="button"
-                    onClick={() => toggleTool(t.id)}
+                    title={t.description || t.name}
+                    onClick={() => toggleTool(t.name)}
                     className={`agent-modal__tool-pill${active ? ' is-active' : ''}`}
                   >
-                    {t.label}
+                    {t.title}
                   </button>
                 );
               })}

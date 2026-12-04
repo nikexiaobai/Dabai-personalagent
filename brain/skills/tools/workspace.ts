@@ -9,6 +9,8 @@ const MAX_LIST_ENTRIES = 60;
 
 export const listWorkspaceFilesTool: AgentTool = {
   name: 'list_workspace_files',
+  title: '查看目录',
+  category: 'workspace',
   riskTier: 'L0',
   description: '列出当前项目指定相对路径下的文件和目录（只读）',
   parameters: {
@@ -32,6 +34,8 @@ export const listWorkspaceFilesTool: AgentTool = {
 
 export const readWorkspaceFileTool: AgentTool = {
   name: 'read_workspace_file',
+  title: '读取文件',
+  category: 'workspace',
   riskTier: 'L0',
   description: '读取项目工作区内的文本文件（只读，严禁读取 .env 与数据库文件）',
   parameters: {
@@ -51,6 +55,8 @@ export const readWorkspaceFileTool: AgentTool = {
 
 export const writeWorkspaceFileTool: AgentTool = {
   name: 'write_workspace_file',
+  title: '写入文件（需审批）',
+  category: 'workspace',
   riskTier: 'L3',
   description: '向项目工作区写入或追加文本文件（L3 高危操作，每次执行均须用户参数摘要审批通过后才落盘）',
   parameters: {

@@ -1,6 +1,6 @@
 import type { SandboxExecResult } from '@dabai/shared';
 import { Sandbox } from 'e2b';
-import type { SandboxProvider } from '../sandbox.ts';
+import { normalizeSandboxPath, type SandboxProvider } from '../sandbox.ts';
 
 /**
  * E2B Firecracker microVM 云沙箱
@@ -61,6 +61,19 @@ export function createE2BSandboxProvider(apiKey: string): SandboxProvider {
           durationMs: Date.now() - t0,
         };
       }
+    },
+
+    async writeFile(sandboxId: string, sandboxPath: string, content: string): Promise<string> {
+      const target = normalizeSandboxPath(sandboxPath);
+      const sbx = await getInstance(sandboxId);
+      await sbx.files.write(target, content);
+      return target;
+    },
+
+    async readFile(sandboxId: string, sandboxPath: string): Promise<string> {
+      const target = normalizeSandboxPath(sandboxPath);
+      const sbx = await getInstance(sandboxId);
+      return sbx.files.read(target);
     },
 
     async pause(sandboxId: string): Promise<void> {

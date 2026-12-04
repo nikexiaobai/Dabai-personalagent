@@ -122,6 +122,8 @@ app.get('/api/health', (c) => {
     memories: sessionStore.listMemoryMeta().length,
     tools: tools.map((t) => ({
       name: t.name,
+      title: t.title,
+      category: t.category,
       riskTier: t.riskTier,
       description: t.description,
       parameters: t.parameters,

@@ -4,6 +4,8 @@ import type { AgentTool } from '../types.ts';
 
 export const memorySearchTool: AgentTool = {
   name: 'memory_search',
+  title: '搜索记忆',
+  category: 'memory',
   riskTier: 'L0',
   description: '检索个人偏好、项目经验与短期意图记忆（中文 Trigram FTS5 + 角色作用域隔离）',
   parameters: {
@@ -28,6 +30,8 @@ export const memorySearchTool: AgentTool = {
 
 export const memoryReadTool: AgentTool = {
   name: 'memory_read',
+  title: '读取记忆',
+  category: 'memory',
   riskTier: 'L0',
   description: '按 URI 按需下钻读取某条 L1/L2 记忆的完整 Markdown 内容（仅限全局或当前角色私有记忆）',
   parameters: {
@@ -48,6 +52,8 @@ export const memoryReadTool: AgentTool = {
 
 export const memoryWriteTool: AgentTool = {
   name: 'memory_write',
+  title: '写入记忆',
+  category: 'memory',
   riskTier: 'L1',
   description: '当用户明确要求记住某条偏好、经验或待办时，立即追加写入长期记忆（专项助手自动隔离到私有范围）',
   parameters: {

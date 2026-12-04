@@ -1,9 +1,27 @@
+import { posix } from 'node:path';
 import type { SandboxExecResult } from '@dabai/shared';
+
+export const SANDBOX_WORKSPACE = '/workspace';
+
+/**
+ * 将沙箱相对/绝对路径严格规范化到 /workspace 内，杜绝 .. 越界与空字节注入
+ */
+export function normalizeSandboxPath(inputPath: string): string {
+  const raw = inputPath.trim().replace(/\\/g, '/');
+  if (!raw || raw.includes('\0')) throw new Error('沙箱文件路径不能为空');
+  const candidate = raw.startsWith('/') ? posix.normalize(raw) : posix.normalize(`${SANDBOX_WORKSPACE}/${raw}`);
+  if (candidate === SANDBOX_WORKSPACE || !candidate.startsWith(`${SANDBOX_WORKSPACE}/`)) {
+    throw new Error(`沙箱路径越界：仅允许读写 ${SANDBOX_WORKSPACE}/ 下的文件`);
+  }
+  return candidate;
+}
 
 export interface SandboxProvider {
   readonly name: 'e2b' | 'docker';
   ensure(existingId?: string | null): Promise<string>;
   exec(sandboxId: string, command: string, timeoutMs?: number): Promise<SandboxExecResult>;
+  writeFile(sandboxId: string, sandboxPath: string, content: string): Promise<string>;
+  readFile(sandboxId: string, sandboxPath: string): Promise<string>;
   pause(sandboxId: string): Promise<void>;
   destroy(sandboxId: string): Promise<void>;
 }

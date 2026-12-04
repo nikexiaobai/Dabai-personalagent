@@ -52,6 +52,18 @@ export function getOwnerToken(): string {
   return process.env.OWNER_TOKEN?.trim() || '';
 }
 
+export interface WebSearchVaultConfig {
+  tavilyApiKey: string;
+  braveApiKey: string;
+}
+
+export function getWebSearchVaultConfig(): WebSearchVaultConfig {
+  return {
+    tavilyApiKey: process.env.TAVILY_API_KEY?.trim() || '',
+    braveApiKey: process.env.BRAVE_SEARCH_API_KEY?.trim() || '',
+  };
+}
+
 export function getSandboxVaultConfig(): SandboxVaultConfig {
   const raw = (process.env.SANDBOX_PROVIDER || '').trim().toLowerCase();
   const e2bApiKey = process.env.E2B_API_KEY?.trim() || '';

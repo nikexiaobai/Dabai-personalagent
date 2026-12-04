@@ -135,7 +135,10 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
                 return (
                   <article key={tool.name} className="tools-page__card">
                     <div className="tools-page__card-top">
-                      <code>{tool.name}</code>
+                      <div>
+                        {tool.title && <span className="tools-page__tool-title">{tool.title} </span>}
+                        <code>{tool.name}</code>
+                      </div>
                       <span className={`tools-page__risk tools-page__risk--${tool.riskTier}`}>
                         {RISK_LABEL[tool.riskTier] ?? tool.riskTier}
                       </span>
