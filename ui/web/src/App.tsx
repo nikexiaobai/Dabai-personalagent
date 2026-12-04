@@ -248,6 +248,9 @@ export function App() {
   const exists = Boolean(activeId && sessions.some((s) => s.id === activeId));
   const activeAgent = active ? (agents.find((a) => a.id === active.agentId) ?? null) : null;
   const defaultLandingSession = sessions.find((s) => !s.agentId || s.agentId === 'dabai') ?? sessions[0];
+  const runningAgentIds = new Set(
+    sessions.filter((s) => s.status === 'running').map((s) => s.agentId || 'dabai'),
+  );
 
   return (
     <div className="app">
@@ -288,7 +291,7 @@ export function App() {
               setToast(null);
             }}
           >
-            <AgentAvatar avatar={toast.avatar} name={toast.agentName} size="sm" />
+            <AgentAvatar avatar={toast.avatar} name={toast.agentName} size="sm" state="celebrate" />
             <div className="app__toast-body">
               <div className="app__toast-title">{toast.agentName} 发来新提醒</div>
               <div className="app__toast-preview">{toast.preview}</div>
@@ -357,6 +360,7 @@ export function App() {
             element={
               <AgentsPage
                 agents={agents}
+                runningAgentIds={runningAgentIds}
                 notice={notice}
                 error={error}
                 onOpenNew={() => {

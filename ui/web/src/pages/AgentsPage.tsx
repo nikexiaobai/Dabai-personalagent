@@ -5,6 +5,7 @@ import './AgentsPage.scss';
 
 interface AgentsPageProps {
   agents: AgentProfile[];
+  runningAgentIds?: Set<string>;
   notice?: string | null;
   error?: string | null;
   onOpenNew: () => void;
@@ -23,6 +24,7 @@ function formatSchedule(agent: AgentProfile): string | null {
 
 export function AgentsPage({
   agents,
+  runningAgentIds,
   notice,
   error,
   onOpenNew,
@@ -50,11 +52,18 @@ export function AgentsPage({
         <div className="agents-page__grid">
           {agents.map((agent) => {
             const scheduleText = formatSchedule(agent);
+            const isRunning = Boolean(runningAgentIds?.has(agent.id));
             return (
               <article key={agent.id} className="agents-page__card">
                 <div className="agents-page__card-head">
                   <div className="agents-page__identity">
-                    <AgentAvatar avatar={agent.avatar} name={agent.name} size="lg" />
+                    <AgentAvatar
+                      avatar={agent.avatar}
+                      name={agent.name}
+                      size="lg"
+                      state={isRunning ? 'working' : agent.unreadCount > 0 ? 'celebrate' : 'idle'}
+                      interactive
+                    />
                     <div>
                       <div className="agents-page__name-row">
                         <h2>{agent.name}</h2>

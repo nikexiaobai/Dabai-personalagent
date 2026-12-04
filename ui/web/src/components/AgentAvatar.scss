@@ -1,15 +1,27 @@
 @use '../styles/tokens' as *;
 
 .agent-avatar {
+  --av-delay: 0s;
+  --av-accent: #{$accent-warm};
+
   position: relative;
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
-  background: $bg-surface;
-  box-shadow: 0 0 0 1px $border-subtle;
   user-select: none;
+
+  &__frame {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: $bg-surface;
+    border-radius: inherit;
+    box-shadow: 0 0 0 1px $border-subtle;
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease;
+  }
 
   &--xs {
     width: 1.15rem;
@@ -36,14 +48,34 @@
   }
 
   &--xl {
-    width: 4.5rem;
-    height: 4.5rem;
+    width: 4.75rem;
+    height: 4.75rem;
     border-radius: 22px;
-    box-shadow: 0 0 0 1px $border-subtle, $shadow-sm;
+
+    .agent-avatar__frame {
+      box-shadow:
+        0 0 0 1px $border-subtle,
+        0 8px 24px rgba(28, 25, 23, 0.08);
+    }
   }
 
   &--round {
     border-radius: $radius-full;
+  }
+
+  &--interactive {
+    cursor: pointer;
+
+    &:hover .agent-avatar__frame {
+      transform: translateY(-1.5px) scale(1.045);
+      box-shadow:
+        0 0 0 1.5px color-mix(in srgb, var(--av-accent) 42%, transparent),
+        0 6px 16px rgba(28, 25, 23, 0.1);
+    }
+
+    &:active .agent-avatar__frame {
+      transform: scale(0.95);
+    }
   }
 
   &__img,
@@ -55,5 +87,463 @@
 
   &__img {
     object-fit: cover;
+    transform-origin: center;
+  }
+
+  // 外围发光波纹（思考/执行/说话/庆祝时呈现，类似 Muse 实时状态环）
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border: 1.5px solid transparent;
+    border-radius: inherit;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 220ms ease;
+  }
+
+  // ==================== SVG 矢量小助手状态机动画 ====================
+  &--animated {
+    .av-body-group {
+      transform-origin: 24px 36px;
+    }
+
+    .av-shadow {
+      transform-origin: 24px 40.2px;
+    }
+
+    .av-accessory {
+      transform-origin: 24px 13px;
+    }
+
+    .av-face {
+      transform-origin: 24px 25px;
+    }
+
+    .av-eye-blink {
+      transform-origin: 24px 23.8px;
+    }
+
+    .av-talk-mouth {
+      transform-origin: 24px 28.6px;
+    }
+
+    .av-think-mouth {
+      transform-origin: 24px 28.7px;
+    }
+
+    // 1. 待机（轻柔呼吸 + 偶尔自然眨眼 + 头饰微摆）
+    &.agent-avatar--state-idle {
+      .av-body-group {
+        animation: avBreathe 3.6s ease-in-out var(--av-delay) infinite;
+      }
+
+      .av-shadow {
+        animation: avShadowBreathe 3.6s ease-in-out var(--av-delay) infinite;
+      }
+
+      .av-accessory {
+        animation: avAccessorySway 3.6s ease-in-out var(--av-delay) infinite;
+      }
+
+      .av-eye-blink {
+        animation: avBlink 4.8s ease-in-out var(--av-delay) infinite;
+      }
+
+      .av-star {
+        transform-origin: 35.5px 10.4px;
+        animation: avTwinkle 2.8s ease-in-out var(--av-delay) infinite;
+      }
+    }
+
+    // 2. 倾听（用户在输入：微微探身专注 + 视线略微向下看向输入框 + 柔和光圈）
+    &.agent-avatar--state-listening {
+      &::after {
+        border-color: color-mix(in srgb, var(--av-accent) 42%, transparent);
+        opacity: 1;
+        animation: avRingBreathe 1.8s ease-in-out infinite;
+      }
+
+      .av-body-group {
+        animation: avListenLean 1.9s ease-in-out infinite;
+      }
+
+      .av-face {
+        transform: translateY(1.1px);
+        transition: transform 240ms ease;
+      }
+
+      .av-eye-blink {
+        animation: avBlink 3.8s ease-in-out infinite;
+      }
+
+      .av-cheeks {
+        opacity: 1;
+      }
+    }
+
+    // 3. 思考中（歪头好奇 + 眼珠左右微扫 + 头顶小光点浮动）
+    &.agent-avatar--state-thinking {
+      &::after {
+        border-color: color-mix(in srgb, var(--av-accent) 55%, transparent);
+        opacity: 1;
+        animation: avRingPulse 1.5s ease-in-out infinite;
+      }
+
+      .av-body-group {
+        animation: avThinkTilt 2.2s ease-in-out infinite;
+      }
+
+      .av-pupils {
+        animation: avThinkLook 2.4s ease-in-out infinite;
+      }
+
+      .av-think-mouth {
+        animation: avMouthPulse 1.4s ease-in-out infinite;
+      }
+
+      .av-inner-halo {
+        animation: avHaloFade 1.5s ease-in-out infinite;
+      }
+
+      .av-dot--1 {
+        animation: avFloatDot 1.3s ease-in-out infinite;
+      }
+
+      .av-dot--2 {
+        animation: avFloatDot 1.3s ease-in-out 0.25s infinite;
+      }
+    }
+
+    // 4. 调用工具执行中（轻快专注律动 + 能量脉动光环）
+    &.agent-avatar--state-working {
+      &::after {
+        border-color: color-mix(in srgb, var(--av-accent) 70%, transparent);
+        opacity: 1;
+        animation: avRingPulse 0.95s ease-in-out infinite;
+      }
+
+      .av-body-group {
+        animation: avWorkBob 0.85s ease-in-out infinite;
+      }
+
+      .av-accessory {
+        animation: avWorkWiggle 0.85s ease-in-out infinite;
+      }
+
+      .av-pupils {
+        animation: avThinkLook 1.3s ease-in-out infinite;
+      }
+
+      .av-dot--1 {
+        animation: avFloatDot 0.85s ease-in-out infinite;
+      }
+
+      .av-dot--2 {
+        animation: avFloatDot 0.85s ease-in-out 0.18s infinite;
+      }
+    }
+
+    // 5. 流式回复/说话中（嘴巴自然张合 + 轻快说话节拍 + 声波柔光环）
+    &.agent-avatar--state-speaking {
+      &::after {
+        border-color: color-mix(in srgb, var(--av-accent) 62%, transparent);
+        opacity: 1;
+        animation: avSpeakWave 1.15s ease-out infinite;
+      }
+
+      .av-body-group {
+        animation: avSpeakBounce 0.68s ease-in-out infinite;
+      }
+
+      .av-shadow {
+        animation: avShadowSpeak 0.68s ease-in-out infinite;
+      }
+
+      .av-talk-mouth {
+        animation: avTalkMouth 0.44s ease-in-out infinite;
+      }
+
+      .av-eye-blink {
+        animation: avBlink 5.2s ease-in-out infinite;
+      }
+
+      .av-inner-halo {
+        animation: avHaloFade 1s ease-in-out infinite;
+      }
+    }
+
+    // 6. 完成/互动庆祝（弹性欢呼跳 + 笑眼 + 迸发星光）
+    &.agent-avatar--state-celebrate {
+      &::after {
+        border-color: color-mix(in srgb, var(--av-accent) 72%, transparent);
+        opacity: 1;
+        animation: avCelebrateRing 0.9s ease-out infinite;
+      }
+
+      .av-body-group {
+        animation: avCelebrateHop 0.72s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+      }
+
+      .av-shadow {
+        animation: avShadowHop 0.72s ease-in-out infinite;
+      }
+
+      .av-burst-star {
+        transform-box: fill-box;
+        transform-origin: center;
+      }
+
+      .av-burst-star--1 {
+        animation: avSparklePop 0.75s ease-out infinite;
+      }
+
+      .av-burst-star--2 {
+        animation: avSparklePop 0.75s ease-out 0.16s infinite;
+      }
+
+      .av-burst-star--3 {
+        animation: avSparklePop 0.75s ease-out 0.3s infinite;
+      }
+    }
+
+    // ==================== 照片头像（如大白 / 自定义头像）同步拟人动效 ====================
+    &.agent-avatar--photo {
+      &.agent-avatar--state-idle .agent-avatar__img {
+        animation: avPhotoBreathe 3.8s ease-in-out var(--av-delay) infinite;
+      }
+
+      &.agent-avatar--state-listening .agent-avatar__frame {
+        animation: avPhotoListen 1.8s ease-in-out infinite;
+      }
+
+      &.agent-avatar--state-thinking .agent-avatar__frame {
+        animation: avPhotoTilt 2s ease-in-out infinite;
+      }
+
+      &.agent-avatar--state-working .agent-avatar__frame {
+        animation: avPhotoWork 0.9s ease-in-out infinite;
+      }
+
+      &.agent-avatar--state-speaking .agent-avatar__frame {
+        animation: avPhotoSpeak 0.72s ease-in-out infinite;
+      }
+
+      &.agent-avatar--state-celebrate .agent-avatar__frame {
+        animation: avPhotoHop 0.68s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+      }
+    }
+  }
+
+  // 照片头像右下角微型动态声波/思考胶囊
+  &__badge {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2px;
+    height: 16px;
+    padding: 0 5px;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-full;
+    box-shadow: $shadow-xs;
+
+    i {
+      display: block;
+      width: 2.5px;
+      height: 5px;
+      background: var(--av-accent);
+      border-radius: $radius-full;
+      animation: avEqualizer 0.65s ease-in-out infinite;
+
+      &:nth-child(2) {
+        animation-delay: 0.15s;
+      }
+
+      &:nth-child(3) {
+        animation-delay: 0.3s;
+      }
+    }
+
+    &--thinking i,
+    &--working i {
+      width: 3px;
+      height: 3px;
+      margin-bottom: 5px;
+      animation: avBadgeDot 0.95s ease-in-out infinite;
+    }
+  }
+}
+
+// ==================== Keyframes ====================
+@keyframes avBreathe {
+  0%, 100% { transform: translateY(0) scale(1, 1); }
+  50% { transform: translateY(-1.5px) scale(1.018, 0.988); }
+}
+
+@keyframes avShadowBreathe {
+  0%, 100% { transform: scaleX(1); opacity: 0.18; }
+  50% { transform: scaleX(0.9); opacity: 0.12; }
+}
+
+@keyframes avAccessorySway {
+  0%, 100% { transform: rotate(0deg); }
+  35% { transform: rotate(4.5deg); }
+  70% { transform: rotate(-3.5deg); }
+}
+
+@keyframes avBlink {
+  0%, 44%, 49%, 94%, 100% { transform: scaleY(1); }
+  46.5%, 96.5% { transform: scaleY(0.08); }
+}
+
+@keyframes avTwinkle {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.9; }
+  50% { transform: scale(0.76) rotate(16deg); opacity: 0.45; }
+}
+
+@keyframes avListenLean {
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1.02); }
+  50% { transform: translateY(-1.2px) rotate(-2.5deg) scale(1.04); }
+}
+
+@keyframes avThinkTilt {
+  0%, 100% { transform: translateY(0) rotate(-4deg); }
+  50% { transform: translateY(-2px) rotate(4.5deg); }
+}
+
+@keyframes avThinkLook {
+  0%, 100% { transform: translate(-1.3px, -1.1px); }
+  50% { transform: translate(1.4px, -1.3px); }
+}
+
+@keyframes avMouthPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(0.84, 1.15); }
+}
+
+@keyframes avWorkBob {
+  0%, 100% { transform: translateY(0) scale(1.02, 0.97); }
+  50% { transform: translateY(-2.4px) scale(0.98, 1.03); }
+}
+
+@keyframes avWorkWiggle {
+  0%, 100% { transform: rotate(-7deg); }
+  50% { transform: rotate(7deg); }
+}
+
+@keyframes avSpeakBounce {
+  0%, 100% { transform: translateY(0) scale(1.025, 0.975); }
+  50% { transform: translateY(-2.2px) scale(0.985, 1.03); }
+}
+
+@keyframes avShadowSpeak {
+  0%, 100% { transform: scaleX(1.02); opacity: 0.2; }
+  50% { transform: scaleX(0.84); opacity: 0.11; }
+}
+
+@keyframes avTalkMouth {
+  0%, 100% { transform: scale(0.82, 0.34); }
+  28% { transform: scale(1.08, 1.15); }
+  55% { transform: scale(0.9, 0.52); }
+  80% { transform: scale(1.02, 0.96); }
+}
+
+@keyframes avCelebrateHop {
+  0%, 100% { transform: translateY(0) scale(1.06, 0.93); }
+  45% { transform: translateY(-4.2px) scale(0.96, 1.06); }
+}
+
+@keyframes avShadowHop {
+  0%, 100% { transform: scaleX(1.06); opacity: 0.22; }
+  45% { transform: scaleX(0.72); opacity: 0.08; }
+}
+
+@keyframes avSparklePop {
+  0% { transform: scale(0.35) rotate(0deg); opacity: 0; }
+  45% { transform: scale(1.15) rotate(22deg); opacity: 1; }
+  100% { transform: scale(0.45) rotate(45deg); opacity: 0; }
+}
+
+@keyframes avFloatDot {
+  0%, 100% { transform: translateY(0); opacity: 0.45; }
+  50% { transform: translateY(-2.5px); opacity: 1; }
+}
+
+@keyframes avHaloFade {
+  0%, 100% { opacity: 0.16; }
+  50% { opacity: 0.48; }
+}
+
+@keyframes avRingBreathe {
+  0%, 100% { transform: scale(1); opacity: 0.45; }
+  50% { transform: scale(1.05); opacity: 0.85; }
+}
+
+@keyframes avRingPulse {
+  0%, 100% { transform: scale(0.99); opacity: 0.38; }
+  50% { transform: scale(1.07); opacity: 0.9; }
+}
+
+@keyframes avSpeakWave {
+  0% { transform: scale(1); opacity: 0.78; }
+  100% { transform: scale(1.14); opacity: 0; }
+}
+
+@keyframes avCelebrateRing {
+  0% { transform: scale(0.98); opacity: 0.88; }
+  100% { transform: scale(1.18); opacity: 0; }
+}
+
+@keyframes avPhotoBreathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.035); }
+}
+
+@keyframes avPhotoListen {
+  0%, 100% { transform: translateY(0) scale(1.015); }
+  50% { transform: translateY(-1.5px) scale(1.035); }
+}
+
+@keyframes avPhotoTilt {
+  0%, 100% { transform: rotate(-3deg) scale(1.01); }
+  50% { transform: rotate(3deg) translateY(-1.5px) scale(1.02); }
+}
+
+@keyframes avPhotoWork {
+  0%, 100% { transform: translateY(0) scale(1.02, 0.98); }
+  50% { transform: translateY(-2.5px) scale(0.99, 1.03); }
+}
+
+@keyframes avPhotoSpeak {
+  0%, 100% { transform: translateY(0) scale(1.025, 0.98); }
+  50% { transform: translateY(-2px) scale(0.99, 1.03); }
+}
+
+@keyframes avPhotoHop {
+  0%, 100% { transform: translateY(0) scale(1.05, 0.95); }
+  45% { transform: translateY(-4px) scale(0.97, 1.05); }
+}
+
+@keyframes avEqualizer {
+  0%, 100% { height: 4px; }
+  50% { height: 10px; }
+}
+
+@keyframes avBadgeDot {
+  0%, 100% { transform: translateY(0); opacity: 0.45; }
+  50% { transform: translateY(-2.5px); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-avatar,
+  .agent-avatar *,
+  .agent-avatar::after {
+    animation: none !important;
+    transition: none !important;
   }
 }

@@ -60,10 +60,38 @@
     min-width: 0;
   }
 
+  &__role-banner-name-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
   &__role-banner-name {
     font-size: 0.9rem;
     font-weight: 600;
     color: $ink-primary;
+  }
+
+  &__live-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.08rem 0.5rem;
+    font-size: 0.68rem;
+    font-weight: 500;
+    color: $accent-warm;
+    background: $accent-warm-soft;
+    border-radius: $radius-full;
+
+    &--listening {
+      color: $ink-secondary;
+      background: $bg-user-bubble;
+    }
+
+    &--celebrate {
+      color: #0f766e;
+      background: rgba(15, 118, 110, 0.1);
+    }
   }
 
   &__role-banner-sub {
@@ -177,20 +205,6 @@
     padding: 5px;
     background: linear-gradient(135deg, rgba(251, 191, 36, 0.28), rgba(217, 119, 6, 0.06));
     border-radius: 26px;
-  }
-
-  &__hero-avatar {
-    width: 4.75rem;
-    height: 4.75rem;
-    border-radius: 21px;
-    object-fit: cover;
-    box-shadow: 0 6px 20px rgba(28, 25, 23, 0.1);
-
-    @media (max-width: $bp-mobile) {
-      width: 4rem;
-      height: 4rem;
-      border-radius: 18px;
-    }
   }
 
   &__greeting {

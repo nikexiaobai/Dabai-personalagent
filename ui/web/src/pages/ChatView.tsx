@@ -14,9 +14,17 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { AgentProfile, PromptMode, SessionDetail, ToolCallRecord } from '@dabai/shared';
-import { AgentAvatar } from '../components/AgentAvatar';
+import { AgentAvatar, type AgentAvatarState } from '../components/AgentAvatar';
 import { MarkdownContent } from '../components/MarkdownContent';
 import './ChatView.scss';
+
+const LIVE_STATE_LABEL: Partial<Record<AgentAvatarState, string>> = {
+  listening: '正在倾听...',
+  thinking: '正在思考...',
+  working: '正在处理任务...',
+  speaking: '正在回复...',
+  celebrate: '完成啦',
+};
 
 const QUICK_PROMPTS = [
   { title: '沙箱跑一段代码', desc: '在零密钥隔离沙箱里执行 Python', prompt: '在沙箱里用 Python 算一下 2 的 100 次方，并输出当前沙箱环境和目录' },
@@ -58,12 +66,23 @@ function ToolChip({ tool }: { tool: ToolCallRecord }) {
   );
 }
 
-function AssistantAvatar({ agent }: { agent?: AgentProfile | null }) {
+function AssistantAvatar({
+  agent,
+  state = 'idle',
+  animated = false,
+}: {
+  agent?: AgentProfile | null;
+  state?: AgentAvatarState;
+  animated?: boolean;
+}) {
   return (
     <AgentAvatar
       avatar={agent?.avatar ?? 'dabai'}
       name={agent?.name ?? '大白'}
       size="sm"
+      state={state}
+      animated={animated}
+      interactive={animated}
       rounded
       className="chat__msg-avatar"
     />
@@ -82,12 +101,50 @@ export function ChatView({
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<PromptMode>('steer');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [justFinished, setJustFinished] = useState(false);
+  const prevRunningRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const isRole = Boolean(agent && !agent.isDefault);
   const isRunning = session.status === 'running';
   const lastMsg = session.messages[session.messages.length - 1];
+  const hasRunningTool = Boolean(
+    isRunning && lastMsg?.role === 'assistant' && lastMsg.toolCalls?.some((t) => t.status === 'running'),
+  );
+  const isStreamingText = Boolean(
+    isRunning && lastMsg?.role === 'assistant' && lastMsg.content.length > 0 && !hasRunningTool,
+  );
+
+  useEffect(() => {
+    const wasRunning = prevRunningRef.current;
+    prevRunningRef.current = isRunning;
+    if (wasRunning && !isRunning && lastMsg?.role === 'assistant' && lastMsg.content.length > 0) {
+      setJustFinished(true);
+      const timer = window.setTimeout(() => setJustFinished(false), 1600);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isRunning, lastMsg?.id, lastMsg?.role, lastMsg?.content.length]);
+
+  const liveAvatarState: AgentAvatarState = hasRunningTool
+    ? 'working'
+    : isStreamingText
+      ? 'speaking'
+      : isRunning
+        ? 'thinking'
+        : justFinished
+          ? 'celebrate'
+          : input.trim().length > 0
+            ? 'listening'
+            : 'idle';
+
+  const liveStateLabel = LIVE_STATE_LABEL[liveAvatarState];
+  const lastAssistantIdx = (() => {
+    for (let i = session.messages.length - 1; i >= 0; i -= 1) {
+      if (session.messages[i].role === 'assistant') return i;
+    }
+    return -1;
+  })();
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -140,9 +197,22 @@ export function ChatView({
           {isRole && agent && (
             <div className="chat__role-banner">
               <div className="chat__role-banner-left">
-                <AgentAvatar avatar={agent.avatar} name={agent.name} size="md" />
+                <AgentAvatar
+                  avatar={agent.avatar}
+                  name={agent.name}
+                  size="md"
+                  state={liveAvatarState}
+                  interactive
+                />
                 <div className="chat__role-banner-meta">
-                  <div className="chat__role-banner-name">{agent.name}</div>
+                  <div className="chat__role-banner-name-row">
+                    <span className="chat__role-banner-name">{agent.name}</span>
+                    {liveStateLabel && (
+                      <span className={`chat__live-pill chat__live-pill--${liveAvatarState}`}>
+                        {liveStateLabel}
+                      </span>
+                    )}
+                  </div>
                   <div className="chat__role-banner-sub">
                     <span>{agent.tagline || '专职助手'}</span>
                     <span className="chat__role-banner-dot">·</span>
@@ -177,10 +247,16 @@ export function ChatView({
             <div className="chat__empty">
               {isRole && agent ? (
                 <>
-                  <AgentAvatar avatar={agent.avatar} name={agent.name} size="xl" />
+                  <AgentAvatar
+                    avatar={agent.avatar}
+                    name={agent.name}
+                    size="xl"
+                    state={liveAvatarState}
+                    interactive
+                  />
                   <h1 className="chat__greeting">{agent.name}</h1>
                   <p className="chat__subtitle">
-                    {agent.tagline || '这是一个专为单一任务定制的专项助手。'}
+                    {liveStateLabel || agent.tagline || '这是一个专为单一任务定制的专项助手。'}
                   </p>
                   {onTriggerAgent && (
                     <button
@@ -196,10 +272,18 @@ export function ChatView({
               ) : (
                 <>
                   <div className="chat__hero-wrap">
-                    <img src="/avatar.jpg" alt="Dabai" className="chat__hero-avatar" />
+                    <AgentAvatar
+                      avatar="dabai"
+                      name="大白"
+                      size="xl"
+                      state={liveAvatarState}
+                      interactive
+                    />
                   </div>
                   <h1 className="chat__greeting">你好，今天想处理点什么？</h1>
-                  <p className="chat__subtitle">我是大白，你的主力个人助手，随时直接发消息。</p>
+                  <p className="chat__subtitle">
+                    {liveStateLabel || '我是大白，你的主力个人助手，随时直接发消息。'}
+                  </p>
                   <div className="chat__prompts">
                     {QUICK_PROMPTS.map((item) => (
                       <button key={item.title} type="button" onClick={() => submit(item.prompt)} className="chat__prompt">
@@ -239,9 +323,19 @@ export function ChatView({
                 }
                 if (!msg.content && !msg.toolCalls?.length) return null;
                 const streaming = isRunning && idx === session.messages.length - 1 && msg.content.length > 0;
+                const isLatestAssistant = idx === lastAssistantIdx;
+                const msgAvatarState: AgentAvatarState = isLatestAssistant
+                  ? isRunning || justFinished
+                    ? liveAvatarState
+                    : 'idle'
+                  : 'idle';
                 return (
                   <div key={msg.id} className="chat__row chat__row--assistant">
-                    <AssistantAvatar agent={agent} />
+                    <AssistantAvatar
+                      agent={agent}
+                      state={msgAvatarState}
+                      animated={isLatestAssistant}
+                    />
                     <div className="chat__body">
                       {msg.toolCalls?.length ? (
                         <div className="chat__tools">
@@ -263,7 +357,11 @@ export function ChatView({
 
               {showThinking && (
                 <div className="chat__row chat__row--assistant">
-                  <AssistantAvatar agent={agent} />
+                  <AssistantAvatar
+                    agent={agent}
+                    state={hasRunningTool ? 'working' : 'thinking'}
+                    animated
+                  />
                   <div className="chat__thinking"><span /><span /><span /></div>
                 </div>
               )}

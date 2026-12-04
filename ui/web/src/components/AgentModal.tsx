@@ -9,8 +9,16 @@ import {
   type ScheduleRepeat,
   type UpsertAgentRequest,
 } from '@dabai/shared';
-import { AgentAvatar } from './AgentAvatar';
+import { AgentAvatar, type AgentAvatarState } from './AgentAvatar';
 import './AgentModal.scss';
+
+const PREVIEW_STATES: Array<{ state: AgentAvatarState; label: string }> = [
+  { state: 'idle', label: '待机' },
+  { state: 'listening', label: '倾听' },
+  { state: 'thinking', label: '思考' },
+  { state: 'speaking', label: '说话' },
+  { state: 'celebrate', label: '欢呼' },
+];
 
 function compressAvatarImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -127,10 +135,12 @@ export function AgentModal({
   const [intervalMinutes, setIntervalMinutes] = useState(30);
   const [schedulePrompt, setSchedulePrompt] = useState('');
   const [saving, setSaving] = useState(false);
+  const [previewState, setPreviewState] = useState<AgentAvatarState>('idle');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    setPreviewState('idle');
     if (editing) {
       setName(editing.name);
       setTagline(editing.tagline);
@@ -245,7 +255,35 @@ export function AgentModal({
           )}
 
           <div className="agent-modal__field">
-            <label>助手头像</label>
+            <label>助手形象与动态预览</label>
+            <div className="agent-modal__stage">
+              <AgentAvatar
+                avatar={avatar}
+                name={name || '我的助手'}
+                size="xl"
+                state={previewState}
+                interactive
+              />
+              <div className="agent-modal__stage-info">
+                <div className="agent-modal__stage-name">{name.trim() || '给它起个名字'}</div>
+                <div className="agent-modal__stage-sub">
+                  {tagline.trim() || '点击形象或切换下方状态，试看它的实时动画'}
+                </div>
+                <div className="agent-modal__stage-states">
+                  {PREVIEW_STATES.map((item) => (
+                    <button
+                      key={item.state}
+                      type="button"
+                      onClick={() => setPreviewState(item.state)}
+                      className={`agent-modal__state-pill${previewState === item.state ? ' is-active' : ''}`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
             <div className="agent-modal__avatars">
               {AGENT_AVATAR_PRESETS.map((preset) => (
                 <button
@@ -256,7 +294,7 @@ export function AgentModal({
                   onClick={() => setAvatar(preset.id)}
                   className={`agent-modal__avatar-btn${avatar === preset.id ? ' is-active' : ''}`}
                 >
-                  <AgentAvatar avatar={preset.id} name={preset.label} size="md" />
+                  <AgentAvatar avatar={preset.id} name={preset.label} size="md" animated={false} />
                 </button>
               ))}
 
@@ -267,7 +305,7 @@ export function AgentModal({
                   onClick={() => fileInputRef.current?.click()}
                   className="agent-modal__avatar-btn is-active"
                 >
-                  <AgentAvatar avatar={avatar} name={name || '自定义头像'} size="md" />
+                  <AgentAvatar avatar={avatar} name={name || '自定义头像'} size="md" animated={false} />
                 </button>
               )}
 
