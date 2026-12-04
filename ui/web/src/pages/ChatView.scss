@@ -9,6 +9,7 @@
   background: $bg-canvas;
 
   &__error {
+    margin-top: calc(4.25rem + env(safe-area-inset-top));
     padding: 0.45rem 1rem;
     font-size: 0.78rem;
     color: #991b1b;
@@ -19,12 +20,12 @@
 
   &__stream {
     flex: 1;
-    padding: 1.75rem 1.5rem 2.5rem;
+    padding: calc(4.75rem + env(safe-area-inset-top)) 1.5rem 2.5rem;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
 
     @media (max-width: $bp-mobile) {
-      padding: 1.125rem 0.95rem 1.5rem;
+      padding: calc(4.25rem + env(safe-area-inset-top)) 0.95rem 1.5rem;
     }
   }
 

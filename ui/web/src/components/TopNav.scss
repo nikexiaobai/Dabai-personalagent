@@ -1,20 +1,27 @@
 @use '../styles/tokens' as *;
 
 .top-nav {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 20;
   display: flex;
-  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  min-height: 3.5rem;
-  padding: env(safe-area-inset-top) 1.5rem 0;
-  background: rgba($bg-canvas, 0.88);
-  border-bottom: 1px solid rgba(28, 25, 23, 0.05);
-  backdrop-filter: blur(10px);
+  padding: calc(0.75rem + env(safe-area-inset-top)) 1.5rem 0.75rem;
+  background: linear-gradient(
+    to bottom,
+    rgba($bg-canvas, 0.78) 0%,
+    rgba($bg-canvas, 0.36) 55%,
+    rgba($bg-canvas, 0) 100%
+  );
+  pointer-events: none;
 
   @media (max-width: $bp-mobile) {
     justify-content: space-between;
-    padding: env(safe-area-inset-top) 0.75rem 0;
+    padding: calc(0.6rem + env(safe-area-inset-top)) 0.75rem 0.6rem;
   }
 
   &__mobile-btn {
@@ -22,16 +29,27 @@
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    width: 2.25rem;
-    height: 2.25rem;
+    width: 2.35rem;
+    height: 2.35rem;
     color: $ink-secondary;
-    background: transparent;
-    border: none;
-    border-radius: $radius-sm;
+    background: rgba(255, 255, 255, 0.52);
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    border-radius: $radius-full;
+    box-shadow:
+      0 4px 14px rgba(28, 25, 23, 0.06),
+      inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    pointer-events: auto;
+    transition:
+      background $ease,
+      color $ease,
+      transform $ease;
 
     &:active {
-      background: $bg-hover;
+      background: rgba(255, 255, 255, 0.8);
       color: $ink-primary;
+      transform: scale(0.95);
     }
 
     @media (max-width: $bp-mobile) {
@@ -43,31 +61,45 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    padding: 3px;
-    background: $bg-user-bubble;
-    border: 1px solid $border-subtle;
-    border-radius: 14px;
+    padding: 4px;
+    background: rgba(255, 255, 255, 0.46);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    border-radius: $radius-full;
+    box-shadow:
+      0 8px 26px rgba(28, 25, 23, 0.075),
+      0 2px 6px rgba(28, 25, 23, 0.04),
+      inset 0 1px 0 rgba(255, 255, 255, 0.92),
+      inset 0 -1px 0 rgba(28, 25, 23, 0.04);
+    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    pointer-events: auto;
     user-select: none;
   }
 
   &__thumb {
     position: absolute;
-    top: 3px;
-    bottom: 3px;
+    top: 4px;
+    bottom: 4px;
     left: 0;
-    background: $bg-surface;
-    border-radius: 11px;
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.96) 0%,
+      rgba(255, 255, 255, 0.76) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    border-radius: $radius-full;
     box-shadow:
-      0 1px 3px rgba(28, 25, 23, 0.08),
-      0 1px 2px rgba(28, 25, 23, 0.04);
+      0 2px 8px rgba(28, 25, 23, 0.09),
+      0 1px 2px rgba(28, 25, 23, 0.05),
+      inset 0 1px 0 rgba(255, 255, 255, 1);
     opacity: 0;
     pointer-events: none;
 
     &--ready {
       opacity: 1;
       transition:
-        transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-        width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+        transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+        width 280ms cubic-bezier(0.22, 1, 0.36, 1);
     }
   }
 
@@ -77,15 +109,17 @@
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    padding: 0.38rem 0.95rem;
+    padding: 0.4rem 1rem;
     font-size: 0.8125rem;
     font-weight: 500;
-    color: $ink-muted;
+    color: $ink-secondary;
     background: transparent;
     border: none;
-    border-radius: 11px;
-    transition: color $ease;
+    border-radius: $radius-full;
     white-space: nowrap;
+    transition:
+      color $ease,
+      opacity $ease;
 
     &:hover {
       color: $ink-primary;
@@ -93,10 +127,11 @@
 
     &--active {
       color: $ink-primary;
+      font-weight: 600;
     }
 
     @media (max-width: $bp-mobile) {
-      padding: 0.35rem 0.72rem;
+      padding: 0.36rem 0.78rem;
       font-size: 0.78rem;
     }
   }
