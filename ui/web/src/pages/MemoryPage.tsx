@@ -9,14 +9,20 @@ const SCENE_LABELS: Record<'all' | MemoryScene, string> = {
   all: '全部',
   profile: '个人偏好',
   project: '项目经验',
-  intention: '短期意图',
+  intention: '近期目标',
 };
 
 const TIER_LABELS: Record<MemoryTier, string> = {
-  L0: 'L0 常驻',
-  L1: 'L1 概览',
-  L2: 'L2 按需',
+  L0: '始终记住',
+  L1: '常用背景',
+  L2: '用到再查',
 };
+
+const TIER_OPTIONS: Array<{ value: MemoryTier; label: string }> = [
+  { value: 'L0', label: '始终记住 · 每次聊天都带上' },
+  { value: 'L1', label: '常用背景 · 开聊时自动参考' },
+  { value: 'L2', label: '用到再查 · 聊到相关话题再翻看' },
+];
 
 interface DraftMemory {
   isNew: boolean;
@@ -156,7 +162,7 @@ export function MemoryPage() {
         <div className="memory-page__head">
           <div>
             <h1>长期记忆</h1>
-            <p>分层存储你的个人偏好、项目经验与短期意图，支持在线编辑与 CAS 版本保护。</p>
+            <p>大白记住的偏好、项目背景和近期目标，你可以随时查看、修改或补充。</p>
           </div>
           <button type="button" onClick={openCreate} className="memory-page__primary-btn">
             <Plus size={15} />
@@ -185,7 +191,7 @@ export function MemoryPage() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索 URI 或摘要..."
+              placeholder="搜索记忆标题或摘要..."
             />
           </label>
         </div>
@@ -213,14 +219,14 @@ export function MemoryPage() {
                     <div className="memory-page__card-top">
                       <code className="memory-page__uri">{item.uri}</code>
                       <span className={`memory-page__tier memory-page__tier--${item.tier}`}>
-                        {item.tier}
+                        {TIER_LABELS[item.tier]}
                       </span>
                     </div>
                     <p className="memory-page__summary">{item.summary}</p>
                     <div className="memory-page__meta">
                       <span>{SCENE_LABELS[item.scene]}</span>
-                      <span>v{item.version}</span>
-                      <span>命中 {item.hitCount} 次</span>
+                      <span>第 {item.version} 版</span>
+                      <span>查阅 {item.hitCount} 次</span>
                     </div>
                   </button>
                 );
@@ -254,7 +260,7 @@ export function MemoryPage() {
                           ? '保存中...'
                           : draft.isNew
                             ? '创建记忆'
-                            : `保存 (v${(draft.expectedVersion ?? 0) + 1})`}
+                            : '保存修改'}
                       </span>
                     </button>
                   </div>
@@ -262,7 +268,7 @@ export function MemoryPage() {
 
                 <div className="memory-page__form">
                   <div className="memory-page__field">
-                    <label>记忆 URI</label>
+                    <label>记忆路径（唯一标识）</label>
                     <input
                       value={draft.uri}
                       disabled={!draft.isNew}
@@ -273,33 +279,35 @@ export function MemoryPage() {
 
                   <div className="memory-page__form-row">
                     <div className="memory-page__field">
-                      <label>场景分类</label>
+                      <label>归属分类</label>
                       <select
                         value={draft.scene}
                         onChange={(e) =>
                           setDraft({ ...draft, scene: e.target.value as MemoryScene })
                         }
                       >
-                        <option value="profile">个人偏好 (profile)</option>
-                        <option value="project">项目经验 (project)</option>
-                        <option value="intention">短期意图 (intention)</option>
+                        <option value="profile">个人偏好</option>
+                        <option value="project">项目经验</option>
+                        <option value="intention">近期目标</option>
                       </select>
                     </div>
                     <div className="memory-page__field">
-                      <label>加载层级</label>
+                      <label>记住方式</label>
                       <select
                         value={draft.tier}
                         onChange={(e) => setDraft({ ...draft, tier: e.target.value as MemoryTier })}
                       >
-                        <option value="L0">L0 · 常驻核心</option>
-                        <option value="L1">L1 · 启动概览</option>
-                        <option value="L2">L2 · 按需下钻</option>
+                        {TIER_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>
 
                   <div className="memory-page__field">
-                    <label>一句话摘要（写入 L0 索引供快速检索）</label>
+                    <label>一句话摘要（方便大白快速找到这条记忆）</label>
                     <input
                       value={draft.summary}
                       onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
@@ -308,7 +316,7 @@ export function MemoryPage() {
                   </div>
 
                   <div className="memory-page__field memory-page__field--grow">
-                    <label>Markdown 正文</label>
+                    <label>详细内容（支持 Markdown）</label>
                     <textarea
                       rows={12}
                       value={draft.body}
@@ -327,8 +335,8 @@ export function MemoryPage() {
                         {TIER_LABELS[detail.meta.tier]}
                       </span>
                       <span className="memory-page__pill">{SCENE_LABELS[detail.meta.scene]}</span>
-                      <span className="memory-page__pill">CAS v{detail.meta.version}</span>
-                      <span className="memory-page__pill">命中 {detail.meta.hitCount} 次</span>
+                      <span className="memory-page__pill">第 {detail.meta.version} 版</span>
+                      <span className="memory-page__pill">大白已查阅 {detail.meta.hitCount} 次</span>
                     </div>
                   </div>
                   <div className="memory-page__viewer-actions">

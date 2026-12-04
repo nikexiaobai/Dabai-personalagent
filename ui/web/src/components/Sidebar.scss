@@ -244,6 +244,25 @@
     border-radius: $radius-full;
   }
 
+  &__approval-badge {
+    padding: 0.08rem 0.38rem;
+    font-size: 0.62rem;
+    font-weight: 600;
+    color: #b45309;
+    background: $accent-warm-soft;
+    border-radius: $radius-full;
+  }
+
+  &__approval-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    margin: 0 3px;
+    border-radius: $radius-full;
+    background: #d97706;
+    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.22);
+  }
+
   &__role-edit {
     display: flex;
     align-items: center;

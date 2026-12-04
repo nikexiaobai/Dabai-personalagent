@@ -19,6 +19,7 @@ import {
   listAgents,
   listSessions,
   markAgentRead,
+  resolveApproval,
   sendPrompt,
   setOwnerToken,
   subscribeGlobalEvents,
@@ -130,7 +131,7 @@ export function App() {
         setToast({
           id,
           avatar: ev.avatar,
-          agentName: ev.agentName,
+          agentName: `${ev.agentName} 发来新提醒`,
           preview: ev.preview,
           sessionId: ev.sessionId,
         });
@@ -142,6 +143,16 @@ export function App() {
             navigate(`/c/${ev.sessionId}`);
           };
         }
+      } else if (ev.type === 'approval_requested') {
+        const id = `apr-${ev.approvalId}`;
+        setToast({
+          id,
+          avatar: ev.avatar,
+          agentName: `${ev.agentName} 等待你审批（L3）`,
+          preview: ev.summary,
+          sessionId: ev.sessionId,
+        });
+        setTimeout(() => setToast((cur) => (cur?.id === id ? null : cur)), 8000);
       }
     });
   }, [refreshAll, navigate]);
@@ -277,6 +288,15 @@ export function App() {
     }
   };
 
+  const handleResolveApproval = async (approvalId: string, decision: 'approve' | 'reject') => {
+    try {
+      setError(null);
+      await resolveApproval(approvalId, { decision });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '审批处理失败');
+    }
+  };
+
   const exists = Boolean(activeId && sessions.some((s) => s.id === activeId));
   const activeAgent = active ? (agents.find((a) => a.id === active.agentId) ?? null) : null;
   const defaultLandingSession = sessions.find((s) => !s.agentId || s.agentId === 'dabai') ?? sessions[0];
@@ -351,7 +371,7 @@ export function App() {
           >
             <AgentAvatar avatar={toast.avatar} name={toast.agentName} size="sm" />
             <div className="app__toast-body">
-              <div className="app__toast-title">{toast.agentName} 发来新提醒</div>
+              <div className="app__toast-title">{toast.agentName}</div>
               <div className="app__toast-preview">{toast.preview}</div>
             </div>
             <button
@@ -405,6 +425,7 @@ export function App() {
                       ? () => void handleTriggerAgent(activeAgent)
                       : undefined
                   }
+                  onResolveApproval={handleResolveApproval}
                 />
               ) : exists ? (
                 <main className="app__loading">正在同步...</main>

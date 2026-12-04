@@ -1,9 +1,11 @@
 import type {
   AgentEvent,
   AgentProfile,
+  ApprovalRequest,
   GlobalEvent,
   MemoryDetail,
   MemoryMeta,
+  ResolveApprovalRequest,
   SendPromptRequest,
   SessionSummary,
   SystemHealth,
@@ -116,7 +118,7 @@ export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () =>
       // ignore
     }
   };
-  const types: GlobalEvent['type'][] = ['agent_notification', 'agents_changed'];
+  const types: GlobalEvent['type'][] = ['agent_notification', 'approval_requested', 'agents_changed'];
   types.forEach((t) => es.addEventListener(t, handle as EventListener));
   return () => {
     types.forEach((t) => es.removeEventListener(t, handle as EventListener));
@@ -175,6 +177,16 @@ export const sendPrompt = (id: string, body: SendPromptRequest) =>
 export const abortSession = async (id: string): Promise<void> => {
   await fetch(`/api/sessions/${encodeURIComponent(id)}/abort`, { method: 'POST', headers: authHeaders() });
 };
+
+export const resolveApproval = (
+  id: string,
+  body: ResolveApprovalRequest,
+): Promise<{ approval: ApprovalRequest; resumed: boolean }> =>
+  jsonFetch(`/api/approvals/${encodeURIComponent(id)}/resolve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 
 export function subscribeSession(id: string, onEvent: (ev: AgentEvent) => void): () => void {
   const es = new EventSource(withSseToken(`/api/sessions/${encodeURIComponent(id)}/events`));

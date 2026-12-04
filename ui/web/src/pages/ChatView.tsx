@@ -9,11 +9,13 @@ import {
   Loader2,
   Play,
   Settings,
+  ShieldAlert,
   Sparkles,
   Square,
   Wrench,
+  X,
 } from 'lucide-react';
-import type { AgentProfile, PromptMode, SessionDetail, ToolCallRecord } from '@dabai/shared';
+import type { AgentProfile, ApprovalRequest, PromptMode, SessionDetail, ToolCallRecord } from '@dabai/shared';
 import { AgentAvatar } from '../components/AgentAvatar';
 import { MarkdownContent } from '../components/MarkdownContent';
 import './ChatView.scss';
@@ -32,10 +34,21 @@ interface ChatViewProps {
   onAbort: () => void;
   onEditAgent?: () => void;
   onTriggerAgent?: () => void;
+  onResolveApproval?: (approvalId: string, decision: 'approve' | 'reject') => Promise<void>;
 }
 
 function ToolChip({ tool }: { tool: ToolCallRecord }) {
   const [open, setOpen] = useState(false);
+  const statusText =
+    tool.status === 'running'
+      ? '执行中...'
+      : tool.status === 'awaiting_approval'
+        ? '待审批'
+        : tool.status === 'rejected'
+          ? '已拒绝'
+          : tool.durationMs !== undefined
+            ? `${tool.durationMs}ms`
+            : tool.status;
   return (
     <div className="chat__tool">
       <button type="button" onClick={() => setOpen((v) => !v)} className="chat__tool-head">
@@ -44,9 +57,7 @@ function ToolChip({ tool }: { tool: ToolCallRecord }) {
           {tool.status === 'running' ? <Loader2 size={13} className="chat__spin" /> : <Wrench size={13} />}
           <code>{tool.name}</code>
         </span>
-        <span className="chat__tool-meta">
-          {tool.status === 'running' ? '执行中...' : tool.durationMs !== undefined ? `${tool.durationMs}ms` : tool.status}
-        </span>
+        <span className="chat__tool-meta">{statusText}</span>
       </button>
       {open && (
         <div className="chat__tool-body">
@@ -54,6 +65,69 @@ function ToolChip({ tool }: { tool: ToolCallRecord }) {
           {tool.result && <pre>{tool.result}</pre>}
         </div>
       )}
+    </div>
+  );
+}
+
+function ApprovalCard({
+  approval,
+  onResolve,
+}: {
+  approval: ApprovalRequest;
+  onResolve: (approvalId: string, decision: 'approve' | 'reject') => Promise<void>;
+}) {
+  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
+
+  const act = async (decision: 'approve' | 'reject') => {
+    if (busy) return;
+    setBusy(decision);
+    try {
+      await onResolve(approval.id, decision);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const previewText =
+    approval.toolName === 'write_workspace_file' && typeof approval.args.content === 'string'
+      ? `目标路径：${String(approval.args.path ?? '')}\n模式：${approval.args.mode === 'append' ? '末尾追加' : '覆盖写入'}\n\n${approval.args.content.slice(0, 800)}${approval.args.content.length > 800 ? '\n…（仅预览前 800 字符）' : ''}`
+      : JSON.stringify(approval.args, null, 2);
+
+  return (
+    <div className="chat__approval">
+      <div className="chat__approval-head">
+        <div className="chat__approval-title">
+          <ShieldAlert size={15} />
+          <span>需要你确认高危操作（{approval.riskTier}）</span>
+        </div>
+        <span className="chat__approval-hash" title={`参数 SHA-256 摘要：${approval.argsHash}`}>
+          <code>{approval.toolName}</code>
+          <span>#{approval.argsHash.slice(0, 8)}</span>
+        </span>
+      </div>
+      <p className="chat__approval-summary">{approval.summary}</p>
+      <pre className="chat__approval-args">{previewText}</pre>
+      <div className="chat__approval-foot">
+        <span className="chat__approval-note">仅对本次参数摘要生效，批准前会重新校验哈希与权限</span>
+        <div className="chat__approval-actions">
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void act('reject')}
+            className="chat__approval-btn chat__approval-btn--reject"
+          >
+            <X size={13} /> {busy === 'reject' ? '处理中...' : '拒绝'}
+          </button>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void act('approve')}
+            className="chat__approval-btn chat__approval-btn--approve"
+          >
+            <Check size={13} /> {busy === 'approve' ? '执行中...' : '仅本次批准执行'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -78,6 +152,7 @@ export function ChatView({
   onAbort,
   onEditAgent,
   onTriggerAgent,
+  onResolveApproval,
 }: ChatViewProps) {
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<PromptMode>('steer');
@@ -87,11 +162,12 @@ export function ChatView({
 
   const isRole = Boolean(agent && !agent.isDefault);
   const isRunning = session.status === 'running';
+  const pendingApproval = session.pendingApproval ?? null;
   const lastMsg = session.messages[session.messages.length - 1];
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [session.messages.length, lastMsg?.content, lastMsg?.toolCalls?.length, isRunning]);
+  }, [session.messages.length, lastMsg?.content, lastMsg?.toolCalls?.length, isRunning, pendingApproval?.id]);
 
   useEffect(() => {
     const el = inputRef.current;
@@ -101,7 +177,7 @@ export function ChatView({
   }, [input]);
 
   const submit = (text: string) => {
-    if (!text.trim()) return;
+    if (!text.trim() || pendingApproval) return;
     onSend(text, isRunning ? mode : undefined);
     setInput('');
   };
@@ -261,6 +337,10 @@ export function ChatView({
                 );
               })}
 
+              {pendingApproval && onResolveApproval && (
+                <ApprovalCard approval={pendingApproval} onResolve={onResolveApproval} />
+              )}
+
               {showThinking && (
                 <div className="chat__row chat__row--assistant">
                   <AssistantAvatar agent={agent} />
@@ -304,17 +384,20 @@ export function ChatView({
             <textarea
               ref={inputRef}
               rows={1}
+              disabled={Boolean(pendingApproval)}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={onKeyDown}
               placeholder={
-                isRunning
-                  ? mode === 'steer'
-                    ? '输入纠偏指令，本步后立刻生效...'
-                    : '输入排队任务，本轮完成后执行...'
-                  : isRole && agent
-                    ? `给「${agent.name}」发消息...`
-                    : '给大白发消息...'
+                pendingApproval
+                  ? '请先确认上方待审批的高危操作...'
+                  : isRunning
+                    ? mode === 'steer'
+                      ? '输入纠偏指令，本步后立刻生效...'
+                      : '输入排队任务，本轮完成后执行...'
+                    : isRole && agent
+                      ? `给「${agent.name}」发消息...`
+                      : '给大白发消息...'
               }
               className="chat__input"
             />
@@ -323,7 +406,13 @@ export function ChatView({
                 <Square size={13} fill="currentColor" />
               </button>
             )}
-            <button type="button" disabled={!input.trim()} onClick={() => submit(input)} className="chat__send" title="发送">
+            <button
+              type="button"
+              disabled={!input.trim() || Boolean(pendingApproval)}
+              onClick={() => submit(input)}
+              className="chat__send"
+              title="发送"
+            >
               <ArrowUp size={17} strokeWidth={2.25} />
             </button>
           </div>

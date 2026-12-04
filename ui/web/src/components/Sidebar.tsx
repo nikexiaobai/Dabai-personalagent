@@ -40,6 +40,7 @@ export function Sidebar({
   const dabaiSessions = sessions.filter((s) => !s.agentId || s.agentId === 'dabai');
   const sessionStatusMap = new Map(sessions.map((s) => [s.id, s.status]));
   const runningCount = sessions.filter((s) => s.status === 'running').length;
+  const approvalCount = sessions.filter((s) => s.status === 'awaiting_approval').length;
 
   useEffect(() => {
     if (!open) return;
@@ -109,7 +110,9 @@ export function Sidebar({
               {customAgents.map((agent) => {
                 const sid = agent.sessionId;
                 const active = Boolean(sid && sid === activeId);
-                const isRunning = sid ? sessionStatusMap.get(sid) === 'running' : false;
+                const roleStatus = sid ? sessionStatusMap.get(sid) : undefined;
+                const isRunning = roleStatus === 'running';
+                const awaitingApproval = roleStatus === 'awaiting_approval';
                 const scheduleText = formatScheduleTag(agent);
 
                 return (
@@ -130,6 +133,8 @@ export function Sidebar({
                     <div className="sidebar__role-right">
                       {isRunning ? (
                         <span className="sidebar__running-dot" title="后台运行中" />
+                      ) : awaitingApproval ? (
+                        <span className="sidebar__approval-badge" title="有待审批的高危操作">待审</span>
                       ) : agent.unreadCount > 0 ? (
                         <span className="sidebar__unread">{agent.unreadCount}</span>
                       ) : null}
@@ -161,6 +166,7 @@ export function Sidebar({
             {dabaiSessions.map((session) => {
               const active = session.id === activeId;
               const isRunning = session.status === 'running';
+              const awaitingApproval = session.status === 'awaiting_approval';
               return (
                 <div
                   key={session.id}
@@ -170,6 +176,8 @@ export function Sidebar({
                   <div className="sidebar__label">
                     {isRunning ? (
                       <span className="sidebar__running-dot" title="后台运行中" />
+                    ) : awaitingApproval ? (
+                      <span className="sidebar__approval-dot" title="有待审批操作" />
                     ) : (
                       <MessageSquare size={14} className="sidebar__item-icon" />
                     )}
@@ -199,10 +207,14 @@ export function Sidebar({
           <div className="sidebar__status-card">
             <div className="sidebar__status-left">
               <span
-                className={`sidebar__status-dot${runningCount > 0 ? ' sidebar__status-dot--busy' : ''}`}
+                className={`sidebar__status-dot${runningCount > 0 || approvalCount > 0 ? ' sidebar__status-dot--busy' : ''}`}
               />
               <span className="sidebar__status-text">
-                {runningCount > 0 ? `正在处理 ${runningCount} 个任务` : 'Dabai 已就绪'}
+                {approvalCount > 0
+                  ? `${approvalCount} 项高危操作待审批`
+                  : runningCount > 0
+                    ? `正在处理 ${runningCount} 个任务`
+                    : 'Dabai 已就绪'}
               </span>
             </div>
             <span className="sidebar__status-count">{customAgents.length} 角色</span>

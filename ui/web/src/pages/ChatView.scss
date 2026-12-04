@@ -427,6 +427,131 @@
     }
   }
 
+  &__approval {
+    padding: 0.95rem 1.05rem;
+    background: rgba($bg-surface, 0.96);
+    border: 1px solid rgba($accent-warm, 0.35);
+    border-radius: $radius-lg;
+    box-shadow: $shadow-sm;
+  }
+
+  &__approval-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  &__approval-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #b45309;
+  }
+
+  &__approval-hash {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.14rem 0.5rem;
+    font-size: 0.7rem;
+    color: $ink-muted;
+    background: $bg-canvas;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-full;
+
+    code {
+      font-family: $font-mono;
+      color: $ink-primary;
+    }
+  }
+
+  &__approval-summary {
+    margin: 0.55rem 0 0;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: $ink-primary;
+  }
+
+  &__approval-args {
+    margin: 0.65rem 0 0;
+    max-height: 11rem;
+    padding: 0.65rem 0.8rem;
+    overflow: auto;
+    font-family: $font-mono;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: $ink-secondary;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: $bg-canvas;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-sm;
+  }
+
+  &__approval-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-top: 0.8rem;
+    padding-top: 0.7rem;
+    border-top: 1px solid $border-subtle;
+  }
+
+  &__approval-note {
+    font-size: 0.72rem;
+    color: $ink-muted;
+  }
+
+  &__approval-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  &__approval-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.4rem 0.8rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    border-radius: $radius-full;
+    transition: opacity $ease, background $ease;
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    &--reject {
+      color: $ink-secondary;
+      background: transparent;
+      border: 1px solid $border-default;
+
+      &:hover:not(:disabled) {
+        color: #b91c1c;
+        background: rgba(220, 38, 38, 0.06);
+        border-color: rgba(220, 38, 38, 0.25);
+      }
+    }
+
+    &--approve {
+      color: $white;
+      background: $ink-primary;
+      border: none;
+
+      &:hover:not(:disabled) {
+        opacity: 0.9;
+      }
+    }
+  }
+
   &__thinking {
     display: inline-flex;
     align-items: center;

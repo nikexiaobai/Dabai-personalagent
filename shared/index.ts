@@ -1,4 +1,5 @@
-export type SessionStatus = 'idle' | 'running' | 'completed' | 'error';
+export type SessionStatus = 'idle' | 'running' | 'awaiting_approval' | 'completed' | 'error';
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 export type PromptMode = 'steer' | 'follow_up';
 export type DeliveryMode = 'prompt' | PromptMode | 'scheduled';
 export type RiskTier = 'L0' | 'L1' | 'L2' | 'L3';
@@ -198,9 +199,32 @@ export interface ToolCallRecord {
   name: string;
   riskTier?: RiskTier;
   args: Record<string, unknown>;
-  status: 'running' | 'success' | 'error';
+  status: 'running' | 'awaiting_approval' | 'success' | 'error' | 'rejected';
   result?: string;
   durationMs?: number;
+}
+
+export interface ApprovalRequest {
+  id: string;
+  sessionId: string;
+  agentId: string;
+  messageId: string;
+  toolCallId: string;
+  toolName: string;
+  riskTier: RiskTier;
+  args: Record<string, unknown>;
+  argsHash: string;
+  summary: string;
+  status: ApprovalStatus;
+  decisionNote?: string | null;
+  expiresAt: string;
+  createdAt: string;
+  resolvedAt?: string | null;
+}
+
+export interface ResolveApprovalRequest {
+  decision: 'approve' | 'reject';
+  note?: string;
 }
 
 export interface Message {
@@ -233,6 +257,7 @@ export interface SessionDetail extends SessionSummary {
   sandboxId?: string | null;
   compactionSummary?: string | null;
   compactedUntilMsgId?: string | null;
+  pendingApproval?: ApprovalRequest | null;
   messages: Message[];
   queue: QueuedPrompt[];
 }
@@ -323,6 +348,17 @@ export type GlobalEvent =
       avatar: string;
       sessionId: string;
       preview: string;
+      createdAt: string;
+    }
+  | {
+      type: 'approval_requested';
+      approvalId: string;
+      agentId: string;
+      agentName: string;
+      avatar: string;
+      sessionId: string;
+      toolName: string;
+      summary: string;
       createdAt: string;
     }
   | { type: 'agents_changed' };

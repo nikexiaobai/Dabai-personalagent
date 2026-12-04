@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   AgentEvent,
   AgentProfile,
+  ApprovalRequest,
   DeliveryMode,
   GlobalEvent,
   PromptMode,
@@ -15,6 +16,12 @@ import { buildMemoryPrompt, ensureMemoryStore } from '../memory/store.ts';
 import { getSandboxProvider } from '../skills/providers/sandbox.ts';
 import { toolMap, tools } from '../skills/registry.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
+import {
+  DEFAULT_APPROVAL_TTL_MS,
+  formatApprovalSummary,
+  hashToolArgs,
+  verifyApprovalForExecution,
+} from '../vault/approval.ts';
 import { assembleContextMessages, compactSessionIfNeeded } from './context.ts';
 import { streamLLM, type WireMessage } from './llm.ts';
 
@@ -157,14 +164,175 @@ class SessionRuntime {
 
   abort(id: string): boolean {
     const run = this.runs.get(id);
-    if (!run) return false;
-    run.abort.abort();
-    return true;
+    if (run) {
+      run.abort.abort();
+      return true;
+    }
+    const pending = sessionStore.getPendingApprovalForSession(id);
+    if (pending) {
+      sessionStore.resolveApproval(pending.id, 'rejected', '用户中止待审批任务');
+      const msg = sessionStore.getMessage(pending.messageId);
+      if (msg?.toolCalls) {
+        const nextTools = msg.toolCalls.map((t) =>
+          t.id === pending.toolCallId
+            ? { ...t, status: 'rejected' as const, result: '用户已取消该高危操作' }
+            : t,
+        );
+        sessionStore.updateMessage(msg.id, msg.content, 'done', nextTools);
+      }
+      sessionStore.releaseLock(id, sessionStore.getDetail(id)?.fencingToken ?? 0, 'idle');
+      this.pushSession(id);
+      this.emitGlobal({ type: 'agents_changed' });
+      return true;
+    }
+    return false;
+  }
+
+  // ---------- L3 高危审批 ----------
+  listPendingApprovals = () => sessionStore.listPendingApprovals();
+
+  async resolveApproval(
+    approvalId: string,
+    decision: 'approve' | 'reject',
+    note?: string,
+  ): Promise<{ approval: ApprovalRequest; resumed: boolean }> {
+    const existing = sessionStore.getApproval(approvalId);
+    if (!existing) throw new Error('审批单不存在');
+
+    const sessionId = existing.sessionId;
+    const token = sessionStore.acquireLock(sessionId, this.owner);
+    if (token === null) throw new Error('当前会话正忙，请稍后再试');
+
+    const fresh = sessionStore.getApproval(approvalId);
+    if (!fresh) {
+      sessionStore.releaseLock(sessionId, token, 'idle');
+      throw new Error('审批单不存在');
+    }
+
+    const agent = sessionStore.getAgent(fresh.agentId);
+    const updateOriginalToolCall = (patch: Partial<ToolCallRecord>) => {
+      const msg = sessionStore.getMessage(fresh.messageId);
+      if (!msg) return;
+      const nextTools = (msg.toolCalls ?? []).map((t) =>
+        t.id === fresh.toolCallId ? { ...t, ...patch } : t,
+      );
+      sessionStore.updateMessage(msg.id, msg.content, 'done', nextTools);
+    };
+
+    if (decision === 'reject') {
+      const rejectNote = note?.trim() || '用户拒绝执行';
+      const resolved = sessionStore.resolveApproval(approvalId, 'rejected', rejectNote);
+      if (!resolved) {
+        sessionStore.releaseLock(sessionId, token, 'idle');
+        throw new Error('审批单已处理或已过期');
+      }
+      updateOriginalToolCall({ status: 'rejected', result: `用户已拒绝该高危操作：${rejectNote}` });
+      const runId = `apr-rej-${randomUUID().slice(0, 8)}`;
+      sessionStore.checkpoint(sessionId, runId, 'running', token, `用户拒绝高危工具 ${fresh.toolName}`, {
+        kind: 'approval_rejected',
+        approvalId,
+        toolName: fresh.toolName,
+      });
+
+      const active: ActiveRun = { runId, token, abort: new AbortController(), liveText: new Map() };
+      this.runs.set(sessionId, active);
+      this.pushSession(sessionId);
+      this.emitGlobal({ type: 'agents_changed' });
+
+      const resumePrompt = `[系统回执] 用户拒绝了你发起的 L3 高危工具 ${fresh.toolName}（原因：${rejectNote}）。请尊重用户决定，不要重试该操作，向用户简洁确认或提供替代建议。`;
+      void this.runLoop(sessionId, runId, token, active, resumePrompt, false, agent, false, resumePrompt);
+      return { approval: sessionStore.getApproval(approvalId)!, resumed: true };
+    }
+
+    // 批准前强校验：未过期 + SHA-256 参数摘要一致 + 实时角色权限重算
+    const check = verifyApprovalForExecution(fresh, agent, toolMap);
+    if (!check.ok) {
+      sessionStore.resolveApproval(approvalId, check.expired ? 'expired' : 'rejected', check.reason);
+      updateOriginalToolCall({ status: 'error', result: check.reason });
+      sessionStore.releaseLock(sessionId, token, 'idle');
+      this.pushSession(sessionId);
+      this.emitGlobal({ type: 'agents_changed' });
+      throw new Error(check.reason || '审批校验未通过');
+    }
+
+    const resolved = sessionStore.resolveApproval(approvalId, 'approved', note?.trim() || '用户已批准');
+    if (!resolved) {
+      sessionStore.releaseLock(sessionId, token, 'idle');
+      throw new Error('审批单已处理或已过期');
+    }
+
+    const runId = `apr-run-${randomUUID().slice(0, 8)}`;
+    const active: ActiveRun = { runId, token, abort: new AbortController(), liveText: new Map() };
+    this.runs.set(sessionId, active);
+    this.pushSession(sessionId);
+    this.emitGlobal({ type: 'agents_changed' });
+
+    void this.executeApprovedAndResume(sessionId, runId, token, active, fresh, agent);
+    return { approval: sessionStore.getApproval(approvalId)!, resumed: true };
+  }
+
+  private async executeApprovedAndResume(
+    sessionId: string,
+    runId: string,
+    token: number,
+    active: ActiveRun,
+    approval: ApprovalRequest,
+    agent: AgentProfile | null,
+  ): Promise<void> {
+    const updateOriginalToolCall = (patch: Partial<ToolCallRecord>) => {
+      const msg = sessionStore.getMessage(approval.messageId);
+      if (!msg) return;
+      const nextTools = (msg.toolCalls ?? []).map((t) =>
+        t.id === approval.toolCallId ? { ...t, ...patch } : t,
+      );
+      sessionStore.updateMessage(msg.id, msg.content, 'done', nextTools);
+    };
+
+    const def = toolMap.get(approval.toolName);
+    updateOriginalToolCall({ status: 'running' });
+    sessionStore.checkpoint(sessionId, runId, 'running', token, `审批通过，执行 ${approval.toolName} [L3]`, {
+      kind: 'tool_intent',
+      approvalId: approval.id,
+      toolCallId: approval.toolCallId,
+      toolName: approval.toolName,
+      riskTier: approval.riskTier,
+      argsHash: approval.argsHash,
+    });
+    this.pushSession(sessionId);
+
+    const t0 = Date.now();
+    let status: 'success' | 'error' = 'success';
+    let resultText = '';
+    try {
+      if (!def) throw new Error(`工具 ${approval.toolName} 不存在`);
+      resultText = await def.execute(approval.args, { sessionId });
+    } catch (e) {
+      status = 'error';
+      resultText = e instanceof Error ? e.message : '高危工具执行失败';
+    }
+    const durationMs = Date.now() - t0;
+
+    updateOriginalToolCall({ status, result: resultText, durationMs });
+    sessionStore.checkpoint(sessionId, runId, 'running', token, `完成已审批工具 ${approval.toolName} (${status})`, {
+      kind: 'tool_result',
+      approvalId: approval.id,
+      toolCallId: approval.toolCallId,
+      toolName: approval.toolName,
+      status,
+      durationMs,
+    });
+    this.pushSession(sessionId);
+
+    const resumePrompt = `[系统回执] 你发起的 L3 高危工具 ${approval.toolName} 已获用户批准并执行完毕（状态：${status}），结果：${resultText}。请向用户简洁汇报结果或继续后续步骤。`;
+    await this.runLoop(sessionId, runId, token, active, resumePrompt, false, agent, false, resumePrompt);
   }
 
   prompt(id: string, rawContent: string, mode?: PromptMode, requestId?: string) {
     const content = rawContent.trim();
     if (!content) throw new Error('消息不能为空');
+    if (sessionStore.getPendingApprovalForSession(id)) {
+      throw new Error('当前有待审批的高危操作，请先在对话中批准或拒绝后再发送新消息');
+    }
 
     if (requestId) {
       const cached = sessionStore.getIdempotent<{ accepted: boolean; delivery: string; deduplicated?: boolean }>(requestId);
@@ -310,6 +478,7 @@ class SessionRuntime {
     isFirstTurn: boolean,
     agent: AgentProfile | null,
     notifyOnFinish: boolean,
+    ephemeralContinuation?: string,
   ) {
     const detail = sessionStore.getDetail(id);
     const rolePrompt = agent?.systemPrompt || '你是 Dabai（大白），简洁、可靠、务实的个人 AI 助手。';
@@ -326,6 +495,9 @@ class SessionRuntime {
       compactedUntilMsgId: detail?.compactedUntilMsgId,
     });
     const wire: WireMessage[] = assembled.wire;
+    if (ephemeralContinuation) {
+      wire.push({ role: 'user', content: ephemeralContinuation });
+    }
 
     let lastUserText = initialUserText;
     let lastAssistantText = '';
@@ -403,6 +575,61 @@ class SessionRuntime {
             const def = toolMap.get(tc.name);
             const permitted = Boolean(def && (!allowedSet || allowedSet.has(tc.name)));
             const riskTier = def?.riskTier ?? 'L0';
+
+            // L3 高危操作闸门：持久化参数摘要审批单并零内存挂起会话（释放锁，重启不丢失）
+            if (def && permitted && riskTier === 'L3') {
+              const argsHash = hashToolArgs(tc.name, tc.args);
+              const summary = formatApprovalSummary(tc.name, tc.args);
+              const rec: ToolCallRecord = {
+                id: tc.id,
+                name: tc.name,
+                riskTier,
+                args: tc.args,
+                status: 'awaiting_approval',
+              };
+              records.push(rec);
+              active.liveText.delete(msgId);
+              sessionStore.updateMessage(msgId, text, 'done', records);
+
+              const approval = sessionStore.createApproval({
+                sessionId: id,
+                agentId: agent?.id ?? 'dabai',
+                messageId: msgId,
+                toolCallId: tc.id,
+                toolName: tc.name,
+                riskTier,
+                args: tc.args,
+                argsHash,
+                summary,
+                expiresAt: new Date(Date.now() + DEFAULT_APPROVAL_TTL_MS).toISOString(),
+              });
+
+              sessionStore.checkpoint(id, runId, 'awaiting_approval', token, `挂起等待 L3 审批：${tc.name}`, {
+                kind: 'approval_suspended',
+                approvalId: approval.id,
+                toolCallId: tc.id,
+                toolName: tc.name,
+                riskTier,
+                argsHash,
+              });
+              sessionStore.releaseLock(id, token, 'awaiting_approval');
+              this.runs.delete(id);
+              this.pushSession(id);
+              this.emitGlobal({
+                type: 'approval_requested',
+                approvalId: approval.id,
+                agentId: agent?.id ?? 'dabai',
+                agentName: agent?.name ?? '大白',
+                avatar: agent?.avatar ?? 'dabai',
+                sessionId: id,
+                toolName: tc.name,
+                summary,
+                createdAt: approval.createdAt,
+              });
+              this.emitGlobal({ type: 'agents_changed' });
+              return;
+            }
+
             const rec: ToolCallRecord = { id: tc.id, name: tc.name, riskTier, args: tc.args, status: 'running' };
             records.push(rec);
             sessionStore.updateMessage(msgId, text, 'streaming', records);
