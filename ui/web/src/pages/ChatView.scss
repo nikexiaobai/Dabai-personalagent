@@ -1,17 +1,14 @@
 @use '../styles/tokens' as *;
 
 .chat {
-  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
   background: $bg-canvas;
 
-  // 极简顶栏
   &__topbar {
     display: flex;
-    flex-shrink: 0;
     align-items: center;
     justify-content: center;
     height: 3.25rem;
@@ -31,7 +28,7 @@
     white-space: nowrap;
   }
 
-  &__error-banner {
+  &__error {
     padding: 0.45rem 1rem;
     font-size: 0.78rem;
     color: #991b1b;
@@ -40,7 +37,6 @@
     border-bottom: 1px solid #fecaca;
   }
 
-  // 主滚动区
   &__stream {
     flex: 1;
     padding: 1.75rem 1.5rem 2.5rem;
@@ -52,7 +48,7 @@
     margin: 0 auto;
   }
 
-  // 空状态欢迎页
+  // 空状态
   &__empty {
     display: flex;
     flex-direction: column;
@@ -63,7 +59,6 @@
   }
 
   &__hero-wrap {
-    position: relative;
     padding: 5px;
     background: linear-gradient(135deg, rgba(251, 191, 36, 0.28), rgba(217, 119, 6, 0.06));
     border-radius: 26px;
@@ -82,7 +77,6 @@
     font-size: 1.5rem;
     font-weight: 600;
     letter-spacing: -0.03em;
-    color: $ink-primary;
   }
 
   &__subtitle {
@@ -91,7 +85,7 @@
     color: $ink-muted;
   }
 
-  &__prompt-grid {
+  &__prompts {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.75rem;
@@ -104,60 +98,47 @@
     }
   }
 
-  &__prompt-card {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+  &__prompt {
     padding: 0.95rem 1rem;
     text-align: left;
     background: $bg-surface;
     border: 1px solid $border-subtle;
     border-radius: $radius-lg;
     box-shadow: $shadow-xs;
-    transition:
-      border-color $ease,
-      box-shadow $ease,
-      transform $ease;
+    transition: border-color $ease, box-shadow $ease, transform $ease;
 
     &:hover {
       border-color: $border-default;
       box-shadow: $shadow-sm;
       transform: translateY(-2px);
 
-      .chat__prompt-card-icon {
+      svg {
         color: $accent-warm;
       }
     }
+
+    p {
+      margin: 0.35rem 0 0;
+      font-size: 0.775rem;
+      color: $ink-muted;
+    }
   }
 
-  &__prompt-card-top {
+  &__prompt-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    width: 100%;
-    gap: 0.5rem;
-  }
-
-  &__prompt-card-title {
     font-size: 0.84rem;
     font-weight: 600;
     color: $ink-primary;
+
+    svg {
+      color: $ink-faint;
+      transition: color $ease;
+    }
   }
 
-  &__prompt-card-icon {
-    flex-shrink: 0;
-    color: $ink-faint;
-    transition: color $ease;
-  }
-
-  &__prompt-card-desc {
-    margin: 0.35rem 0 0;
-    font-size: 0.775rem;
-    line-height: 1.45;
-    color: $ink-muted;
-  }
-
-  // 消息列表
+  // 消息流
   &__messages {
     display: flex;
     flex-direction: column;
@@ -174,12 +155,10 @@
     }
 
     &--assistant {
-      justify-content: flex-start;
       gap: 0.875rem;
     }
   }
 
-  // 用户消息：温润浅暖灰胶囊，克制轻盈
   &__user-bubble {
     display: flex;
     flex-direction: column;
@@ -188,111 +167,12 @@
     max-width: 78%;
     padding: 0.72rem 1.1rem;
     font-size: 0.9375rem;
-    line-height: 1.65;
-    color: $ink-primary;
     white-space: pre-wrap;
     word-break: break-word;
     background: $bg-user-bubble;
     border-radius: 20px 20px 6px 20px;
   }
 
-  &__delivery-tag {
-    padding: 0.08rem 0.45rem;
-    font-size: 0.675rem;
-    font-weight: 500;
-    color: $accent-warm;
-    background: $accent-warm-soft;
-    border-radius: $radius-full;
-  }
-
-  // 极简折叠工具条
-  &__tool-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    margin-bottom: 0.65rem;
-  }
-
-  &__tool-chip {
-    overflow: hidden;
-    background: rgba(28, 25, 23, 0.03);
-    border: 1px solid $border-subtle;
-    border-radius: 10px;
-  }
-
-  &__tool-chip-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    width: 100%;
-    padding: 0.42rem 0.7rem;
-    font-size: 0.76rem;
-    color: $ink-secondary;
-    background: transparent;
-    border: none;
-    transition: background $ease;
-
-    &:hover {
-      background: $bg-hover;
-    }
-  }
-
-  &__tool-chip-left {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    min-width: 0;
-  }
-
-  &__tool-chip-name {
-    font-family: $font-mono;
-    font-size: 0.75rem;
-    color: $ink-primary;
-  }
-
-  &__tool-chip-tier {
-    padding: 0.04rem 0.35rem;
-    font-size: 0.65rem;
-    font-weight: 500;
-    color: $ink-muted;
-    background: $bg-surface;
-    border: 1px solid $border-subtle;
-    border-radius: 5px;
-  }
-
-  &__tool-chip-meta {
-    flex-shrink: 0;
-    font-size: 0.7rem;
-    color: $ink-muted;
-  }
-
-  &__tool-chip-body {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    padding: 0.5rem 0.75rem 0.65rem;
-    border-top: 1px solid $border-subtle;
-    background: $bg-surface;
-  }
-
-  &__tool-chip-pre {
-    margin: 0;
-    max-height: 12rem;
-    overflow: auto;
-    font-family: $font-mono;
-    font-size: 0.74rem;
-    line-height: 1.5;
-    color: $ink-secondary;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-
-  &__spin {
-    animation: toolSpin 900ms linear infinite;
-  }
-
-  // AI 消息：杂志感无框直排
   &__avatar {
     flex-shrink: 0;
     width: 1.875rem;
@@ -300,22 +180,82 @@
     margin-top: 0.15rem;
     border-radius: $radius-full;
     object-fit: cover;
-    box-shadow:
-      0 0 0 1px $border-subtle,
-      0 1px 3px rgba(28, 25, 23, 0.08);
+    box-shadow: 0 0 0 1px $border-subtle, 0 1px 3px rgba(28, 25, 23, 0.08);
   }
 
-  &__assistant-body {
+  &__body {
     flex: 1;
     min-width: 0;
-    padding-top: 0.08rem;
   }
 
-  &__msg-tools {
+  &__tools {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-bottom: 0.6rem;
+  }
+
+  &__tool {
+    overflow: hidden;
+    background: rgba(28, 25, 23, 0.03);
+    border: 1px solid $border-subtle;
+    border-radius: 10px;
+  }
+
+  &__tool-head {
     display: flex;
     align-items: center;
-    gap: 0.25rem;
-    margin-top: 0.5rem;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0.4rem 0.7rem;
+    font-size: 0.75rem;
+    color: $ink-secondary;
+    background: transparent;
+    border: none;
+
+    &:hover {
+      background: $bg-hover;
+    }
+  }
+
+  &__tool-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+
+    code {
+      font-family: $font-mono;
+      color: $ink-primary;
+    }
+  }
+
+  &__tool-meta {
+    font-size: 0.7rem;
+    color: $ink-muted;
+  }
+
+  &__tool-body {
+    padding: 0.5rem 0.75rem;
+    background: $bg-surface;
+    border-top: 1px solid $border-subtle;
+
+    pre {
+      margin: 0;
+      max-height: 12rem;
+      overflow: auto;
+      font-family: $font-mono;
+      font-size: 0.74rem;
+      color: $ink-secondary;
+      white-space: pre-wrap;
+
+      & + pre {
+        margin-top: 0.4rem;
+      }
+    }
+  }
+
+  &__actions {
+    margin-top: 0.45rem;
     opacity: 0;
     transition: opacity $ease;
 
@@ -324,7 +264,7 @@
     }
   }
 
-  &__tool-btn {
+  &__copy {
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
@@ -334,9 +274,6 @@
     background: transparent;
     border: none;
     border-radius: 6px;
-    transition:
-      background $ease,
-      color $ease;
 
     &:hover {
       color: $ink-primary;
@@ -344,144 +281,35 @@
     }
   }
 
-  // 思考三点动画
   &__thinking {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     height: 1.875rem;
-    padding: 0 0.25rem;
 
     span {
       width: 6px;
       height: 6px;
       background: $ink-muted;
       border-radius: $radius-full;
-      animation: thinkingPulse 1.2s ease-in-out infinite;
+      animation: pulseDot 1.2s ease-in-out infinite;
 
       &:nth-child(2) {
         animation-delay: 0.16s;
       }
-
       &:nth-child(3) {
         animation-delay: 0.32s;
       }
     }
   }
 
-  // 极简操作确认卡
-  &__action {
-    margin-top: 0.9rem;
-    padding: 1rem 1.1rem;
-    background: $bg-surface;
-    border: 1px solid $border-default;
-    border-radius: $radius-md;
-    box-shadow: $shadow-xs;
-  }
-
-  &__action-title {
-    font-size: 0.8125rem;
-    font-weight: 600;
-    color: $ink-primary;
-  }
-
-  &__action-desc {
-    margin: 0.3rem 0 0;
-    font-size: 0.8125rem;
-    color: $ink-secondary;
-  }
-
-  &__action-buttons {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    margin-top: 0.85rem;
-  }
-
-  &__action-status {
-    margin-top: 0.65rem;
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: $ink-muted;
-  }
-
-  &__btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding: 0.42rem 0.85rem;
-    font-size: 0.78rem;
-    font-weight: 500;
-    border-radius: $radius-sm;
-    transition:
-      background $ease,
-      border-color $ease,
-      opacity $ease;
-
-    &--ghost {
-      color: $ink-secondary;
-      background: transparent;
-      border: 1px solid $border-default;
-
-      &:hover {
-        background: $bg-hover;
-        color: $ink-primary;
-      }
-    }
-
-    &--primary {
-      color: $white;
-      background: $ink-primary;
-      border: none;
-
-      &:hover {
-        opacity: 0.88;
-      }
-    }
-  }
-
-  // 底部悬浮输入区
-  &__composer-area {
-    flex-shrink: 0;
-    padding: 0.25rem 1.5rem 1.25rem;
-    background: linear-gradient(to top, $bg-canvas 78%, rgba($bg-canvas, 0));
-  }
-
-  &__composer-shell {
-    max-width: 47rem;
-    margin: 0 auto;
-  }
-
-  &__queue-bar {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    margin-bottom: 0.5rem;
-  }
-
-  &__queue-item {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.4rem 0.75rem;
-    font-size: 0.76rem;
-    color: $ink-secondary;
-    background: $bg-surface;
-    border: 1px solid $border-subtle;
-    border-radius: 10px;
-  }
-
-  &__queue-badge {
-    flex-shrink: 0;
+  &__tag {
     padding: 0.08rem 0.45rem;
     font-size: 0.68rem;
     font-weight: 600;
+    color: $accent-warm;
+    background: $accent-warm-soft;
     border-radius: $radius-full;
-
-    &--steer {
-      color: $accent-warm;
-      background: $accent-warm-soft;
-    }
 
     &--follow_up {
       color: $ink-secondary;
@@ -489,91 +317,76 @@
     }
   }
 
-  &__queue-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  // 底部悬浮输入区
+  &__footer {
+    flex-shrink: 0;
+    padding: 0.25rem 1.5rem 1.25rem;
+    background: linear-gradient(to top, $bg-canvas 78%, rgba($bg-canvas, 0));
   }
 
-  &__running-bar {
+  &__queue {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-bottom: 0.45rem;
+  }
+
+  &__queue-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.38rem 0.75rem;
+    font-size: 0.76rem;
+    color: $ink-secondary;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: 10px;
+  }
+
+  &__running {
+    display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
     margin-bottom: 0.45rem;
     padding: 0 0.25rem;
-  }
-
-  &__running-hint {
     font-size: 0.74rem;
     color: $ink-muted;
   }
 
-  &__mode-switch {
+  &__modes {
     display: inline-flex;
-    gap: 0.2rem;
+    gap: 2px;
     padding: 2px;
     background: $bg-user-bubble;
     border-radius: $radius-full;
-  }
 
-  &__mode-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding: 0.22rem 0.65rem;
-    font-size: 0.72rem;
-    font-weight: 500;
-    color: $ink-secondary;
-    background: transparent;
-    border: none;
-    border-radius: $radius-full;
-    transition:
-      background $ease,
-      color $ease,
-      box-shadow $ease;
+    button {
+      padding: 0.2rem 0.65rem;
+      font-size: 0.72rem;
+      color: $ink-secondary;
+      background: transparent;
+      border: none;
+      border-radius: $radius-full;
 
-    &--active {
-      color: $ink-primary;
-      background: $bg-surface;
-      box-shadow: $shadow-xs;
-    }
-  }
-
-  &__stop {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    color: $ink-primary;
-    background: $bg-user-bubble;
-    border: 1px solid $border-default;
-    border-radius: $radius-full;
-    transition:
-      background $ease,
-      transform $ease;
-
-    &:hover {
-      background: #e7e2d9;
-      transform: scale(1.04);
+      &.is-active {
+        font-weight: 500;
+        color: $ink-primary;
+        background: $bg-surface;
+        box-shadow: $shadow-xs;
+      }
     }
   }
 
   &__composer {
     display: flex;
     align-items: flex-end;
-    gap: 0.625rem;
-    padding: 0.625rem 0.625rem 0.625rem 1rem;
+    gap: 0.6rem;
+    padding: 0.6rem 0.6rem 0.6rem 1rem;
     background: $bg-surface;
     border: 1px solid $border-default;
     border-radius: $radius-xl;
     box-shadow: $shadow-composer;
-    transition:
-      border-color $ease,
-      box-shadow $ease;
+    transition: border-color $ease, box-shadow $ease;
 
     &:focus-within {
       border-color: $border-focus;
@@ -599,6 +412,7 @@
     }
   }
 
+  &__stop,
   &__send {
     display: flex;
     flex-shrink: 0;
@@ -606,23 +420,24 @@
     justify-content: center;
     width: 2.25rem;
     height: 2.25rem;
+    border-radius: $radius-full;
+    transition: transform $ease, background $ease;
+
+    &:hover:not(:disabled) {
+      transform: scale(1.04);
+    }
+  }
+
+  &__stop {
+    color: $ink-primary;
+    background: $bg-user-bubble;
+    border: 1px solid $border-default;
+  }
+
+  &__send {
     color: $white;
     background: $ink-primary;
     border: none;
-    border-radius: $radius-full;
-    transition:
-      transform $ease,
-      background $ease,
-      opacity $ease;
-
-    &:hover:not(:disabled) {
-      background: #292524;
-      transform: scale(1.04);
-    }
-
-    &:active:not(:disabled) {
-      transform: scale(0.96);
-    }
 
     &:disabled {
       color: $ink-faint;
@@ -637,23 +452,17 @@
     color: $ink-faint;
     text-align: center;
   }
-}
 
-@keyframes thinkingPulse {
-  0%,
-  80%,
-  100% {
-    opacity: 0.25;
-    transform: translateY(0);
-  }
-  40% {
-    opacity: 0.9;
-    transform: translateY(-3px);
+  &__spin {
+    animation: spin 900ms linear infinite;
   }
 }
 
-@keyframes toolSpin {
-  to {
-    transform: rotate(360deg);
-  }
+@keyframes pulseDot {
+  0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 0.9; transform: translateY(-3px); }
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }

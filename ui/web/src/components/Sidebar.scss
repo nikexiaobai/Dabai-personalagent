@@ -24,9 +24,7 @@
     height: 2.25rem;
     border-radius: $radius-md;
     object-fit: cover;
-    box-shadow:
-      0 0 0 1px rgba(28, 25, 23, 0.08),
-      0 2px 6px rgba(28, 25, 23, 0.08);
+    box-shadow: 0 0 0 1px $border-subtle, 0 2px 6px rgba(28, 25, 23, 0.08);
   }
 
   &__brand-text {
@@ -39,7 +37,6 @@
     font-size: 0.9375rem;
     font-weight: 600;
     letter-spacing: -0.02em;
-    color: $ink-primary;
   }
 
   &__tag {
@@ -66,20 +63,12 @@
     border: 1px solid $border-subtle;
     border-radius: $radius-md;
     box-shadow: $shadow-xs;
-    transition:
-      background $ease,
-      border-color $ease,
-      box-shadow $ease,
-      transform $ease;
+    transition: border-color $ease, box-shadow $ease, transform $ease;
 
     &:hover {
       border-color: $border-default;
       box-shadow: $shadow-sm;
       transform: translateY(-0.5px);
-    }
-
-    &:active {
-      transform: translateY(0);
     }
   }
 
@@ -87,7 +76,6 @@
     padding: 0.5rem 1rem 0.375rem;
     font-size: 0.6875rem;
     font-weight: 500;
-    letter-spacing: 0.02em;
     color: $ink-muted;
   }
 
@@ -97,7 +85,7 @@
     overflow-y: auto;
 
     > * + * {
-      margin-top: 0.1875rem;
+      margin-top: 0.2rem;
     }
   }
 
@@ -111,9 +99,7 @@
     color: $ink-secondary;
     cursor: pointer;
     border-radius: 10px;
-    transition:
-      background $ease,
-      color $ease;
+    transition: background $ease, color $ease;
 
     &:hover {
       background: $bg-hover;
@@ -124,10 +110,6 @@
       font-weight: 500;
       color: $ink-primary;
       background: $bg-active;
-
-      .sidebar__item-icon {
-        color: $ink-primary;
-      }
     }
   }
 
@@ -147,7 +129,6 @@
   &__item-icon {
     flex-shrink: 0;
     color: $ink-muted;
-    transition: color $ease;
   }
 
   &__running-dot {
@@ -168,16 +149,12 @@
     justify-content: center;
     width: 1.5rem;
     height: 1.5rem;
-    padding: 0;
     color: $ink-muted;
     background: transparent;
     border: none;
     border-radius: 6px;
     opacity: 0;
-    transition:
-      opacity $ease,
-      background $ease,
-      color $ease;
+    transition: opacity $ease, background $ease, color $ease;
 
     .sidebar__item:hover & {
       opacity: 1;
@@ -212,11 +189,6 @@
 }
 
 @keyframes sidebarPulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
 }

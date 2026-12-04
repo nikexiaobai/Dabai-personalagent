@@ -1,25 +1,14 @@
-import type {
-  AgentEvent,
-  CreateSessionRequest,
-  SendPromptRequest,
-  StreamChatRequest,
-} from '@dabai/shared';
+import type { AgentEvent, SendPromptRequest } from '@dabai/shared';
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
-import { streamLLMCompletion } from './session/llmStream.ts';
-import { sessionRuntime } from './session/sessionRuntime.ts';
-import { skillRegistry } from './skills/registry.ts';
+import { sessionRuntime } from './session/runtime.ts';
+import { tools } from './skills/registry.ts';
 
 const app = new Hono();
 
-app.use(
-  '/api/*',
-  cors({
-    origin: ['http://127.0.0.1:5173', 'http://localhost:5173'],
-  }),
-);
+app.use('/api/*', cors({ origin: ['http://127.0.0.1:5173', 'http://localhost:5173'] }));
 
 app.get('/api/health', (c) => {
   const hasKey = Boolean(process.env.LLM_API_KEY?.trim());
@@ -29,171 +18,64 @@ app.get('/api/health', (c) => {
     runtime: 'pi-durable',
     mode: hasKey ? 'llm' : 'mock',
     model: hasKey ? process.env.LLM_MODEL || 'deepseek-v4.1-flash' : 'local-mock',
-    tools: skillRegistry.list().map((t) => ({ name: t.name, riskTier: t.riskTier })),
+    tools: tools.map((t) => t.name),
   });
 });
 
-// ==================== Pi Durable 会话与事件流接口 ====================
-
-app.get('/api/sessions', (c) => {
-  return c.json({ sessions: sessionRuntime.listSessions() });
-});
+app.get('/api/sessions', (c) => c.json({ sessions: sessionRuntime.list() }));
 
 app.post('/api/sessions', async (c) => {
-  const body = await c.req.json<CreateSessionRequest>().catch(() => ({} as CreateSessionRequest));
-  const session = sessionRuntime.createSession(body.title);
-  return c.json({ session }, 201);
+  const body = await c.req.json<{ title?: string }>().catch(() => ({} as { title?: string }));
+  return c.json({ session: sessionRuntime.create(body.title) }, 201);
 });
 
 app.get('/api/sessions/:id', (c) => {
-  const detail = sessionRuntime.getSessionDetail(c.req.param('id'));
-  if (!detail) {
-    return c.json({ error: '会话不存在' }, 404);
-  }
-  return c.json({ session: detail });
+  const session = sessionRuntime.getDetail(c.req.param('id'));
+  return session ? c.json({ session }) : c.json({ error: '会话不存在' }, 404);
 });
 
-app.delete('/api/sessions/:id', (c) => {
-  const deleted = sessionRuntime.deleteSession(c.req.param('id'));
-  return c.json({ deleted });
-});
+app.delete('/api/sessions/:id', (c) => c.json({ deleted: sessionRuntime.remove(c.req.param('id')) }));
 
-/**
- * Pi 统一输入接口：空闲态启动 Agent Loop；运行中自动走 Steer（立刻纠偏）或 Follow-up（排队跟进）
- */
 app.post('/api/sessions/:id/prompt', async (c) => {
-  const sessionId = c.req.param('id');
   const body = await c.req.json<Partial<SendPromptRequest>>().catch(() => null);
-  const content = body?.content?.trim();
-
-  if (!content) {
-    return c.json({ error: 'content 不能为空' }, 400);
-  }
-
+  if (!body?.content?.trim()) return c.json({ error: 'content 不能为空' }, 400);
   try {
-    const res = sessionRuntime.sendPrompt(sessionId, content, body?.mode);
-    return c.json(res, 202);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : '提交指令失败';
-    return c.json({ error: message }, 409);
+    return c.json(sessionRuntime.prompt(c.req.param('id'), body.content, body.mode), 202);
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : '提交失败' }, 409);
   }
 });
 
-app.post('/api/sessions/:id/abort', (c) => {
-  const aborted = sessionRuntime.abort(c.req.param('id'));
-  return c.json({ aborted });
-});
+app.post('/api/sessions/:id/abort', (c) => c.json({ aborted: sessionRuntime.abort(c.req.param('id')) }));
 
-/**
- * 持久化 SSE 事件订阅流（断连不影响后台 Agent Loop 推进，重连自动同步 SQLite 快照）
- */
 app.get('/api/sessions/:id/events', (c) => {
-  const sessionId = c.req.param('id');
-  const existing = sessionRuntime.getSessionDetail(sessionId);
-  if (!existing) {
-    return c.json({ error: '会话不存在' }, 404);
-  }
+  const id = c.req.param('id');
+  if (!sessionRuntime.getDetail(id)) return c.json({ error: '会话不存在' }, 404);
 
   return streamSSE(c, async (stream) => {
     let closed = false;
-    let writeChain = Promise.resolve();
-
-    const enqueueWrite = (event: AgentEvent) => {
+    let chain = Promise.resolve();
+    const send = (event: string, data: unknown) => {
       if (closed) return;
-      writeChain = writeChain
-        .then(() =>
-          stream.writeSSE({
-            event: event.type,
-            data: JSON.stringify(event),
-          }),
-        )
-        .catch(() => {
-          closed = true;
-        });
+      chain = chain.then(() => stream.writeSSE({ event, data: JSON.stringify(data) })).catch(() => {
+        closed = true;
+      });
     };
 
-    const unsubscribe = sessionRuntime.subscribe(sessionId, enqueueWrite);
-
-    const heartbeat = setInterval(() => {
-      if (closed) return;
-      writeChain = writeChain
-        .then(() => stream.writeSSE({ event: 'ping', data: '{}' }))
-        .catch(() => {
-          closed = true;
-        });
-    }, 20_000);
+    const unsub = sessionRuntime.subscribe(id, (ev: AgentEvent) => send(ev.type, ev));
+    const timer = setInterval(() => send('ping', {}), 20_000);
 
     await new Promise<void>((resolve) => {
       stream.onAbort(() => {
         closed = true;
-        clearInterval(heartbeat);
-        unsubscribe();
+        clearInterval(timer);
+        unsub();
         resolve();
       });
     });
   });
 });
 
-// ==================== 保留简易单轮流式接口兼容 ====================
-
-app.post('/api/chat/stream', async (c) => {
-  const body = await c.req.json<Partial<StreamChatRequest>>().catch(() => null);
-  const messages = body?.messages;
-  const sessionId = body?.sessionId;
-
-  if (!Array.isArray(messages) || messages.length === 0) {
-    return c.json({ error: 'messages 不能为空' }, 400);
-  }
-
-  const abortController = new AbortController();
-
-  return streamSSE(c, async (stream) => {
-    stream.onAbort(() => {
-      abortController.abort();
-    });
-
-    try {
-      const result = await streamLLMCompletion({
-        messages,
-        tools: [],
-        sessionId,
-        signal: abortController.signal,
-        onDelta: async (text) => {
-          await stream.writeSSE({
-            event: 'delta',
-            data: JSON.stringify({ text }),
-          });
-        },
-      });
-      await stream.writeSSE({
-        event: 'done',
-        data: JSON.stringify({ finishReason: result.finishReason, mode: result.mode }),
-      });
-    } catch (err) {
-      if (abortController.signal.aborted) return;
-      const message = err instanceof Error ? err.message : '流式生成失败';
-      await stream.writeSSE({
-        event: 'error',
-        data: JSON.stringify({ message }),
-      });
-    }
-  });
+serve({ fetch: app.fetch, port: Number(process.env.PORT || 8787), hostname: '127.0.0.1' }, (info) => {
+  console.log(`[dabai-brain] listening on http://${info.address}:${info.port}`);
 });
-
-const port = Number(process.env.PORT || 8787);
-
-serve(
-  {
-    fetch: app.fetch,
-    port,
-    hostname: '127.0.0.1',
-  },
-  (info) => {
-    const mode = process.env.LLM_API_KEY?.trim()
-      ? `LLM (${process.env.LLM_MODEL || 'deepseek-v4.1-flash'})`
-      : 'Local Mock Stream';
-    console.log(
-      `[dabai-brain] Pi Durable listening on http://${info.address}:${info.port} · mode: ${mode}`,
-    );
-  },
-);
