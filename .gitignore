@@ -19,6 +19,7 @@ dist/
 *.sqlite
 *.sqlite3
 brain/memory/store/
+brain/mcp.config.json
 
 # OS & Editor
 .DS_Store

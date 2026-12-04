@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Bell, Box, Cpu, RefreshCw, Send, ShieldCheck, Wrench } from 'lucide-react';
+import { ArrowRight, Bell, Box, Cpu, Plug, RefreshCw, Send, ShieldCheck, Wrench } from 'lucide-react';
 import type { NotificationChannelId, SystemHealth } from '@dabai/shared';
-import { getSystemHealth, testChannel } from '../api/chat';
+import { getSystemHealth, reloadMcpServers, testChannel } from '../api/chat';
 import './ToolsPage.scss';
 
 interface ToolsPageProps {
@@ -27,6 +27,23 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<NotificationChannelId | null>(null);
+  const [reloadingMcp, setReloadingMcp] = useState(false);
+
+  const handleReloadMcp = async () => {
+    setReloadingMcp(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await reloadMcpServers();
+      await load();
+      const connected = res.servers.filter((s) => s.status === 'connected').length;
+      setNotice(`MCP 配置已重载：当前已连接 ${connected} 个服务，共装配 ${res.toolCount} 项工具。`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '重载 MCP 失败');
+    } finally {
+      setReloadingMcp(false);
+    }
+  };
 
   const handleTestChannel = async (id: NotificationChannelId, name: string) => {
     setTestingId(id);
@@ -193,6 +210,59 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
                   ))}
                 </section>
               </>
+            )}
+
+            {/* MCP External Servers */}
+            <div className="tools-page__section-head">
+              <h2 className="tools-page__section-title">外部 MCP 扩展服务</h2>
+              <button
+                type="button"
+                disabled={reloadingMcp}
+                onClick={() => void handleReloadMcp()}
+                className="tools-page__ghost-btn tools-page__ghost-btn--sm"
+              >
+                <RefreshCw size={12} className={reloadingMcp ? 'tools-page__spin' : ''} />
+                <span>{reloadingMcp ? '重载中...' : '重载 MCP'}</span>
+              </button>
+            </div>
+            {health.mcpServers && health.mcpServers.length > 0 ? (
+              <section className="tools-page__grid">
+                {health.mcpServers.map((srv) => (
+                  <article key={srv.id} className="tools-page__card">
+                    <div className="tools-page__card-top">
+                      <span className="tools-page__ch-name">
+                        <Plug size={14} /> {srv.name}
+                      </span>
+                      <span
+                        className={`tools-page__risk ${
+                          srv.status === 'connected'
+                            ? 'tools-page__risk--L0'
+                            : srv.status === 'error'
+                              ? 'tools-page__risk--L3'
+                              : 'tools-page__risk--L1'
+                        }`}
+                      >
+                        {srv.status === 'connected'
+                          ? `已连接 · ${srv.toolCount} 工具`
+                          : srv.status === 'error'
+                            ? '连接异常'
+                            : '已禁用'}
+                      </span>
+                    </div>
+                    <p className="tools-page__desc">
+                      {srv.error
+                        ? srv.error
+                        : `传输协议：${srv.transport}，工具会自动注册到全局清单并可在角色弹窗中按需分配。`}
+                    </p>
+                  </article>
+                ))}
+              </section>
+            ) : (
+              <div className="tools-page__mcp-empty">
+                尚未配置外部 MCP 服务。复制 <code>brain/mcp.config.example.json</code> 为{' '}
+                <code>brain/mcp.config.json</code> 并启用服务后，点击右上角「重载 MCP」即可热加载
+                Obsidian、GitHub、日历等标准工具生态。
+              </div>
             )}
           </>
         )}

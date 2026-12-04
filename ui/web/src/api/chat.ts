@@ -3,6 +3,7 @@ import type {
   AgentProfile,
   ApprovalRequest,
   GlobalEvent,
+  McpServerStatus,
   MemoryDetail,
   MemoryGovernanceResult,
   MemoryMeta,
@@ -140,6 +141,9 @@ export const listChannels = async (): Promise<NotificationChannelInfo[]> =>
 
 export const testChannel = (id: NotificationChannelId): Promise<{ result: NotificationDispatchResult }> =>
   jsonFetch(`/api/channels/${encodeURIComponent(id)}/test`, { method: 'POST' });
+
+export const reloadMcpServers = (): Promise<{ servers: McpServerStatus[]; toolCount: number }> =>
+  jsonFetch('/api/mcp/reload', { method: 'POST' });
 
 export const listMemories = async (params?: { scope?: MemoryScope; q?: string }): Promise<MemoryMeta[]> => {
   const sp = new URLSearchParams();

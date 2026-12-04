@@ -348,6 +348,16 @@ export const VALID_NOTIFICATION_CHANNELS: readonly NotificationChannelId[] = [
   'webhook',
 ];
 
+export interface McpServerStatus {
+  id: string;
+  name: string;
+  transport: 'stdio' | 'http';
+  enabled: boolean;
+  status: 'connected' | 'disabled' | 'error';
+  toolCount: number;
+  error?: string | null;
+}
+
 export interface SystemHealth {
   ok: boolean;
   service: string;
@@ -361,6 +371,7 @@ export interface SystemHealth {
   memories: number;
   tools: SystemToolInfo[];
   channels?: NotificationChannelInfo[];
+  mcpServers?: McpServerStatus[];
 }
 
 export interface SandboxExecResult {

@@ -1,0 +1,263 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { buildIsolatedChildEnv, resolveVaultTemplate } from '../../vault/secrets.ts';
+import type { McpRemoteTool, McpServerConfig, McpToolCallResult, McpTransportClient } from './types.ts';
+
+const PROTOCOL_VERSION = '2024-11-05';
+const RPC_TIMEOUT_MS = 15_000;
+
+interface JsonRpcResponse {
+  jsonrpc?: string;
+  id?: number | string | null;
+  result?: unknown;
+  error?: { code?: number; message?: string };
+}
+
+export type McpFetcher = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
+/**
+ * 标准 MCP stdio 传输客户端（行分隔 JSON-RPC 2.0 + 隔离最小环境变量）
+ */
+export function createStdioMcpClient(cfg: McpServerConfig): McpTransportClient {
+  if (!cfg.command?.trim()) {
+    throw new Error(`MCP 服务 ${cfg.id} 缺少 command 配置`);
+  }
+
+  let child: ChildProcessWithoutNullStreams | null = null;
+  let nextId = 1;
+  let buffer = '';
+  const pending = new Map<
+    number,
+    { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
+  >();
+
+  const rejectAll = (reason: Error) => {
+    for (const [id, entry] of pending.entries()) {
+      clearTimeout(entry.timer);
+      pending.delete(id);
+      entry.reject(reason);
+    }
+  };
+
+  const ensureSpawned = (): ChildProcessWithoutNullStreams => {
+    if (child && !child.killed) return child;
+    const proc = spawn(cfg.command!, cfg.args ?? [], {
+      cwd: cfg.cwd || undefined,
+      env: buildIsolatedChildEnv(cfg.env),
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', (chunk: string) => {
+      buffer += chunk;
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        let msg: JsonRpcResponse;
+        try {
+          msg = JSON.parse(line) as JsonRpcResponse;
+        } catch {
+          continue;
+        }
+        if (typeof msg.id === 'number' && pending.has(msg.id)) {
+          const entry = pending.get(msg.id)!;
+          pending.delete(msg.id);
+          clearTimeout(entry.timer);
+          if (msg.error) {
+            entry.reject(new Error(msg.error.message || `MCP RPC 错误 (${msg.error.code ?? -1})`));
+          } else {
+            entry.resolve(msg.result);
+          }
+        }
+      }
+    });
+
+    proc.on('error', (err) => {
+      rejectAll(new Error(`MCP 子进程启动失败 (${cfg.id}): ${err.message}`));
+    });
+    proc.on('exit', (code, signal) => {
+      child = null;
+      rejectAll(new Error(`MCP 子进程已退出 (${cfg.id}, code=${code ?? 'null'}, signal=${signal ?? 'none'})`));
+    });
+
+    child = proc;
+    return proc;
+  };
+
+  const request = (method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
+    const proc = ensureSpawned();
+    const id = nextId++;
+    const payload = JSON.stringify({ jsonrpc: '2.0', id, method, params });
+
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`MCP 请求超时 (${cfg.id}:${method})`));
+      }, RPC_TIMEOUT_MS);
+      timer.unref?.();
+      pending.set(id, { resolve, reject, timer });
+      proc.stdin.write(`${payload}\n`, 'utf8', (err) => {
+        if (err) {
+          clearTimeout(timer);
+          pending.delete(id);
+          reject(err);
+        }
+      });
+    });
+  };
+
+  const notify = (method: string, params?: Record<string, unknown>) => {
+    const proc = ensureSpawned();
+    const payload = JSON.stringify(params ? { jsonrpc: '2.0', method, params } : { jsonrpc: '2.0', method });
+    proc.stdin.write(`${payload}\n`, 'utf8');
+  };
+
+  return {
+    async initialize(): Promise<void> {
+      await request('initialize', {
+        protocolVersion: PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: 'dabai-brain', version: '0.4.0' },
+      });
+      notify('notifications/initialized');
+    },
+
+    async listTools(): Promise<McpRemoteTool[]> {
+      const res = (await request('tools/list', {})) as { tools?: McpRemoteTool[] } | undefined;
+      return Array.isArray(res?.tools) ? res.tools : [];
+    },
+
+    async callTool(name: string, args: Record<string, unknown>): Promise<McpToolCallResult> {
+      const res = (await request('tools/call', { name, arguments: args })) as McpToolCallResult | undefined;
+      return res ?? { content: [] };
+    },
+
+    async close(): Promise<void> {
+      rejectAll(new Error(`MCP 客户端已关闭 (${cfg.id})`));
+      if (!child) return;
+      const proc = child;
+      child = null;
+      try {
+        proc.stdin.end();
+        proc.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      await new Promise<void>((resolve) => {
+        const killTimer = setTimeout(() => {
+          try {
+            proc.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+          resolve();
+        }, 800);
+        killTimer.unref?.();
+        proc.once('exit', () => {
+          clearTimeout(killTimer);
+          resolve();
+        });
+      });
+    },
+  };
+}
+
+function parseRpcFromSse(sseText: string): JsonRpcResponse {
+  const lines = sseText.split('\n');
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i].trim();
+    if (!line.startsWith('data:')) continue;
+    const data = line.slice(5).trim();
+    if (!data || data === '[DONE]') continue;
+    try {
+      return JSON.parse(data) as JsonRpcResponse;
+    } catch {
+      // try earlier frame
+    }
+  }
+  throw new Error('HTTP MCP SSE 响应未包含有效 JSON-RPC 数据');
+}
+
+/**
+ * 标准 MCP Streamable HTTP 传输客户端（支持 JSON 与 text/event-stream 响应）
+ */
+export function createHttpMcpClient(
+  cfg: McpServerConfig,
+  fetcher: McpFetcher = fetch,
+): McpTransportClient {
+  if (!cfg.url?.trim()) {
+    throw new Error(`HTTP MCP 服务 ${cfg.id} 缺少 url 配置`);
+  }
+  const endpoint = resolveVaultTemplate(cfg.url.trim());
+  let nextId = 1;
+  let sessionId: string | null = null;
+
+  const buildHeaders = (): Record<string, string> => {
+    const out: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+    };
+    if (cfg.headers) {
+      for (const [k, v] of Object.entries(cfg.headers)) {
+        if (typeof v === 'string') out[k] = resolveVaultTemplate(v);
+      }
+    }
+    if (sessionId) out['Mcp-Session-Id'] = sessionId;
+    return out;
+  };
+
+  const rpc = async (method: string, params?: Record<string, unknown>, isNotification = false): Promise<unknown> => {
+    const bodyObj = isNotification
+      ? { jsonrpc: '2.0', method, ...(params ? { params } : {}) }
+      : { jsonrpc: '2.0', id: nextId++, method, params: params ?? {} };
+
+    const res = await fetcher(endpoint, {
+      method: 'POST',
+      headers: buildHeaders(),
+      body: JSON.stringify(bodyObj),
+      signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+    });
+
+    const sid = res.headers.get('mcp-session-id');
+    if (sid) sessionId = sid;
+
+    if (isNotification) return undefined;
+    if (!res.ok) {
+      throw new Error(`HTTP MCP 请求失败 (${cfg.id}:${method}, HTTP ${res.status})`);
+    }
+
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    const raw = await res.text();
+    const msg = ct.includes('text/event-stream') ? parseRpcFromSse(raw) : (JSON.parse(raw) as JsonRpcResponse);
+    if (msg.error) {
+      throw new Error(msg.error.message || `MCP RPC 错误 (${msg.error.code ?? -1})`);
+    }
+    return msg.result;
+  };
+
+  return {
+    async initialize(): Promise<void> {
+      await rpc('initialize', {
+        protocolVersion: PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: 'dabai-brain', version: '0.4.0' },
+      });
+      await rpc('notifications/initialized', undefined, true).catch(() => {});
+    },
+
+    async listTools(): Promise<McpRemoteTool[]> {
+      const res = (await rpc('tools/list', {})) as { tools?: McpRemoteTool[] } | undefined;
+      return Array.isArray(res?.tools) ? res.tools : [];
+    },
+
+    async callTool(name: string, args: Record<string, unknown>): Promise<McpToolCallResult> {
+      const res = (await rpc('tools/call', { name, arguments: args })) as McpToolCallResult | undefined;
+      return res ?? { content: [] };
+    },
+
+    async close(): Promise<void> {
+      sessionId = null;
+    },
+  };
+}

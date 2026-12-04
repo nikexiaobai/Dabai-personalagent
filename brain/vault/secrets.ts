@@ -64,6 +64,35 @@ export function getWebSearchVaultConfig(): WebSearchVaultConfig {
   };
 }
 
+const SAFE_CHILD_BASE_ENV_KEYS = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL', 'NODE_ENV'];
+
+/**
+ * 解析配置字符串中的 ${ENV_VAR} 占位符（所有环境变量密钥仅允许经由 brain/vault 解析）
+ */
+export function resolveVaultTemplate(template: string): string {
+  return template.replace(/\$\{([A-Z0-9_]+)\}/g, (_match, key: string) => process.env[key]?.trim() || '');
+}
+
+/**
+ * 为外部 MCP 子进程构造最小隔离环境变量：
+ * 仅透传基础系统路径变量 + 配置中显式声明的 env，严禁泄漏 LLM_API_KEY / E2B_API_KEY / OWNER_TOKEN
+ */
+export function buildIsolatedChildEnv(declaredEnv?: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of SAFE_CHILD_BASE_ENV_KEYS) {
+    const val = process.env[key];
+    if (val !== undefined) out[key] = val;
+  }
+  if (declaredEnv) {
+    for (const [k, v] of Object.entries(declaredEnv)) {
+      if (typeof v === 'string') {
+        out[k] = resolveVaultTemplate(v);
+      }
+    }
+  }
+  return out;
+}
+
 export function getSandboxVaultConfig(): SandboxVaultConfig {
   const raw = (process.env.SANDBOX_PROVIDER || '').trim().toLowerCase();
   const e2bApiKey = process.env.E2B_API_KEY?.trim() || '';

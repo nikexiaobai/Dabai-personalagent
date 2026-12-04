@@ -30,6 +30,7 @@ import {
 } from './memory/store.ts';
 import { sessionRuntime } from './session/runtime.ts';
 import { startAgentScheduler } from './session/scheduler.ts';
+import { mcpManager } from './skills/mcp/manager.ts';
 import { tools } from './skills/registry.ts';
 import { sessionStore } from './storage/sessionStore.ts';
 import { getLLMConfig, getOwnerToken, getSandboxVaultConfig } from './vault/secrets.ts';
@@ -129,7 +130,17 @@ app.get('/api/health', (c) => {
       parameters: t.parameters,
     })),
     channels: listNotificationChannels(),
+    mcpServers: mcpManager.listServers(),
   });
+});
+
+// ==================== 外部 MCP 扩展服务 ====================
+
+app.get('/api/mcp/servers', (c) => c.json({ servers: mcpManager.listServers() }));
+
+app.post('/api/mcp/reload', async (c) => {
+  const servers = await mcpManager.reload();
+  return c.json({ servers, toolCount: tools.length });
 });
 
 // ==================== 外推通知通道（Channels） ====================
@@ -397,6 +408,7 @@ app.get('/api/sessions/:id/events', (c) => {
 });
 
 const stopScheduler = startAgentScheduler();
+void mcpManager.loadAndConnect();
 
 const host = process.env.HOST?.trim() || '0.0.0.0';
 const port = Number(process.env.PORT || 8787);
@@ -412,6 +424,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
   console.log(`[dabai-brain] 收到 ${signal}，正在优雅释放锁与资源...`);
   stopScheduler();
   server.close();
+  await mcpManager.disconnectAll().catch(() => {});
   await sessionRuntime.shutdown().catch(() => {});
   process.exit(0);
 }
