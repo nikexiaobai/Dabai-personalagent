@@ -1,88 +1,102 @@
 import type {
-  ChatMessage,
-  StreamChatRequest,
-  StreamDeltaEvent,
-  StreamErrorEvent,
+  AgentEvent,
+  SendPromptRequest,
+  SendPromptResponse,
+  SessionDetail,
+  SessionSummary,
 } from '@dabai/shared';
 
-export interface StreamChatOptions {
-  sessionId: string;
-  messages: ChatMessage[];
-  signal?: AbortSignal;
-  onDelta: (text: string) => void;
-  onDone?: () => void;
-  onError?: (message: string) => void;
+export async function listSessions(): Promise<SessionSummary[]> {
+  const res = await fetch('/api/sessions');
+  if (!res.ok) throw new Error(`获取会话列表失败 (${res.status})`);
+  const data = (await res.json()) as { sessions: SessionSummary[] };
+  return data.sessions;
 }
 
-/**
- * 调用 brain 后端 POST /api/chat/stream 并解析 SSE 事件流
- */
-export async function streamChat({
-  sessionId,
-  messages,
-  signal,
-  onDelta,
-  onDone,
-  onError,
-}: StreamChatOptions): Promise<void> {
-  const requestBody: StreamChatRequest = { sessionId, messages };
-  const response = await fetch('/api/chat/stream', {
+export async function createSession(title?: string): Promise<SessionSummary> {
+  const res = await fetch('/api/sessions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(requestBody),
-    signal,
+    body: JSON.stringify(title ? { title } : {}),
   });
+  if (!res.ok) throw new Error(`创建会话失败 (${res.status})`);
+  const data = (await res.json()) as { session: SessionSummary };
+  return data.session;
+}
 
-  if (!response.ok || !response.body) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(errText || `请求失败 (${response.status})`);
+export async function getSessionDetail(sessionId: string): Promise<SessionDetail | null> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`获取会话详情失败 (${res.status})`);
+  const data = (await res.json()) as { session: SessionDetail };
+  return data.session;
+}
+
+export async function deleteSession(sessionId: string): Promise<void> {
+  await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+}
+
+export async function sendPrompt(
+  sessionId: string,
+  req: SendPromptRequest,
+): Promise<SendPromptResponse> {
+  const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || `发送消息失败 (${res.status})`);
   }
+  return (await res.json()) as SendPromptResponse;
+}
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  let currentEvent = 'message';
-  let sawDone = false;
+export async function abortSession(sessionId: string): Promise<void> {
+  await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/abort`, { method: 'POST' });
+}
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
+const AGENT_EVENT_TYPES: AgentEvent['type'][] = [
+  'snapshot',
+  'agent_start',
+  'turn_start',
+  'message_created',
+  'message_delta',
+  'message_end',
+  'tool_start',
+  'tool_end',
+  'queue_updated',
+  'checkpoint',
+  'agent_end',
+  'error',
+];
 
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
+/**
+ * 订阅指定会话的 Pi Durable SSE 事件流（原生 EventSource 自动断线重连 + 快照同步）
+ */
+export function subscribeSessionEvents(
+  sessionId: string,
+  onEvent: (event: AgentEvent) => void,
+): () => void {
+  const source = new EventSource(`/api/sessions/${encodeURIComponent(sessionId)}/events`);
 
-    for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line) {
-        currentEvent = 'message';
-        continue;
-      }
-
-      if (line.startsWith('event:')) {
-        currentEvent = line.slice(6).trim();
-        continue;
-      }
-
-      if (!line.startsWith('data:')) continue;
-      const payload = line.slice(5).trim();
-      if (!payload) continue;
-
-      const data = JSON.parse(payload) as Partial<StreamDeltaEvent & StreamErrorEvent>;
-
-      if (currentEvent === 'delta' && data.text) {
-        onDelta(data.text);
-      } else if (currentEvent === 'done') {
-        sawDone = true;
-        onDone?.();
-      } else if (currentEvent === 'error') {
-        onError?.(data.message || '后端流式回复异常');
-        return;
-      }
+  const handle = (e: MessageEvent<string>) => {
+    try {
+      const parsed = JSON.parse(e.data) as AgentEvent;
+      onEvent(parsed);
+    } catch {
+      // ignore malformed frame
     }
+  };
+
+  for (const type of AGENT_EVENT_TYPES) {
+    source.addEventListener(type, handle as EventListener);
   }
 
-  if (!sawDone) {
-    onError?.('连接意外中断，未收到完整的流式结束信号');
-  }
+  return () => {
+    for (const type of AGENT_EVENT_TYPES) {
+      source.removeEventListener(type, handle as EventListener);
+    }
+    source.close();
+  };
 }

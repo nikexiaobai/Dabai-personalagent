@@ -1,47 +1,101 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowUp, Check, Copy, Sparkles, X } from 'lucide-react';
-import type { Session } from '@dabai/shared';
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Compass,
+  Copy,
+  ListEnd,
+  Loader2,
+  Sparkles,
+  Square,
+  Wrench,
+} from 'lucide-react';
+import type { SessionDetail, ToolExecutionRecord } from '@dabai/shared';
 import { MarkdownContent } from '../components/MarkdownContent';
 import './ChatView.scss';
 
 const QUICK_PROMPTS = [
   {
-    title: '整理今日待办',
-    desc: '按优先级梳理今天要推进的事情',
-    prompt: '帮我整理今天的工作待办，按重要程度排出前三件事',
+    title: '查看项目结构',
+    desc: '调用只读工具扫描 Dabai 当前目录',
+    prompt: '帮我看看这个项目根目录下有哪些文件和文件夹',
   },
   {
-    title: '解释技术思路',
-    desc: '用大白话讲清一个复杂概念',
-    prompt: '用最通俗的例子给我讲讲 SSE 流式传输和 WebSocket 的区别',
+    title: '查询当前时间',
+    desc: '体验 Pi Agent Loop 的 L0 工具循环',
+    prompt: '现在几点了？顺便告诉我今天星期几',
   },
   {
-    title: '写一段代码草稿',
-    desc: '快速起个简洁干净的 TypeScript 模块',
-    prompt: '帮我写一个极简的 TypeScript 重试函数，带最大次数和超时控制',
+    title: '解读项目规范',
+    desc: '读取 docs/SPEC.md 并总结关键红线',
+    prompt: '帮我读一下 docs/SPEC.md，用 3 句话总结最关键的规范',
   },
 ];
 
 interface ChatViewProps {
-  session: Session;
-  isThinking: boolean;
-  onSend: (text: string) => void;
-  onDecision: (actionId: string, decision: 'approved' | 'rejected') => void;
+  session: SessionDetail;
+  errorBanner?: string | null;
+  onSend: (text: string, mode?: 'steer' | 'follow_up') => void;
+  onAbort: () => void;
 }
 
-export function ChatView({ session, isThinking, onSend, onDecision }: ChatViewProps) {
+function ToolCallItem({ tool }: { tool: ToolExecutionRecord }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="chat__tool-chip">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="chat__tool-chip-head"
+      >
+        <span className="chat__tool-chip-left">
+          {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          {tool.status === 'running' ? (
+            <Loader2 size={13} className="chat__spin" />
+          ) : (
+            <Wrench size={13} />
+          )}
+          <code className="chat__tool-chip-name">{tool.name}</code>
+          <span className="chat__tool-chip-tier">{tool.riskTier}</span>
+        </span>
+        <span className="chat__tool-chip-meta">
+          {tool.status === 'running'
+            ? '执行中...'
+            : tool.durationMs !== undefined
+              ? `${tool.durationMs}ms`
+              : tool.status}
+        </span>
+      </button>
+
+      {open && (
+        <div className="chat__tool-chip-body">
+          {Object.keys(tool.args).length > 0 && (
+            <pre className="chat__tool-chip-pre">{JSON.stringify(tool.args, null, 2)}</pre>
+          )}
+          {tool.result && <pre className="chat__tool-chip-pre">{tool.result}</pre>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ChatView({ session, errorBanner, onSend, onAbort }: ChatViewProps) {
   const [input, setInput] = useState('');
+  const [queueMode, setQueueMode] = useState<'steer' | 'follow_up'>('steer');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const isRunning = session.status === 'running';
   const lastMessage = session.messages[session.messages.length - 1];
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [session.messages.length, lastMessage?.content, isThinking]);
+  }, [session.messages.length, lastMessage?.content, lastMessage?.toolCalls?.length, isRunning]);
 
-  // 自动调节输入框高度
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -50,8 +104,8 @@ export function ChatView({ session, isThinking, onSend, onDecision }: ChatViewPr
   }, [input]);
 
   const submit = (text: string) => {
-    if (!text.trim() || isThinking) return;
-    onSend(text);
+    if (!text.trim()) return;
+    onSend(text, isRunning ? queueMode : undefined);
     setInput('');
   };
 
@@ -75,7 +129,10 @@ export function ChatView({ session, isThinking, onSend, onDecision }: ChatViewPr
   };
 
   const isEmpty = session.messages.length === 0;
-  const showThinkingDots = isThinking && lastMessage?.role !== 'assistant';
+  const showThinkingDots =
+    isRunning &&
+    (lastMessage?.role !== 'assistant' ||
+      (!lastMessage.content && (!lastMessage.toolCalls || lastMessage.toolCalls.length === 0)));
 
   return (
     <main className="chat">
@@ -83,6 +140,8 @@ export function ChatView({ session, isThinking, onSend, onDecision }: ChatViewPr
       <header className="chat__topbar">
         <div className="chat__topbar-title">{isEmpty ? '新对话' : session.title}</div>
       </header>
+
+      {errorBanner && <div className="chat__error-banner">{errorBanner}</div>}
 
       {/* Scrollable Stream */}
       <div className="chat__stream">
@@ -94,7 +153,7 @@ export function ChatView({ session, isThinking, onSend, onDecision }: ChatViewPr
               </div>
               <h1 className="chat__greeting">你好，今天想处理点什么？</h1>
               <p className="chat__subtitle">
-                我是 Dabai，随时给我派活、聊想法，或者直接试下面这些。
+                我是 Dabai，对话已持久化到本地 SQLite，运行中也可随时插话纠偏。
               </p>
 
               <div className="chat__prompt-grid">
@@ -119,52 +178,45 @@ export function ChatView({ session, isThinking, onSend, onDecision }: ChatViewPr
               {session.messages.map((msg, idx) => {
                 const isUser = msg.role === 'user';
                 const isStreamingThis =
-                  !isUser && isThinking && idx === session.messages.length - 1;
+                  !isUser &&
+                  isRunning &&
+                  idx === session.messages.length - 1 &&
+                  msg.content.length > 0;
 
                 if (isUser) {
                   return (
                     <div key={msg.id} className="chat__row chat__row--user">
-                      <div className="chat__user-bubble">{msg.content}</div>
+                      <div className="chat__user-bubble">
+                        {msg.deliveryMode && msg.deliveryMode !== 'prompt' && (
+                          <span className="chat__delivery-tag">
+                            {msg.deliveryMode === 'steer' ? '纠偏 Steer' : '跟进 Follow-up'}
+                          </span>
+                        )}
+                        {msg.content}
+                      </div>
                     </div>
                   );
+                }
+
+                // 尚未吐字也未调工具的占位 assistant 消息交给下方的思考动画展示
+                if (!msg.content && (!msg.toolCalls || msg.toolCalls.length === 0)) {
+                  return null;
                 }
 
                 return (
                   <div key={msg.id} className="chat__row chat__row--assistant">
                     <img src="/avatar.jpg" alt="Dabai" className="chat__avatar" />
                     <div className="chat__assistant-body">
-                      <MarkdownContent content={msg.content} streaming={isStreamingThis} />
-
-                      {msg.action && (
-                        <div className="chat__action">
-                          <div className="chat__action-title">需要确认后执行</div>
-                          <p className="chat__action-desc">{msg.action.description}</p>
-
-                          {msg.action.status === 'pending' ? (
-                            <div className="chat__action-buttons">
-                              <button
-                                type="button"
-                                onClick={() => onDecision(msg.action!.id, 'rejected')}
-                                className="chat__btn chat__btn--ghost"
-                              >
-                                <X size={14} />
-                                拒绝
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onDecision(msg.action!.id, 'approved')}
-                                className="chat__btn chat__btn--primary"
-                              >
-                                <Check size={14} />
-                                同意执行
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="chat__action-status">
-                              {msg.action.status === 'approved' ? '已同意执行' : '已拒绝'}
-                            </div>
-                          )}
+                      {msg.toolCalls && msg.toolCalls.length > 0 && (
+                        <div className="chat__tool-list">
+                          {msg.toolCalls.map((tool) => (
+                            <ToolCallItem key={tool.id} tool={tool} />
+                          ))}
                         </div>
+                      )}
+
+                      {msg.content && (
+                        <MarkdownContent content={msg.content} streaming={isStreamingThis} />
                       )}
 
                       {!isStreamingThis && msg.content && (
@@ -214,6 +266,47 @@ export function ChatView({ session, isThinking, onSend, onDecision }: ChatViewPr
       {/* Elevated Floating Composer */}
       <div className="chat__composer-area">
         <div className="chat__composer-shell">
+          {/* Pi 排队中的 Steer / Follow-up 提示条 */}
+          {session.queue.length > 0 && (
+            <div className="chat__queue-bar">
+              {session.queue.map((q) => (
+                <div key={q.id} className="chat__queue-item">
+                  <span
+                    className={`chat__queue-badge chat__queue-badge--${q.mode}`}
+                  >
+                    {q.mode === 'steer' ? 'Steer' : 'Follow-up'}
+                  </span>
+                  <span className="chat__queue-text">{q.content}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 运行中模式切换：Steer 立刻纠偏 vs Follow-up 排队跟进 */}
+          {isRunning && (
+            <div className="chat__running-bar">
+              <span className="chat__running-hint">正在运行中，可随时插话：</span>
+              <div className="chat__mode-switch">
+                <button
+                  type="button"
+                  onClick={() => setQueueMode('steer')}
+                  className={`chat__mode-btn${queueMode === 'steer' ? ' chat__mode-btn--active' : ''}`}
+                >
+                  <Compass size={12} />
+                  立刻纠偏 Steer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQueueMode('follow_up')}
+                  className={`chat__mode-btn${queueMode === 'follow_up' ? ' chat__mode-btn--active' : ''}`}
+                >
+                  <ListEnd size={12} />
+                  完成后跟进 Follow-up
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="chat__composer">
             <textarea
               ref={textareaRef}
@@ -221,12 +314,29 @@ export function ChatView({ session, isThinking, onSend, onDecision }: ChatViewPr
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="给 Dabai 发消息..."
+              placeholder={
+                isRunning
+                  ? queueMode === 'steer'
+                    ? '输入纠偏指令，当前步结束后立即生效...'
+                    : '输入后续任务，等本轮全部完成后自动执行...'
+                  : '给 Dabai 发消息...'
+              }
               className="chat__input"
             />
+            {isRunning && (
+              <button
+                type="button"
+                onClick={onAbort}
+                className="chat__stop"
+                title="停止生成"
+                aria-label="停止生成"
+              >
+                <Square size={13} fill="currentColor" />
+              </button>
+            )}
             <button
               type="button"
-              disabled={!input.trim() || isThinking}
+              disabled={!input.trim()}
               onClick={() => submit(input)}
               className="chat__send"
               title="发送 (Enter)"

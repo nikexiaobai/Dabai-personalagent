@@ -1,47 +1,196 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useMatch, useNavigate } from 'react-router-dom';
-import { streamChat } from './api/chat';
+import type { AgentEvent, Message, SessionDetail, SessionSummary } from '@dabai/shared';
+import {
+  abortSession,
+  createSession,
+  deleteSession,
+  listSessions,
+  sendPrompt,
+  subscribeSessionEvents,
+} from './api/chat';
 import { Sidebar } from './components/Sidebar';
 import { ChatView } from './pages/ChatView';
 import { NotFound } from './pages/NotFound';
-import type { Message, Session } from '@dabai/shared';
 import './App.scss';
 
-const INITIAL_SESSIONS: Session[] = [
-  {
-    id: 's-1',
-    title: '新对话',
-    messages: [],
-  },
-];
+function applyAgentEvent(prev: SessionDetail | null, event: AgentEvent): SessionDetail | null {
+  if (event.type === 'snapshot') {
+    return event.session;
+  }
+  if (!prev || prev.id !== event.sessionId) return prev;
+
+  switch (event.type) {
+    case 'agent_start':
+      return { ...prev, status: 'running', fencingToken: event.fencingToken };
+
+    case 'message_created': {
+      const exists = prev.messages.some((m) => m.id === event.message.id);
+      const nextMessages = exists
+        ? prev.messages.map((m) => (m.id === event.message.id ? event.message : m))
+        : [...prev.messages, event.message];
+      const nextTitle =
+        prev.title === '新对话' && event.message.role === 'user'
+          ? event.message.content.slice(0, 18)
+          : prev.title;
+      return { ...prev, title: nextTitle, messages: nextMessages };
+    }
+
+    case 'message_delta':
+      return {
+        ...prev,
+        messages: prev.messages.map((m) =>
+          m.id === event.messageId ? { ...m, content: m.content + event.text } : m,
+        ),
+      };
+
+    case 'message_end':
+      return {
+        ...prev,
+        messages: prev.messages.map((m) => (m.id === event.message.id ? event.message : m)),
+      };
+
+    case 'tool_start':
+    case 'tool_end':
+      return {
+        ...prev,
+        messages: prev.messages.map((m) => {
+          if (m.id !== event.messageId) return m;
+          const tools = m.toolCalls ?? [];
+          const hasTool = tools.some((t) => t.id === event.tool.id);
+          const nextTools = hasTool
+            ? tools.map((t) => (t.id === event.tool.id ? event.tool : t))
+            : [...tools, event.tool];
+          return { ...m, toolCalls: nextTools };
+        }),
+      };
+
+    case 'queue_updated':
+      return { ...prev, queue: event.queue };
+
+    case 'checkpoint':
+      return { ...prev, checkpoints: [...prev.checkpoints, event.checkpoint] };
+
+    case 'agent_end':
+      return { ...prev, status: event.status };
+
+    case 'error': {
+      const errMessage: Message = {
+        id: `m-err-${Date.now()}`,
+        role: 'assistant',
+        content: `[执行异常] ${event.message}`,
+        status: 'error',
+      };
+      return { ...prev, status: 'error', messages: [...prev.messages, errMessage] };
+    }
+
+    default:
+      return prev;
+  }
+}
 
 export function App() {
-  const [sessions, setSessions] = useState<Session[]>(INITIAL_SESSIONS);
-  const [thinkingSessionId, setThinkingSessionId] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [loadingSessions, setLoadingSessions] = useState(true);
+  const [activeDetail, setActiveDetail] = useState<SessionDetail | null>(null);
+  const [backendError, setBackendError] = useState<string | null>(null);
   const navigate = useNavigate();
 
-  // 会话由 URL 决定：/c/:sessionId
   const match = useMatch('/c/:sessionId');
   const activeId = match?.params.sessionId;
-  const activeSession = sessions.find((s) => s.id === activeId);
+
+  const refreshSessions = useCallback(async () => {
+    try {
+      const list = await listSessions();
+      setBackendError(null);
+      if (list.length === 0) {
+        const created = await createSession();
+        setSessions([created]);
+        return [created];
+      }
+      setSessions(list);
+      return list;
+    } catch (err) {
+      setBackendError(err instanceof Error ? err.message : '无法连接 brain 服务');
+      return [];
+    } finally {
+      setLoadingSessions(false);
+    }
+  }, []);
 
   useEffect(() => {
-    document.title = activeSession
-      ? `${activeSession.title} · Dabai`
-      : 'Dabai · Personal Agent';
-  }, [activeSession]);
+    void refreshSessions();
+  }, [refreshSessions]);
 
-  const handleNewChat = () => {
-    const id = `s-${Date.now()}`;
-    setSessions((prev) => [{ id, title: '新对话', messages: [] }, ...prev]);
-    navigate(`/c/${id}`);
+  // 订阅当前会话的 Pi Durable SSE 事件流
+  useEffect(() => {
+    if (!activeId) {
+      setActiveDetail(null);
+      return;
+    }
+
+    const unsubscribe = subscribeSessionEvents(activeId, (event) => {
+      setActiveDetail((prev) => applyAgentEvent(prev, event));
+
+      // 同步侧边栏列表状态与标题
+      if (event.type === 'snapshot') {
+        setSessions((prev) =>
+          prev.map((s) =>
+            s.id === event.session.id
+              ? {
+                  ...s,
+                  title: event.session.title,
+                  status: event.session.status,
+                  updatedAt: event.session.updatedAt,
+                }
+              : s,
+          ),
+        );
+      } else if (event.type === 'agent_start') {
+        setSessions((prev) =>
+          prev.map((s) => (s.id === event.sessionId ? { ...s, status: 'running' } : s)),
+        );
+      } else if (event.type === 'agent_end') {
+        setSessions((prev) =>
+          prev.map((s) => (s.id === event.sessionId ? { ...s, status: event.status } : s)),
+        );
+        void refreshSessions();
+      } else if (event.type === 'message_created' && event.message.role === 'user') {
+        setSessions((prev) =>
+          prev.map((s) =>
+            s.id === event.sessionId && s.title === '新对话'
+              ? { ...s, title: event.message.content.slice(0, 18) }
+              : s,
+          ),
+        );
+      }
+    });
+
+    return unsubscribe;
+  }, [activeId, refreshSessions]);
+
+  useEffect(() => {
+    document.title = activeDetail
+      ? `${activeDetail.title} · Dabai`
+      : 'Dabai · Personal Agent';
+  }, [activeDetail]);
+
+  const handleNewChat = async () => {
+    try {
+      const created = await createSession();
+      setSessions((prev) => [created, ...prev]);
+      navigate(`/c/${created.id}`);
+    } catch (err) {
+      setBackendError(err instanceof Error ? err.message : '创建会话失败');
+    }
   };
 
-  const handleDeleteChat = (id: string) => {
+  const handleDeleteChat = async (id: string) => {
+    await deleteSession(id);
     const rest = sessions.filter((s) => s.id !== id);
 
     if (rest.length === 0) {
-      const fresh: Session = { id: `s-${Date.now()}`, title: '新对话', messages: [] };
+      const fresh = await createSession();
       setSessions([fresh]);
       navigate(`/c/${fresh.id}`, { replace: true });
       return;
@@ -53,117 +202,32 @@ export function App() {
     }
   };
 
-  const sendMessage = async (rawText: string) => {
+  const handleSend = async (rawText: string, mode?: 'steer' | 'follow_up') => {
     const content = rawText.trim();
-    if (!content || !activeSession || thinkingSessionId === activeSession.id) return;
-
-    const sessionId = activeSession.id;
-    const isFirst = activeSession.messages.length === 0;
-
-    const userMsg: Message = {
-      id: `m-${Date.now()}`,
-      role: 'user',
-      content,
-    };
-
-    const assistantMsgId = `m-a-${Date.now() + 1}`;
-    const historyForApi = [...activeSession.messages, userMsg].map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
-
-    setSessions((prev) =>
-      prev.map((s) =>
-        s.id === sessionId
-          ? {
-              ...s,
-              title: isFirst ? content.slice(0, 16) : s.title,
-              messages: [...s.messages, userMsg],
-            }
-          : s,
-      ),
-    );
-    setThinkingSessionId(sessionId);
-
-    const appendText = (chunk: string) => {
-      setSessions((prev) =>
-        prev.map((s) => {
-          if (s.id !== sessionId) return s;
-          const exists = s.messages.some((m) => m.id === assistantMsgId);
-          if (!exists) {
-            return {
-              ...s,
-              messages: [
-                ...s.messages,
-                { id: assistantMsgId, role: 'assistant', content: chunk },
-              ],
-            };
-          }
-          return {
-            ...s,
-            messages: s.messages.map((m) =>
-              m.id === assistantMsgId ? { ...m, content: m.content + chunk } : m,
-            ),
-          };
-        }),
-      );
-    };
+    if (!content || !activeId) return;
 
     try {
-      await streamChat({
-        sessionId,
-        messages: historyForApi,
-        onDelta: (text) => {
-          appendText(text);
-        },
-        onError: (errMsg) => {
-          appendText(`\n\n[流式响应异常] ${errMsg}`);
-        },
-      });
+      setBackendError(null);
+      await sendPrompt(activeId, { content, mode });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '无法连接到 brain 后端';
-      appendText(`暂时连不上 brain 服务（${msg}），请确认后端已在 8787 端口启动。`);
-    } finally {
-      setThinkingSessionId((prev) => (prev === sessionId ? null : prev));
+      setBackendError(err instanceof Error ? err.message : '发送失败');
     }
   };
 
-  const handleActionDecision = (actionId: string, decision: 'approved' | 'rejected') => {
-    if (!activeSession) return;
-
-    setSessions((prev) =>
-      prev.map((s) =>
-        s.id === activeSession.id
-          ? {
-              ...s,
-              messages: [
-                ...s.messages.map((m) =>
-                  m.action?.id === actionId
-                    ? { ...m, action: { ...m.action, status: decision } }
-                    : m,
-                ),
-                {
-                  id: `m-res-${Date.now()}`,
-                  role: 'assistant',
-                  content:
-                    decision === 'approved'
-                      ? '好的，已收到你的确认，操作已完成。'
-                      : '好的，已取消本次操作，没有做任何改动。',
-                },
-              ],
-            }
-          : s,
-      ),
-    );
+  const handleAbort = async () => {
+    if (!activeId) return;
+    await abortSession(activeId);
   };
+
+  const sessionExists = Boolean(activeId && sessions.some((s) => s.id === activeId));
 
   return (
     <div className="app">
       <Sidebar
         sessions={sessions}
         activeId={activeId}
-        onCreate={handleNewChat}
-        onDelete={handleDeleteChat}
+        onCreate={() => void handleNewChat()}
+        onDelete={(id) => void handleDeleteChat(id)}
       />
 
       <Routes>
@@ -172,22 +236,31 @@ export function App() {
           element={
             sessions.length > 0 ? (
               <Navigate to={`/c/${sessions[0].id}`} replace />
-            ) : null
+            ) : loadingSessions ? (
+              <main className="app__loading">正在连接 Dabai Brain...</main>
+            ) : (
+              <main className="app__loading">
+                {backendError || '未找到会话，请确认 brain 服务已在 8787 端口启动。'}
+              </main>
+            )
           }
         />
         <Route
           path="/c/:sessionId"
           element={
-            activeSession ? (
+            loadingSessions ? (
+              <main className="app__loading">正在恢复 SQLite 会话...</main>
+            ) : sessionExists && activeDetail && activeDetail.id === activeId ? (
               <ChatView
-                key={activeSession.id}
-                session={activeSession}
-                isThinking={thinkingSessionId === activeSession.id}
-                onSend={sendMessage}
-                onDecision={handleActionDecision}
+                key={activeDetail.id}
+                session={activeDetail}
+                errorBanner={backendError}
+                onSend={(text, mode) => void handleSend(text, mode)}
+                onAbort={() => void handleAbort()}
               />
+            ) : sessionExists ? (
+              <main className="app__loading">正在同步检查点快照...</main>
             ) : (
-              // 会话不存在（已删除 / 手改链接）→ 回到第一个会话
               <Navigate to="/" replace />
             )
           }

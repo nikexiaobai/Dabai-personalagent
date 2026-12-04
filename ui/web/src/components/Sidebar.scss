@@ -150,6 +150,17 @@
     transition: color $ease;
   }
 
+  &__running-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    margin: 0 3px;
+    border-radius: $radius-full;
+    background: $accent-warm;
+    box-shadow: 0 0 0 3px rgba($accent-warm, 0.2);
+    animation: sidebarPulse 1.4s ease-in-out infinite;
+  }
+
   &__delete {
     display: flex;
     flex-shrink: 0;
@@ -197,5 +208,15 @@
   &__status-text {
     font-size: 0.72rem;
     color: $ink-muted;
+  }
+}
+
+@keyframes sidebarPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
   }
 }

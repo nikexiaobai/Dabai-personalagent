@@ -7,4 +7,13 @@
   overflow: hidden;
   background: $bg-canvas;
   color: $ink-primary;
+
+  &__loading {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.875rem;
+    color: $ink-muted;
+  }
 }

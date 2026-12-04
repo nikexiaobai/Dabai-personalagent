@@ -1,3 +1,5 @@
+import type { PromptDeliveryMode, SessionStatus, ToolExecutionRecord } from './agent.ts';
+
 export type ChatRole = 'system' | 'user' | 'assistant';
 
 export interface ChatMessage {
@@ -33,11 +35,17 @@ export interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  status?: 'streaming' | 'done' | 'aborted' | 'error';
+  deliveryMode?: PromptDeliveryMode;
+  toolCalls?: ToolExecutionRecord[];
   action?: PendingAction;
+  createdAt?: string;
 }
 
 export interface Session {
   id: string;
   title: string;
+  status: SessionStatus;
   messages: Message[];
+  updatedAt?: string;
 }

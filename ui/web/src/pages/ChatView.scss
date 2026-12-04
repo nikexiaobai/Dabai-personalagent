@@ -31,6 +31,15 @@
     white-space: nowrap;
   }
 
+  &__error-banner {
+    padding: 0.45rem 1rem;
+    font-size: 0.78rem;
+    color: #991b1b;
+    text-align: center;
+    background: #fef2f2;
+    border-bottom: 1px solid #fecaca;
+  }
+
   // 主滚动区
   &__stream {
     flex: 1;
@@ -172,6 +181,10 @@
 
   // 用户消息：温润浅暖灰胶囊，克制轻盈
   &__user-bubble {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.25rem;
     max-width: 78%;
     padding: 0.72rem 1.1rem;
     font-size: 0.9375rem;
@@ -181,6 +194,102 @@
     word-break: break-word;
     background: $bg-user-bubble;
     border-radius: 20px 20px 6px 20px;
+  }
+
+  &__delivery-tag {
+    padding: 0.08rem 0.45rem;
+    font-size: 0.675rem;
+    font-weight: 500;
+    color: $accent-warm;
+    background: $accent-warm-soft;
+    border-radius: $radius-full;
+  }
+
+  // 极简折叠工具条
+  &__tool-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-bottom: 0.65rem;
+  }
+
+  &__tool-chip {
+    overflow: hidden;
+    background: rgba(28, 25, 23, 0.03);
+    border: 1px solid $border-subtle;
+    border-radius: 10px;
+  }
+
+  &__tool-chip-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.42rem 0.7rem;
+    font-size: 0.76rem;
+    color: $ink-secondary;
+    background: transparent;
+    border: none;
+    transition: background $ease;
+
+    &:hover {
+      background: $bg-hover;
+    }
+  }
+
+  &__tool-chip-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+
+  &__tool-chip-name {
+    font-family: $font-mono;
+    font-size: 0.75rem;
+    color: $ink-primary;
+  }
+
+  &__tool-chip-tier {
+    padding: 0.04rem 0.35rem;
+    font-size: 0.65rem;
+    font-weight: 500;
+    color: $ink-muted;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: 5px;
+  }
+
+  &__tool-chip-meta {
+    flex-shrink: 0;
+    font-size: 0.7rem;
+    color: $ink-muted;
+  }
+
+  &__tool-chip-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.5rem 0.75rem 0.65rem;
+    border-top: 1px solid $border-subtle;
+    background: $bg-surface;
+  }
+
+  &__tool-chip-pre {
+    margin: 0;
+    max-height: 12rem;
+    overflow: auto;
+    font-family: $font-mono;
+    font-size: 0.74rem;
+    line-height: 1.5;
+    color: $ink-secondary;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  &__spin {
+    animation: toolSpin 900ms linear infinite;
   }
 
   // AI 消息：杂志感无框直排
@@ -343,6 +452,116 @@
     margin: 0 auto;
   }
 
+  &__queue-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-bottom: 0.5rem;
+  }
+
+  &__queue-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.4rem 0.75rem;
+    font-size: 0.76rem;
+    color: $ink-secondary;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: 10px;
+  }
+
+  &__queue-badge {
+    flex-shrink: 0;
+    padding: 0.08rem 0.45rem;
+    font-size: 0.68rem;
+    font-weight: 600;
+    border-radius: $radius-full;
+
+    &--steer {
+      color: $accent-warm;
+      background: $accent-warm-soft;
+    }
+
+    &--follow_up {
+      color: $ink-secondary;
+      background: $bg-user-bubble;
+    }
+  }
+
+  &__queue-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__running-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.45rem;
+    padding: 0 0.25rem;
+  }
+
+  &__running-hint {
+    font-size: 0.74rem;
+    color: $ink-muted;
+  }
+
+  &__mode-switch {
+    display: inline-flex;
+    gap: 0.2rem;
+    padding: 2px;
+    background: $bg-user-bubble;
+    border-radius: $radius-full;
+  }
+
+  &__mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.22rem 0.65rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: $ink-secondary;
+    background: transparent;
+    border: none;
+    border-radius: $radius-full;
+    transition:
+      background $ease,
+      color $ease,
+      box-shadow $ease;
+
+    &--active {
+      color: $ink-primary;
+      background: $bg-surface;
+      box-shadow: $shadow-xs;
+    }
+  }
+
+  &__stop {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    color: $ink-primary;
+    background: $bg-user-bubble;
+    border: 1px solid $border-default;
+    border-radius: $radius-full;
+    transition:
+      background $ease,
+      transform $ease;
+
+    &:hover {
+      background: #e7e2d9;
+      transform: scale(1.04);
+    }
+  }
+
   &__composer {
     display: flex;
     align-items: flex-end;
@@ -430,5 +649,11 @@
   40% {
     opacity: 0.9;
     transform: translateY(-3px);
+  }
+}
+
+@keyframes toolSpin {
+  to {
+    transform: rotate(360deg);
   }
 }
