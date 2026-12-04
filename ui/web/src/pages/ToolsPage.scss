@@ -42,6 +42,16 @@
     gap: 0.5rem;
   }
 
+  &__notice {
+    margin-top: 1rem;
+    padding: 0.65rem 0.95rem;
+    font-size: 0.8rem;
+    color: #0f766e;
+    background: rgba(15, 118, 110, 0.08);
+    border: 1px solid rgba(15, 118, 110, 0.2);
+    border-radius: $radius-md;
+  }
+
   &__error {
     margin-top: 1rem;
     padding: 0.65rem 0.95rem;
@@ -221,14 +231,49 @@
     }
   }
 
+  &__ch-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: $ink-primary;
+  }
+
+  &__ch-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-top: auto;
+    padding-top: 0.55rem;
+    border-top: 1px solid $border-subtle;
+
+    code {
+      font-family: $font-mono;
+      font-size: 0.72rem;
+      color: $ink-muted;
+    }
+  }
+
   &__ghost-btn {
     color: $ink-secondary;
     background: transparent;
     border: 1px solid $border-default;
 
-    &:hover {
+    &:hover:not(:disabled) {
       color: $ink-primary;
       background: $bg-hover;
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    &--sm {
+      padding: 0.3rem 0.65rem;
+      font-size: 0.74rem;
     }
   }
 

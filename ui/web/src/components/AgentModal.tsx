@@ -6,9 +6,12 @@ import {
   isCustomAvatarImage,
   normalizeAgentAvatar,
   type AgentProfile,
+  type NotificationChannelId,
+  type NotificationChannelInfo,
   type ScheduleRepeat,
   type UpsertAgentRequest,
 } from '@dabai/shared';
+import { listChannels } from '../api/chat';
 import { AgentAvatar } from './AgentAvatar';
 import './AgentModal.scss';
 
@@ -122,6 +125,8 @@ export function AgentModal({
   const [avatar, setAvatar] = useState<string>(DEFAULT_AGENT_AVATAR);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [allowedTools, setAllowedTools] = useState<string[]>(['get_current_time', 'memory_search', 'memory_read']);
+  const [notifyChannels, setNotifyChannels] = useState<NotificationChannelId[]>([]);
+  const [channelOptions, setChannelOptions] = useState<NotificationChannelInfo[]>([]);
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
   const [repeat, setRepeat] = useState<ScheduleRepeat>('daily');
   const [time, setTime] = useState('09:00');
@@ -132,12 +137,16 @@ export function AgentModal({
 
   useEffect(() => {
     if (!open) return;
+    void listChannels()
+      .then(setChannelOptions)
+      .catch(() => {});
     if (editing) {
       setName(editing.name);
       setTagline(editing.tagline);
       setAvatar(editing.avatar === 'dabai' ? DEFAULT_AGENT_AVATAR : normalizeAgentAvatar(editing.avatar));
       setSystemPrompt(editing.systemPrompt);
       setAllowedTools(editing.allowedTools);
+      setNotifyChannels(editing.notifyChannels ?? []);
       setScheduleEnabled(Boolean(editing.schedule?.enabled));
       setRepeat(editing.schedule?.repeat ?? 'daily');
       setTime(editing.schedule?.time ?? '09:00');
@@ -154,6 +163,7 @@ export function AgentModal({
     setAvatar(normalizeAgentAvatar(tpl.avatar));
     setSystemPrompt(tpl.systemPrompt);
     setAllowedTools(tpl.allowedTools ?? []);
+    setNotifyChannels(tpl.notifyChannels ?? []);
     setScheduleEnabled(Boolean(tpl.schedule?.enabled));
     setRepeat(tpl.schedule?.repeat ?? 'daily');
     setTime(tpl.schedule?.time ?? '09:00');
@@ -179,6 +189,10 @@ export function AgentModal({
     setAllowedTools((prev) => (prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id]));
   };
 
+  const toggleChannel = (id: NotificationChannelId) => {
+    setNotifyChannels((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]));
+  };
+
   const requestDesktopNotify = () => {
     if ('Notification' in window && Notification.permission === 'default') {
       void Notification.requestPermission();
@@ -197,6 +211,7 @@ export function AgentModal({
           avatar,
           systemPrompt: systemPrompt.trim(),
           allowedTools,
+          notifyChannels,
           schedule: scheduleEnabled
             ? {
                 enabled: true,
@@ -399,6 +414,29 @@ export function AgentModal({
               </div>
             )}
           </div>
+
+          {channelOptions.length > 0 && (
+            <div className="agent-modal__field">
+              <label>同步外推到外部通知通道（关掉浏览器也能触达）</label>
+              <div className="agent-modal__tools">
+                {channelOptions.map((ch) => {
+                  const active = notifyChannels.includes(ch.id);
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      title={ch.hint}
+                      onClick={() => toggleChannel(ch.id)}
+                      className={`agent-modal__tool-pill${active ? ' is-active' : ''}`}
+                    >
+                      {ch.name}
+                      {ch.configured ? ' · 已配' : ' · 未配'}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="agent-modal__foot">

@@ -1,7 +1,14 @@
-import { Clock, MessageSquare, Play, Plus, Settings2 } from 'lucide-react';
-import type { AgentProfile } from '@dabai/shared';
+import { Bell, Clock, MessageSquare, Play, Plus, Settings2 } from 'lucide-react';
+import type { AgentProfile, NotificationChannelId } from '@dabai/shared';
 import { AgentAvatar } from '../components/AgentAvatar';
 import './AgentsPage.scss';
+
+const CHANNEL_NAME: Record<NotificationChannelId, string> = {
+  feishu: '飞书',
+  telegram: 'Telegram',
+  ntfy: 'ntfy',
+  webhook: 'Webhook',
+};
 
 interface AgentsPageProps {
   agents: AgentProfile[];
@@ -82,6 +89,12 @@ export function AgentsPage({
                       ? `${agent.allowedTools.length} 项限定工具`
                       : '全部工具可用'}
                   </span>
+                  {agent.notifyChannels && agent.notifyChannels.length > 0 && (
+                    <span className="agents-page__tag">
+                      <Bell size={11} />
+                      外推：{agent.notifyChannels.map((c) => CHANNEL_NAME[c] ?? c).join(' / ')}
+                    </span>
+                  )}
                 </div>
 
                 <div className="agents-page__foot">

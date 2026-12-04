@@ -13,6 +13,7 @@ import {
   type MemoryScene,
   type MemoryTier,
   type Message,
+  type NotificationChannelId,
   type QueuedPrompt,
   type RiskTier,
   type SessionDetail,
@@ -145,6 +146,7 @@ function ensureColumn(table: string, column: string, def: string) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
   }
 }
+ensureColumn('agents', 'notify_channels_json', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('sessions', 'sandbox_id', 'TEXT');
 ensureColumn('sessions', 'agent_id', "TEXT NOT NULL DEFAULT 'dabai'");
 ensureColumn('sessions', 'compaction_summary', 'TEXT');
@@ -158,6 +160,7 @@ interface AgentRow {
   avatar: string;
   system_prompt: string;
   allowed_tools_json: string;
+  notify_channels_json?: string | null;
   schedule_json: string | null;
   session_id: string | null;
   unread_count: number;
@@ -212,6 +215,7 @@ function rowToAgent(r: AgentRow): AgentProfile {
     avatar: r.avatar,
     systemPrompt: r.system_prompt,
     allowedTools: JSON.parse(r.allowed_tools_json || '[]') as string[],
+    notifyChannels: JSON.parse(r.notify_channels_json || '[]') as NotificationChannelId[],
     schedule: r.schedule_json ? (JSON.parse(r.schedule_json) as AgentSchedule) : null,
     sessionId: r.session_id,
     unreadCount: r.unread_count,
@@ -290,6 +294,7 @@ export const sessionStore = {
     const rawAvatar = req.avatar && req.avatar.length <= 120_000 ? req.avatar : DEFAULT_AGENT_AVATAR;
     const avatar = normalizeAgentAvatar(rawAvatar);
     const allowedTools = Array.isArray(req.allowedTools) ? req.allowedTools : [];
+    const notifyChannels = Array.isArray(req.notifyChannels) ? [...new Set(req.notifyChannels)] : [];
     const schedule = req.schedule ?? null;
 
     // 专项角色固定绑定 1 条持续对话流（像微信联系人一样按时间往下排）
@@ -299,8 +304,8 @@ export const sessionStore = {
     ).run(sessionId, id, name, ts, ts);
 
     db.prepare(
-      `INSERT INTO agents (id, name, tagline, avatar, system_prompt, allowed_tools_json, schedule_json, session_id, unread_count, is_default, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+      `INSERT INTO agents (id, name, tagline, avatar, system_prompt, allowed_tools_json, notify_channels_json, schedule_json, session_id, unread_count, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
     ).run(
       id,
       name,
@@ -308,6 +313,7 @@ export const sessionStore = {
       avatar,
       req.systemPrompt.trim(),
       JSON.stringify(allowedTools),
+      JSON.stringify(notifyChannels),
       schedule ? JSON.stringify(schedule) : null,
       sessionId,
       ts,
@@ -330,6 +336,8 @@ export const sessionStore = {
         : existing.avatar;
     const nextPrompt = req.systemPrompt !== undefined ? req.systemPrompt.trim() : existing.systemPrompt;
     const nextTools = req.allowedTools !== undefined ? req.allowedTools : existing.allowedTools;
+    const nextChannels =
+      req.notifyChannels !== undefined ? [...new Set(req.notifyChannels)] : (existing.notifyChannels ?? []);
     const nextSchedule =
       req.schedule !== undefined
         ? req.schedule
@@ -339,7 +347,7 @@ export const sessionStore = {
 
     db.prepare(
       `UPDATE agents
-       SET name = ?, tagline = ?, avatar = ?, system_prompt = ?, allowed_tools_json = ?, schedule_json = ?, updated_at = ?
+       SET name = ?, tagline = ?, avatar = ?, system_prompt = ?, allowed_tools_json = ?, notify_channels_json = ?, schedule_json = ?, updated_at = ?
        WHERE id = ?`,
     ).run(
       nextName,
@@ -347,6 +355,7 @@ export const sessionStore = {
       nextAvatar,
       nextPrompt,
       JSON.stringify(nextTools),
+      JSON.stringify(nextChannels),
       nextSchedule ? JSON.stringify(nextSchedule) : null,
       ts,
       id,

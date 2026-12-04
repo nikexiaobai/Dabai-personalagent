@@ -167,6 +167,21 @@ export interface AgentSchedule {
   lastTriggeredAt?: string | null;
 }
 
+export type NotificationChannelId = 'feishu' | 'telegram' | 'ntfy' | 'webhook';
+
+export interface NotificationChannelInfo {
+  id: NotificationChannelId;
+  name: string;
+  configured: boolean;
+  hint: string;
+}
+
+export interface NotificationDispatchResult {
+  channelId: NotificationChannelId;
+  ok: boolean;
+  error?: string;
+}
+
 export interface AgentProfile {
   id: string;
   name: string;
@@ -176,6 +191,8 @@ export interface AgentProfile {
   systemPrompt: string;
   /** 空数组表示默认允许全部工具 */
   allowedTools: string[];
+  /** 定时触发或 L3 审批时同步推送的外部通知通道 */
+  notifyChannels?: NotificationChannelId[];
   schedule: AgentSchedule | null;
   /** 专项角色绑定的专属持续会话 ID（主力大白为 null，支持多对话） */
   sessionId: string | null;
@@ -191,6 +208,7 @@ export interface UpsertAgentRequest {
   avatar?: string;
   systemPrompt: string;
   allowedTools?: string[];
+  notifyChannels?: NotificationChannelId[];
   schedule?: AgentSchedule | null;
 }
 
@@ -305,6 +323,12 @@ export const VALID_MEMORY_SCENES: readonly MemoryScene[] = ['profile', 'project'
 export const VALID_MEMORY_TIERS: readonly MemoryTier[] = ['L0', 'L1', 'L2'];
 export const VALID_SCHEDULE_REPEATS: readonly ScheduleRepeat[] = ['daily', 'weekdays', 'interval'];
 export const VALID_PROMPT_MODES: readonly PromptMode[] = ['steer', 'follow_up'];
+export const VALID_NOTIFICATION_CHANNELS: readonly NotificationChannelId[] = [
+  'feishu',
+  'telegram',
+  'ntfy',
+  'webhook',
+];
 
 export interface SystemHealth {
   ok: boolean;
@@ -318,6 +342,7 @@ export interface SystemHealth {
   agents: number;
   memories: number;
   tools: SystemToolInfo[];
+  channels?: NotificationChannelInfo[];
 }
 
 export interface SandboxExecResult {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Box, Cpu, RefreshCw, ShieldCheck, Wrench } from 'lucide-react';
-import type { SystemHealth } from '@dabai/shared';
-import { getSystemHealth } from '../api/chat';
+import { ArrowRight, Bell, Box, Cpu, RefreshCw, Send, ShieldCheck, Wrench } from 'lucide-react';
+import type { NotificationChannelId, SystemHealth } from '@dabai/shared';
+import { getSystemHealth, testChannel } from '../api/chat';
 import './ToolsPage.scss';
 
 interface ToolsPageProps {
@@ -25,6 +25,22 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [testingId, setTestingId] = useState<NotificationChannelId | null>(null);
+
+  const handleTestChannel = async (id: NotificationChannelId, name: string) => {
+    setTestingId(id);
+    setError(null);
+    setNotice(null);
+    try {
+      await testChannel(id);
+      setNotice(`已向「${name}」发送测试通知，请在目标客户端查收。`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '测试发送失败');
+    } finally {
+      setTestingId(null);
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -63,6 +79,7 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
           </div>
         </div>
 
+        {notice && <div className="tools-page__notice">{notice}</div>}
         {error && <div className="tools-page__error">{error}</div>}
 
         {health && (
@@ -138,6 +155,42 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
                 );
               })}
             </section>
+
+            {/* External Notification Channels */}
+            {health.channels && health.channels.length > 0 && (
+              <>
+                <h2 className="tools-page__section-title">外推通知通道（brain/vault 密钥隔离）</h2>
+                <section className="tools-page__grid">
+                  {health.channels.map((ch) => (
+                    <article key={ch.id} className="tools-page__card">
+                      <div className="tools-page__card-top">
+                        <span className="tools-page__ch-name">
+                          <Bell size={14} /> {ch.name}
+                        </span>
+                        <span
+                          className={`tools-page__risk ${ch.configured ? 'tools-page__risk--L0' : 'tools-page__risk--L1'}`}
+                        >
+                          {ch.configured ? '已配置' : '未配置'}
+                        </span>
+                      </div>
+                      <p className="tools-page__desc">{ch.hint}</p>
+                      <div className="tools-page__ch-foot">
+                        <code>{ch.id}</code>
+                        <button
+                          type="button"
+                          disabled={!ch.configured || testingId !== null}
+                          onClick={() => void handleTestChannel(ch.id, ch.name)}
+                          className="tools-page__ghost-btn tools-page__ghost-btn--sm"
+                        >
+                          <Send size={12} />
+                          <span>{testingId === ch.id ? '发送中...' : '发送测试'}</span>
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </section>
+              </>
+            )}
           </>
         )}
       </div>

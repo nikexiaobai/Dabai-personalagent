@@ -11,6 +11,7 @@ import type {
   ToolCallRecord,
   UpsertAgentRequest,
 } from '@dabai/shared';
+import { dispatchNotifications } from '../channels/dispatcher.ts';
 import { generateSmartTitle, reflectAfterTurn } from '../memory/reflect.ts';
 import { buildMemoryPrompt, ensureMemoryStore } from '../memory/store.ts';
 import { getSandboxProvider } from '../skills/providers/sandbox.ts';
@@ -626,6 +627,17 @@ class SessionRuntime {
                 summary,
                 createdAt: approval.createdAt,
               });
+              if (agent?.notifyChannels?.length) {
+                void dispatchNotifications(agent.notifyChannels, {
+                  title: `${agent.name} 等待你审批（L3）`,
+                  body: `${summary}\n请打开 Dabai 确认是否放行该操作。`,
+                  eventType: 'approval_requested',
+                  agentId: agent.id,
+                  agentName: agent.name,
+                  sessionId: id,
+                  createdAt: approval.createdAt,
+                });
+              }
               this.emitGlobal({ type: 'agents_changed' });
               return;
             }
@@ -706,6 +718,7 @@ class SessionRuntime {
         if (!hasActiveViewer) {
           sessionStore.incrementAgentUnread(agent.id);
         }
+        const createdAt = new Date().toISOString();
         this.emitGlobal({
           type: 'agent_notification',
           agentId: agent.id,
@@ -713,8 +726,19 @@ class SessionRuntime {
           avatar: agent.avatar,
           sessionId: id,
           preview: lastAssistantText.replace(/\s+/g, ' ').slice(0, 90),
-          createdAt: new Date().toISOString(),
+          createdAt,
         });
+        if (agent.notifyChannels?.length) {
+          void dispatchNotifications(agent.notifyChannels, {
+            title: `${agent.name} 发来提醒`,
+            body: lastAssistantText.slice(0, 1200),
+            eventType: 'scheduled_reminder',
+            agentId: agent.id,
+            agentName: agent.name,
+            sessionId: id,
+            createdAt,
+          });
+        }
       }
       this.emitGlobal({ type: 'agents_changed' });
 

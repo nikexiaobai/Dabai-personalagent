@@ -16,6 +16,30 @@ export interface SandboxVaultConfig {
   dockerImage: string;
 }
 
+export interface NotificationVaultConfig {
+  feishuWebhookUrl: string;
+  feishuWebhookSecret: string;
+  telegramBotToken: string;
+  telegramChatId: string;
+  ntfyTopicUrl: string;
+  ntfyToken: string;
+  customWebhookUrl: string;
+  customWebhookToken: string;
+}
+
+export function getNotificationVaultConfig(): NotificationVaultConfig {
+  return {
+    feishuWebhookUrl: process.env.FEISHU_WEBHOOK_URL?.trim() || '',
+    feishuWebhookSecret: process.env.FEISHU_WEBHOOK_SECRET?.trim() || '',
+    telegramBotToken: process.env.TELEGRAM_BOT_TOKEN?.trim() || '',
+    telegramChatId: process.env.TELEGRAM_CHAT_ID?.trim() || '',
+    ntfyTopicUrl: process.env.NTFY_TOPIC_URL?.trim() || '',
+    ntfyToken: process.env.NTFY_TOKEN?.trim() || '',
+    customWebhookUrl: process.env.CUSTOM_WEBHOOK_URL?.trim() || '',
+    customWebhookToken: process.env.CUSTOM_WEBHOOK_TOKEN?.trim() || '',
+  };
+}
+
 export function getLLMConfig(): LLMConfig {
   const apiKey = process.env.LLM_API_KEY?.trim() || '';
   const baseUrl = (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');

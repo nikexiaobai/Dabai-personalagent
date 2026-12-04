@@ -1,11 +1,13 @@
 import {
   VALID_MEMORY_SCENES,
   VALID_MEMORY_TIERS,
+  VALID_NOTIFICATION_CHANNELS,
   VALID_PROMPT_MODES,
   VALID_SCHEDULE_REPEATS,
   type AgentEvent,
   type AgentSchedule,
   type GlobalEvent,
+  type NotificationChannelId,
   type ResolveApprovalRequest,
   type SendPromptRequest,
   type UpsertAgentRequest,
@@ -15,6 +17,7 @@ import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { streamSSE } from 'hono/streaming';
+import { dispatchNotifications, listNotificationChannels } from './channels/dispatcher.ts';
 import { deleteMemory, ensureMemoryStore, readMemory, upsertMemory } from './memory/store.ts';
 import { sessionRuntime } from './session/runtime.ts';
 import { startAgentScheduler } from './session/scheduler.ts';
@@ -83,6 +86,13 @@ function validateAgentPayload(body: Partial<UpsertAgentRequest>, isCreate: boole
   ) {
     return 'allowedTools 必须为字符串数组';
   }
+  if (
+    body.notifyChannels !== undefined &&
+    (!Array.isArray(body.notifyChannels) ||
+      !body.notifyChannels.every((ch) => VALID_NOTIFICATION_CHANNELS.includes(ch as NotificationChannelId)))
+  ) {
+    return `notifyChannels 仅支持 ${VALID_NOTIFICATION_CHANNELS.join(' / ')}`;
+  }
   return validateSchedule(body.schedule);
 }
 
@@ -107,7 +117,29 @@ app.get('/api/health', (c) => {
       description: t.description,
       parameters: t.parameters,
     })),
+    channels: listNotificationChannels(),
   });
+});
+
+// ==================== 外推通知通道（Channels） ====================
+
+app.get('/api/channels', (c) => c.json({ channels: listNotificationChannels() }));
+
+app.post('/api/channels/:id/test', async (c) => {
+  const id = c.req.param('id') as NotificationChannelId;
+  if (!VALID_NOTIFICATION_CHANNELS.includes(id)) {
+    return c.json({ error: `不支持的通知通道：${id}` }, 400);
+  }
+  const [result] = await dispatchNotifications([id], {
+    title: 'Dabai 外推通知通道测试',
+    body: '通道连通成功！后续专项助手的定时提醒与 L3 高危审批通知会同步推送到这里。',
+    eventType: 'test',
+  });
+  if (!result.ok) {
+    const status = result.error?.includes('未配置') ? 400 : 502;
+    return c.json({ error: result.error || '测试发送失败', result }, status);
+  }
+  return c.json({ result });
 });
 
 // ==================== 专项角色（Agents）与主动提醒 ====================
@@ -125,6 +157,7 @@ app.post('/api/agents', async (c) => {
     avatar: body.avatar,
     systemPrompt: body.systemPrompt!,
     allowedTools: body.allowedTools,
+    notifyChannels: body.notifyChannels,
     schedule: body.schedule ?? null,
   });
   return c.json({ agent }, 201);

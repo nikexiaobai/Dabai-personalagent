@@ -5,6 +5,9 @@ import type {
   GlobalEvent,
   MemoryDetail,
   MemoryMeta,
+  NotificationChannelId,
+  NotificationChannelInfo,
+  NotificationDispatchResult,
   ResolveApprovalRequest,
   SendPromptRequest,
   SessionSummary,
@@ -129,6 +132,12 @@ export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () =>
 // ==================== 系统与记忆 ====================
 
 export const getSystemHealth = (): Promise<SystemHealth> => jsonFetch<SystemHealth>('/api/health');
+
+export const listChannels = async (): Promise<NotificationChannelInfo[]> =>
+  (await jsonFetch<{ channels: NotificationChannelInfo[] }>('/api/channels')).channels;
+
+export const testChannel = (id: NotificationChannelId): Promise<{ result: NotificationDispatchResult }> =>
+  jsonFetch(`/api/channels/${encodeURIComponent(id)}/test`, { method: 'POST' });
 
 export const listMemories = async (): Promise<MemoryMeta[]> =>
   (await jsonFetch<{ memories: MemoryMeta[] }>('/api/memories')).memories;
