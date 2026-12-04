@@ -11,13 +11,22 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MessageSquare, Settings, SquarePen, Trash2, X } from 'lucide-react-native';
-import type { SessionSummary } from '@dabai/shared';
+import type { AgentProfile, SessionSummary } from '@dabai/shared';
 import { colors } from '../theme';
+import { AgentAvatar } from './AgentAvatar';
 
 const avatarSource = require('../../assets/avatar.jpg');
 
+function formatScheduleTag(agent: AgentProfile): string | null {
+  const s = agent.schedule;
+  if (!s?.enabled) return null;
+  if (s.repeat === 'interval') return `每 ${s.intervalMinutes || 60} 分钟`;
+  return `${s.repeat === 'weekdays' ? '工作日' : '每天'} ${s.time}`;
+}
+
 interface SessionDrawerProps {
   visible: boolean;
+  agents: AgentProfile[];
   sessions: SessionSummary[];
   activeId?: string;
   serverUrl: string;
@@ -31,6 +40,7 @@ interface SessionDrawerProps {
 
 export function SessionDrawer({
   visible,
+  agents,
   sessions,
   activeId,
   serverUrl,
@@ -44,6 +54,10 @@ export function SessionDrawer({
   const [editingConfig, setEditingConfig] = useState(false);
   const [urlDraft, setUrlDraft] = useState(serverUrl);
   const [tokenDraft, setTokenDraft] = useState(ownerToken);
+
+  const customAgents = agents.filter((a) => !a.isDefault);
+  const dabaiSessions = sessions.filter((s) => !s.agentId || s.agentId === 'dabai');
+  const sessionStatusMap = new Map(sessions.map((s) => [s.id, s.status]));
 
   useEffect(() => {
     setUrlDraft(serverUrl);
@@ -83,16 +97,68 @@ export function SessionDrawer({
               style={({ pressed }) => [styles.newBtn, pressed && { opacity: 0.8 }]}
             >
               <SquarePen size={15} color={colors.inkPrimary} />
-              <Text style={styles.newBtnText}>新建对话</Text>
+              <Text style={styles.newBtnText}>和大白新聊</Text>
             </Pressable>
           </View>
 
-          <Text style={styles.sectionTitle}>最近对话</Text>
-
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
-            {sessions.map((s) => {
+            {customAgents.length > 0 && (
+              <>
+                <Text style={styles.sectionTitle}>专项助手</Text>
+                {customAgents.map((agent) => {
+                  const sid = agent.sessionId;
+                  const active = Boolean(sid && sid === activeId);
+                  const roleStatus = sid ? sessionStatusMap.get(sid) : undefined;
+                  const running = roleStatus === 'running';
+                  const awaiting = roleStatus === 'awaiting_approval';
+                  const subText = formatScheduleTag(agent) || agent.tagline;
+                  return (
+                    <Pressable
+                      key={agent.id}
+                      onPress={() => {
+                        if (sid) {
+                          onSelect(sid);
+                          onClose();
+                        }
+                      }}
+                      style={[styles.roleItem, active && styles.itemActive]}
+                    >
+                      <AgentAvatar avatar={agent.avatar} size={30} />
+                      <View style={styles.roleInfo}>
+                        <Text numberOfLines={1} style={[styles.itemTitle, active && styles.itemTitleActive]}>
+                          {agent.name}
+                        </Text>
+                        {subText ? (
+                          <Text numberOfLines={1} style={styles.roleSub}>
+                            {subText}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {running ? (
+                        <View style={styles.runningDot} />
+                      ) : awaiting ? (
+                        <View style={styles.approvalPill}>
+                          <Text style={styles.approvalPillText}>待审</Text>
+                        </View>
+                      ) : agent.unreadCount > 0 ? (
+                        <View style={styles.unreadBadge}>
+                          <Text style={styles.unreadText}>{agent.unreadCount}</Text>
+                        </View>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </>
+            )}
+
+            <Text style={[styles.sectionTitle, customAgents.length > 0 && styles.sectionSpaced]}>
+              大白对话
+            </Text>
+
+            {dabaiSessions.map((s) => {
               const active = s.id === activeId;
               const running = s.status === 'running';
+              const awaiting = s.status === 'awaiting_approval';
               return (
                 <Pressable
                   key={s.id}
@@ -103,7 +169,7 @@ export function SessionDrawer({
                   style={[styles.item, active && styles.itemActive]}
                 >
                   <View style={styles.itemLeft}>
-                    {running ? (
+                    {running || awaiting ? (
                       <View style={styles.runningDot} />
                     ) : (
                       <MessageSquare size={14} color={colors.inkMuted} />
@@ -112,7 +178,7 @@ export function SessionDrawer({
                       {s.title}
                     </Text>
                   </View>
-                  {sessions.length > 1 && (
+                  {dabaiSessions.length > 1 && (
                     <Pressable onPress={() => onDelete(s.id)} hitSlop={10} style={styles.delBtn}>
                       <Trash2 size={14} color={colors.inkMuted} />
                     </Pressable>
@@ -242,10 +308,54 @@ const styles = StyleSheet.create({
     color: colors.inkPrimary,
   },
   sectionTitle: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 8,
     paddingVertical: 6,
     fontSize: 11.5,
     color: colors.inkMuted,
+  },
+  sectionSpaced: {
+    marginTop: 10,
+  },
+  roleItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 9,
+    paddingVertical: 8,
+    borderRadius: 10,
+    gap: 9,
+  },
+  roleInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  roleSub: {
+    fontSize: 11,
+    color: colors.inkMuted,
+  },
+  unreadBadge: {
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
+    borderRadius: 9,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: colors.white,
+  },
+  approvalPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: colors.accentWarmSoft,
+  },
+  approvalPillText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: colors.accentWarm,
   },
   list: {
     flex: 1,

@@ -28,12 +28,13 @@ Dabai-personalagent/
 │   ├── web/              # 桌面/H5 网页端（React + Vite + Sass）
 │   └── mobile/           # 安卓/iOS 原生移动端（Expo + React Native）
 ├── brain/                # 大脑与保险柜（核心后端，唯一持密钥与数据库）
-│   ├── session/          # 对话流、任务状态机、断点续跑、心跳锁与定时调度
-│   ├── vault/            # 密钥保险柜、权限实时重算、高危参数摘要审批
-│   ├── skills/           # 内置工具按 guards / providers / tools / registry 分层装配
-│   ├── memory/           # OpenViking 分层记忆（CAS 原子写与 FTS5 检索）
+│   ├── session/          # 对话流、上下文压缩、任务状态机、心跳锁与定时调度
+│   ├── vault/            # 密钥保险柜、权限实时重算、L3 高危参数摘要审批
+│   ├── skills/           # 内置工具（guards / providers / tools / registry）与标准 MCP Client
+│   ├── channels/         # 外推通知通道（飞书 / Telegram / ntfy / Webhook）
+│   ├── memory/           # OpenViking 三层角色隔离记忆（Trigram 中文检索与定期治理）
 │   ├── storage/          # SQLite 数据库表结构与持久化
-│   └── tests/            # Node 原生自动化测试（安全红线、CAS、锁、调度器）
+│   └── tests/            # Node 原生自动化测试（全量核心红线覆盖）
 ├── runner/               # 干活的手脚（独立执行端：本机/Docker 沙箱，零明文密钥）
 ├── shared/               # 跨端共享类型与协议（包名：@dabai/shared）
 └── docs/                 # 架构设计与工程规范文档

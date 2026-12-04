@@ -1,7 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import EventSource from 'react-native-sse';
-import type { AgentEvent, SendPromptRequest, SessionSummary } from '@dabai/shared';
+import type {
+  AgentEvent,
+  AgentProfile,
+  ApprovalRequest,
+  GlobalEvent,
+  ResolveApprovalRequest,
+  SendPromptRequest,
+  SessionSummary,
+} from '@dabai/shared';
 
 const STORAGE_URL_KEY = 'dabai.brain.url';
 const STORAGE_TOKEN_KEY = 'dabai.brain.token';
@@ -71,6 +79,30 @@ async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return (await res.json()) as T;
 }
+
+export const listAgents = async (): Promise<AgentProfile[]> =>
+  (await jsonFetch<{ agents: AgentProfile[] }>('/api/agents')).agents;
+
+export const triggerAgent = async (id: string): Promise<void> => {
+  await jsonFetch(`/api/agents/${encodeURIComponent(id)}/trigger`, { method: 'POST' });
+};
+
+export const markAgentRead = async (id: string): Promise<void> => {
+  await fetch(`${currentBaseUrl}/api/agents/${encodeURIComponent(id)}/read`, {
+    method: 'POST',
+    headers: authHeaders(),
+  });
+};
+
+export const resolveApproval = (
+  id: string,
+  body: ResolveApprovalRequest,
+): Promise<{ approval: ApprovalRequest; resumed: boolean }> =>
+  jsonFetch(`/api/approvals/${encodeURIComponent(id)}/resolve`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 
 export const listSessions = async (): Promise<SessionSummary[]> =>
   (await jsonFetch<{ sessions: SessionSummary[] }>('/api/sessions')).sessions;
@@ -142,6 +174,39 @@ export function subscribeSession(
       onDisconnect?.(`连接中断，正在尝试重连 ${currentBaseUrl}`);
     }
   });
+
+  return () => {
+    es.removeAllEventListeners();
+    es.close();
+  };
+}
+
+type GlobalSseEvents = 'agent_notification' | 'approval_requested' | 'agents_changed' | 'ping';
+
+/**
+ * 订阅全局主动提醒、L3 审批与角色状态变更事件流（GET /api/events）
+ */
+export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () => void {
+  const tokenQuery = currentOwnerToken ? `?token=${encodeURIComponent(currentOwnerToken)}` : '';
+  const url = `${currentBaseUrl}/api/events${tokenQuery}`;
+
+  const es = new EventSource<GlobalSseEvents>(url, {
+    headers: authHeaders(),
+    pollingInterval: 5000,
+  });
+
+  const handle = (e: { data?: string | null }) => {
+    if (!e.data) return;
+    try {
+      onEvent(JSON.parse(e.data) as GlobalEvent);
+    } catch {
+      // ignore malformed frame
+    }
+  };
+
+  es.addEventListener('agent_notification', handle);
+  es.addEventListener('approval_requested', handle);
+  es.addEventListener('agents_changed', handle);
 
   return () => {
     es.removeAllEventListeners();

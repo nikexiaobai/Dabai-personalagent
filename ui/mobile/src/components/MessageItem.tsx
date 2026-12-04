@@ -1,13 +1,22 @@
 import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronDown, ChevronRight, Wrench } from 'lucide-react-native';
-import type { Message, ToolCallRecord } from '@dabai/shared';
+import type { AgentProfile, Message, ToolCallRecord } from '@dabai/shared';
 import { colors } from '../theme';
-
-const avatarSource = require('../../assets/avatar.jpg');
+import { AgentAvatar } from './AgentAvatar';
 
 function ToolChip({ tool }: { tool: ToolCallRecord }) {
   const [open, setOpen] = useState(false);
+  const statusText =
+    tool.status === 'running'
+      ? '执行中...'
+      : tool.status === 'awaiting_approval'
+        ? '待审批'
+        : tool.status === 'rejected'
+          ? '已拒绝'
+          : tool.durationMs !== undefined
+            ? `${tool.durationMs}ms`
+            : tool.status;
 
   return (
     <View style={styles.tool}>
@@ -27,13 +36,7 @@ function ToolChip({ tool }: { tool: ToolCallRecord }) {
             {tool.name}
           </Text>
         </View>
-        <Text style={styles.toolMeta}>
-          {tool.status === 'running'
-            ? '执行中...'
-            : tool.durationMs !== undefined
-              ? `${tool.durationMs}ms`
-              : tool.status}
-        </Text>
+        <Text style={styles.toolMeta}>{statusText}</Text>
       </Pressable>
 
       {open && (
@@ -56,19 +59,26 @@ function ToolChip({ tool }: { tool: ToolCallRecord }) {
 
 interface MessageItemProps {
   message: Message;
+  agent?: AgentProfile | null;
   streaming?: boolean;
 }
 
-export function MessageItem({ message, streaming }: MessageItemProps) {
+export function MessageItem({ message, agent, streaming }: MessageItemProps) {
   if (message.role === 'user') {
+    const modeLabel =
+      message.deliveryMode === 'steer'
+        ? 'Steer'
+        : message.deliveryMode === 'follow_up'
+          ? 'Follow-up'
+          : message.deliveryMode === 'scheduled'
+            ? '定时触发'
+            : null;
     return (
       <View style={styles.userRow}>
         <View style={styles.userBubble}>
-          {message.deliveryMode && message.deliveryMode !== 'prompt' && (
+          {modeLabel && (
             <View style={styles.deliveryTag}>
-              <Text style={styles.deliveryTagText}>
-                {message.deliveryMode === 'steer' ? 'Steer' : 'Follow-up'}
-              </Text>
+              <Text style={styles.deliveryTagText}>{modeLabel}</Text>
             </View>
           )}
           <Text selectable style={styles.userText}>
@@ -83,7 +93,9 @@ export function MessageItem({ message, streaming }: MessageItemProps) {
 
   return (
     <View style={styles.assistantRow}>
-      <Image source={avatarSource} style={styles.avatar} />
+      <View style={styles.avatarWrap}>
+        <AgentAvatar avatar={agent?.avatar ?? 'dabai'} size={28} rounded />
+      </View>
       <View style={styles.assistantBody}>
         {message.toolCalls?.length ? (
           <View style={styles.toolList}>
@@ -142,13 +154,8 @@ const styles = StyleSheet.create({
     gap: 10,
     marginBottom: 20,
   },
-  avatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+  avatarWrap: {
     marginTop: 2,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
   },
   assistantBody: {
     flex: 1,
