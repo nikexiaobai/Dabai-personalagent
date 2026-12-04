@@ -1,0 +1,142 @@
+import type { DatabaseSync } from 'node:sqlite';
+
+function ensureColumn(db: DatabaseSync, table: string, column: string, def: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
+  }
+}
+
+export function initSchema(db: DatabaseSync): void {
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000;
+
+    CREATE TABLE IF NOT EXISTS agents (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      tagline TEXT NOT NULL DEFAULT '',
+      avatar TEXT NOT NULL DEFAULT 'assistant-amber',
+      system_prompt TEXT NOT NULL,
+      allowed_tools_json TEXT NOT NULL DEFAULT '[]',
+      schedule_json TEXT,
+      session_id TEXT,
+      unread_count INTEGER NOT NULL DEFAULT 0,
+      is_default INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      agent_id TEXT NOT NULL DEFAULT 'dabai',
+      title TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'idle',
+      fencing_token INTEGER NOT NULL DEFAULT 0,
+      lock_owner TEXT,
+      lock_expires_at INTEGER,
+      sandbox_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS messages (
+      id TEXT PRIMARY KEY,
+      parent_id TEXT,
+      session_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      content TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'done',
+      delivery_mode TEXT,
+      tool_calls_json TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS checkpoints (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      run_id TEXT NOT NULL,
+      step INTEGER NOT NULL,
+      state TEXT NOT NULL,
+      fencing_token INTEGER NOT NULL,
+      digest TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      payload_json TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS idempotency_keys (
+      key TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      response_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS memory_meta (
+      uri TEXT PRIMARY KEY,
+      scope TEXT NOT NULL DEFAULT 'global',
+      scene TEXT NOT NULL,
+      tier TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      expires_at TEXT,
+      hit_count INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+      uri UNINDEXED,
+      scope UNINDEXED,
+      summary,
+      body,
+      tokenize = 'trigram'
+    );
+
+    CREATE TABLE IF NOT EXISTS approvals (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      tool_call_id TEXT NOT NULL,
+      tool_name TEXT NOT NULL,
+      risk_tier TEXT NOT NULL,
+      args_json TEXT NOT NULL,
+      args_hash TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      decision_note TEXT,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      resolved_at TEXT,
+      FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+    );
+  `);
+
+  ensureColumn(db, 'agents', 'notify_channels_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, 'sessions', 'sandbox_id', 'TEXT');
+  ensureColumn(db, 'sessions', 'agent_id', "TEXT NOT NULL DEFAULT 'dabai'");
+  ensureColumn(db, 'sessions', 'compaction_summary', 'TEXT');
+  ensureColumn(db, 'sessions', 'compacted_until_msg_id', 'TEXT');
+  ensureColumn(db, 'messages', 'parent_id', 'TEXT');
+  ensureColumn(db, 'memory_meta', 'scope', "TEXT NOT NULL DEFAULT 'global'");
+
+  // 若旧库 memory_fts 尚未启用中文 trigram 分词或缺少 scope 列，则平滑重建（由 ensureMemoryStore 自动回灌索引）
+  const ftsSchemaRow = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'memory_fts'`)
+    .get() as { sql?: string } | undefined;
+  if (ftsSchemaRow?.sql && (!ftsSchemaRow.sql.includes('trigram') || !ftsSchemaRow.sql.includes('scope'))) {
+    db.exec(`
+      DROP TABLE IF EXISTS memory_fts;
+      CREATE VIRTUAL TABLE memory_fts USING fts5(
+        uri UNINDEXED,
+        scope UNINDEXED,
+        summary,
+        body,
+        tokenize = 'trigram'
+      );
+    `);
+  }
+}

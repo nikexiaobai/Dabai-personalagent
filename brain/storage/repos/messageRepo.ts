@@ -1,0 +1,112 @@
+import { randomUUID } from 'node:crypto';
+import type { Message, SessionStatus, ToolCallRecord } from '@dabai/shared';
+import { db, nowIso, shortHash } from '../db.ts';
+
+export const messageRepo = {
+  // ---------- 幂等提交 ----------
+  getIdempotent<T>(key: string): T | null {
+    const row = db.prepare(`SELECT response_json FROM idempotency_keys WHERE key = ?`).get(key) as
+      | { response_json: string }
+      | undefined;
+    return row ? (JSON.parse(row.response_json) as T) : null;
+  },
+
+  saveIdempotent(key: string, sessionId: string, response: unknown): void {
+    db.prepare(
+      `INSERT OR IGNORE INTO idempotency_keys (key, session_id, response_json, created_at) VALUES (?, ?, ?, ?)`,
+    ).run(key, sessionId, JSON.stringify(response), nowIso());
+  },
+
+  // ---------- 树状消息与检查点 ----------
+  getLastMessageId(sessionId: string): string | null {
+    const row = db
+      .prepare(`SELECT id FROM messages WHERE session_id = ? ORDER BY rowid DESC LIMIT 1`)
+      .get(sessionId) as { id: string } | undefined;
+    return row?.id ?? null;
+  },
+
+  addMessage(sessionId: string, msg: Omit<Message, 'createdAt'>): Message {
+    const ts = nowIso();
+    const parentId = msg.parentId !== undefined ? msg.parentId : messageRepo.getLastMessageId(sessionId);
+    db.prepare(
+      `INSERT INTO messages (id, parent_id, session_id, role, content, status, delivery_mode, tool_calls_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      msg.id,
+      parentId,
+      sessionId,
+      msg.role,
+      msg.content,
+      msg.status ?? 'done',
+      msg.deliveryMode ?? null,
+      msg.toolCalls ? JSON.stringify(msg.toolCalls) : null,
+      ts,
+    );
+    db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(ts, sessionId);
+    return { ...msg, parentId, createdAt: ts };
+  },
+
+  getMessage(id: string): Message | null {
+    const m = db.prepare(`SELECT * FROM messages WHERE id = ?`).get(id) as
+      | {
+          id: string;
+          parent_id: string | null;
+          role: 'user' | 'assistant';
+          content: string;
+          status: Message['status'];
+          delivery_mode: Message['deliveryMode'] | null;
+          tool_calls_json: string | null;
+          created_at: string;
+        }
+      | undefined;
+    if (!m) return null;
+    return {
+      id: m.id,
+      parentId: m.parent_id,
+      role: m.role,
+      content: m.content,
+      status: m.status,
+      deliveryMode: m.delivery_mode ?? undefined,
+      toolCalls: m.tool_calls_json ? (JSON.parse(m.tool_calls_json) as ToolCallRecord[]) : undefined,
+      createdAt: m.created_at,
+    };
+  },
+
+  updateMessage(id: string, content: string, status: Message['status'], toolCalls?: ToolCallRecord[]): void {
+    db.prepare(`UPDATE messages SET content = ?, status = ?, tool_calls_json = ? WHERE id = ?`).run(
+      content,
+      status ?? 'done',
+      toolCalls && toolCalls.length > 0 ? JSON.stringify(toolCalls) : null,
+      id,
+    );
+  },
+
+  checkpoint(
+    sessionId: string,
+    runId: string,
+    state: SessionStatus,
+    token: number,
+    summary: string,
+    payload?: unknown,
+  ): void {
+    const { cnt } = db
+      .prepare(`SELECT COUNT(*) AS cnt FROM checkpoints WHERE session_id = ?`)
+      .get(sessionId) as { cnt: number };
+    const step = cnt + 1;
+    db.prepare(
+      `INSERT INTO checkpoints (id, session_id, run_id, step, state, fencing_token, digest, summary, payload_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      `cp_${step}_${randomUUID().slice(0, 4)}`,
+      sessionId,
+      runId,
+      step,
+      state,
+      token,
+      shortHash({ sessionId, runId, step, state, token, payload }),
+      summary,
+      payload ? JSON.stringify(payload) : null,
+      nowIso(),
+    );
+  },
+};
