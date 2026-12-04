@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type {
+  AgentProfile,
+  AgentSchedule,
   MemoryMeta,
   MemoryScene,
   MemoryTier,
@@ -12,6 +14,7 @@ import type {
   SessionStatus,
   SessionSummary,
   ToolCallRecord,
+  UpsertAgentRequest,
 } from '@dabai/shared';
 
 const DB_PATH = join(import.meta.dirname, 'dabai.db');
@@ -19,14 +22,36 @@ const nowIso = () => new Date().toISOString();
 const shortHash = (v: unknown) =>
   createHash('sha256').update(JSON.stringify(v ?? {})).digest('hex').slice(0, 16);
 
+const DEFAULT_DABAI_PROMPT = [
+  '你是 Dabai（大白），简洁、可靠、务实的个人 AI 助手。',
+  '需要查看时间、项目文件、记忆详情或运行代码计算时优先调用可用工具，不要瞎猜。',
+  '在沙箱中运行脚本或代码验证请调用 `sandbox_exec`（零密钥隔离环境）。',
+].join('\n');
+
 const db = new DatabaseSync(DB_PATH);
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
   PRAGMA busy_timeout = 5000;
 
+  CREATE TABLE IF NOT EXISTS agents (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    tagline TEXT NOT NULL DEFAULT '',
+    avatar TEXT NOT NULL DEFAULT '🤖',
+    system_prompt TEXT NOT NULL,
+    allowed_tools_json TEXT NOT NULL DEFAULT '[]',
+    schedule_json TEXT,
+    session_id TEXT,
+    unread_count INTEGER NOT NULL DEFAULT 0,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL DEFAULT 'dabai',
     title TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'idle',
     fencing_token INTEGER NOT NULL DEFAULT 0,
@@ -89,7 +114,6 @@ db.exec(`
   );
 `);
 
-// 平滑兼容已存在的旧版 dabai.db：按需补列
 function ensureColumn(table: string, column: string, def: string) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
   if (!cols.some((c) => c.name === column)) {
@@ -97,13 +121,191 @@ function ensureColumn(table: string, column: string, def: string) {
   }
 }
 ensureColumn('sessions', 'sandbox_id', 'TEXT');
+ensureColumn('sessions', 'agent_id', "TEXT NOT NULL DEFAULT 'dabai'");
 ensureColumn('messages', 'parent_id', 'TEXT');
+
+interface AgentRow {
+  id: string;
+  name: string;
+  tagline: string;
+  avatar: string;
+  system_prompt: string;
+  allowed_tools_json: string;
+  schedule_json: string | null;
+  session_id: string | null;
+  unread_count: number;
+  is_default: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function rowToAgent(r: AgentRow): AgentProfile {
+  return {
+    id: r.id,
+    name: r.name,
+    tagline: r.tagline,
+    avatar: r.avatar,
+    systemPrompt: r.system_prompt,
+    allowedTools: JSON.parse(r.allowed_tools_json || '[]') as string[],
+    schedule: r.schedule_json ? (JSON.parse(r.schedule_json) as AgentSchedule) : null,
+    sessionId: r.session_id,
+    unreadCount: r.unread_count,
+    isDefault: r.is_default === 1,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
 
 export const sessionStore = {
   /**
-   * Pi Durable 启动崩溃恢复 + Effect Sandwich 检测：
-   * 若存在未闭合的 L2/L3 tool_intent 检查点，明确向会话注入中断警告，严禁静默盲目重跑
+   * 初始化内置主力大白 + 1 个开箱可试的「早间闹钟助手」示例角色（仅首次空表时写入）
    */
+  ensureDefaultAgents(): void {
+    const { cnt } = db.prepare(`SELECT COUNT(*) AS cnt FROM agents`).get() as { cnt: number };
+    if (cnt > 0) return;
+
+    const ts = nowIso();
+    db.prepare(
+      `INSERT INTO agents (id, name, tagline, avatar, system_prompt, allowed_tools_json, schedule_json, session_id, unread_count, is_default, created_at, updated_at)
+       VALUES ('dabai', '大白', '主力个人助手', 'dabai', ?, '[]', NULL, NULL, 0, 1, ?, ?)`,
+    ).run(DEFAULT_DABAI_PROMPT, ts, ts);
+
+    // 预置一个示例专项角色，用户可随时编辑、关闭定时或删除
+    this.createAgent({
+      name: '早间闹钟助手',
+      tagline: '每天早上 9 点叫醒并推送今日清单',
+      avatar: '⏰',
+      systemPrompt: [
+        '你是用户的专属「早间闹钟助手」，职责只有一件事：用简短、清爽、有行动力的话叫醒用户，并提醒今天最值得先做的 2-3 件事。',
+        '每次触发时，先调用 get_current_time 获取当前日期星期，再调用 memory_search / memory_read 翻一下用户近期的短期意图与待办，整理成不超过 120 字的早间行动清单。',
+      ].join('\n'),
+      allowedTools: ['get_current_time', 'memory_search', 'memory_read'],
+      schedule: {
+        enabled: true,
+        repeat: 'daily',
+        time: '09:00',
+        prompt: '早安！请查看当前日期和我的近期待办记忆，给我发一条简洁有力的早间起床提醒和今天最优先的行动建议。',
+        lastTriggeredAt: null,
+      },
+    });
+  },
+
+  listAgents(): AgentProfile[] {
+    const rows = db
+      .prepare(`SELECT * FROM agents ORDER BY is_default DESC, created_at ASC`)
+      .all() as unknown as AgentRow[];
+    return rows.map(rowToAgent);
+  },
+
+  getAgent(id: string): AgentProfile | null {
+    const row = db.prepare(`SELECT * FROM agents WHERE id = ?`).get(id) as unknown as AgentRow | undefined;
+    return row ? rowToAgent(row) : null;
+  },
+
+  createAgent(req: UpsertAgentRequest): AgentProfile {
+    const id = `agent-${randomUUID().slice(0, 8)}`;
+    const sessionId = `s-role-${randomUUID().slice(0, 8)}`;
+    const ts = nowIso();
+    const name = req.name.trim();
+    const tagline = (req.tagline ?? '').trim();
+    const avatar = (req.avatar ?? '🤖').trim() || '🤖';
+    const allowedTools = Array.isArray(req.allowedTools) ? req.allowedTools : [];
+    const schedule = req.schedule ?? null;
+
+    // 专项角色固定绑定 1 条持续对话流（像微信联系人一样按时间往下排）
+    db.prepare(
+      `INSERT INTO sessions (id, agent_id, title, status, fencing_token, created_at, updated_at)
+       VALUES (?, ?, ?, 'idle', 0, ?, ?)`,
+    ).run(sessionId, id, name, ts, ts);
+
+    db.prepare(
+      `INSERT INTO agents (id, name, tagline, avatar, system_prompt, allowed_tools_json, schedule_json, session_id, unread_count, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+    ).run(
+      id,
+      name,
+      tagline,
+      avatar,
+      req.systemPrompt.trim(),
+      JSON.stringify(allowedTools),
+      schedule ? JSON.stringify(schedule) : null,
+      sessionId,
+      ts,
+      ts,
+    );
+
+    return this.getAgent(id)!;
+  },
+
+  updateAgent(id: string, req: Partial<UpsertAgentRequest>): AgentProfile | null {
+    const existing = this.getAgent(id);
+    if (!existing) return null;
+
+    const ts = nowIso();
+    const nextName = req.name !== undefined ? req.name.trim() || existing.name : existing.name;
+    const nextTagline = req.tagline !== undefined ? req.tagline.trim() : existing.tagline;
+    const nextAvatar = req.avatar !== undefined ? req.avatar.trim() || existing.avatar : existing.avatar;
+    const nextPrompt = req.systemPrompt !== undefined ? req.systemPrompt.trim() : existing.systemPrompt;
+    const nextTools = req.allowedTools !== undefined ? req.allowedTools : existing.allowedTools;
+    const nextSchedule =
+      req.schedule !== undefined
+        ? req.schedule
+          ? { ...req.schedule, lastTriggeredAt: existing.schedule?.lastTriggeredAt ?? null }
+          : null
+        : existing.schedule;
+
+    db.prepare(
+      `UPDATE agents
+       SET name = ?, tagline = ?, avatar = ?, system_prompt = ?, allowed_tools_json = ?, schedule_json = ?, updated_at = ?
+       WHERE id = ?`,
+    ).run(
+      nextName,
+      nextTagline,
+      nextAvatar,
+      nextPrompt,
+      JSON.stringify(nextTools),
+      nextSchedule ? JSON.stringify(nextSchedule) : null,
+      ts,
+      id,
+    );
+
+    if (existing.sessionId && nextName !== existing.name) {
+      this.setTitle(existing.sessionId, nextName);
+    }
+
+    return this.getAgent(id);
+  },
+
+  deleteAgent(id: string): { deleted: boolean; sessionId: string | null } {
+    const existing = this.getAgent(id);
+    if (!existing || existing.isDefault) return { deleted: false, sessionId: null };
+    db.prepare(`DELETE FROM agents WHERE id = ?`).run(id);
+    if (existing.sessionId) {
+      db.prepare(`DELETE FROM sessions WHERE id = ?`).run(existing.sessionId);
+    }
+    return { deleted: true, sessionId: existing.sessionId };
+  },
+
+  incrementAgentUnread(id: string): void {
+    db.prepare(`UPDATE agents SET unread_count = unread_count + 1, updated_at = ? WHERE id = ?`).run(nowIso(), id);
+  },
+
+  clearAgentUnread(id: string): void {
+    db.prepare(`UPDATE agents SET unread_count = 0 WHERE id = ?`).run(id);
+  },
+
+  markAgentTriggered(id: string, triggeredIso: string): void {
+    const agent = this.getAgent(id);
+    if (!agent?.schedule) return;
+    const updated: AgentSchedule = { ...agent.schedule, lastTriggeredAt: triggeredIso };
+    db.prepare(`UPDATE agents SET schedule_json = ?, updated_at = ? WHERE id = ?`).run(
+      JSON.stringify(updated),
+      triggeredIso,
+      id,
+    );
+  },
+
+  // ---------- 崩溃恢复 ----------
   recoverOnStartup(): number {
     const stale = db
       .prepare(`SELECT id, fencing_token FROM sessions WHERE status = 'running'`)
@@ -137,34 +339,55 @@ export const sessionStore = {
       db.prepare(
         `UPDATE sessions SET status = ?, lock_owner = NULL, lock_expires_at = NULL, fencing_token = ?, updated_at = ? WHERE id = ?`,
       ).run(nextStatus, token, ts, s.id);
-      this.checkpoint(s.id, `recovery-${Date.now()}`, nextStatus, token, ambiguousSideEffect ? '恢复检测到未闭合高危工具意图' : '启动崩溃恢复');
+      this.checkpoint(
+        s.id,
+        `recovery-${Date.now()}`,
+        nextStatus,
+        token,
+        ambiguousSideEffect ? '恢复检测到未闭合高危工具意图' : '启动崩溃恢复',
+      );
     }
     return stale.length;
   },
 
-  list(): SessionSummary[] {
-    const rows = db
-      .prepare(`SELECT id, title, status, updated_at FROM sessions ORDER BY updated_at DESC`)
-      .all() as Array<{ id: string; title: string; status: SessionStatus; updated_at: string }>;
-    return rows.map((r) => ({ id: r.id, title: r.title, status: r.status, updatedAt: r.updated_at }));
+  // ---------- 会话管理 ----------
+  list(agentId?: string): SessionSummary[] {
+    const rows = (
+      agentId
+        ? db
+            .prepare(`SELECT id, agent_id, title, status, updated_at FROM sessions WHERE agent_id = ? ORDER BY updated_at DESC`)
+            .all(agentId)
+        : db
+            .prepare(`SELECT id, agent_id, title, status, updated_at FROM sessions ORDER BY updated_at DESC`)
+            .all()
+    ) as Array<{ id: string; agent_id: string; title: string; status: SessionStatus; updated_at: string }>;
+
+    return rows.map((r) => ({
+      id: r.id,
+      agentId: r.agent_id,
+      title: r.title,
+      status: r.status,
+      updatedAt: r.updated_at,
+    }));
   },
 
-  create(title = '新对话', id = `s-${randomUUID().slice(0, 8)}`): SessionSummary {
+  create(title = '新对话', id = `s-${randomUUID().slice(0, 8)}`, agentId = 'dabai'): SessionSummary {
     const ts = nowIso();
     db.prepare(
-      `INSERT INTO sessions (id, title, status, fencing_token, created_at, updated_at) VALUES (?, ?, 'idle', 0, ?, ?)`,
-    ).run(id, title, ts, ts);
-    return { id, title, status: 'idle', updatedAt: ts };
+      `INSERT INTO sessions (id, agent_id, title, status, fencing_token, created_at, updated_at) VALUES (?, ?, ?, 'idle', 0, ?, ?)`,
+    ).run(id, agentId, title, ts, ts);
+    return { id, agentId, title, status: 'idle', updatedAt: ts };
   },
 
   ensureDefault(): SessionSummary {
-    return this.list()[0] ?? this.create();
+    return this.list('dabai')[0] ?? this.create('新对话', undefined, 'dabai');
   },
 
   getDetail(id: string, queue: QueuedPrompt[] = []): SessionDetail | null {
     const s = db.prepare(`SELECT * FROM sessions WHERE id = ?`).get(id) as
       | {
           id: string;
+          agent_id: string;
           title: string;
           status: SessionStatus;
           fencing_token: number;
@@ -189,6 +412,7 @@ export const sessionStore = {
 
     return {
       id: s.id,
+      agentId: s.agent_id,
       title: s.title,
       status: s.status,
       fencingToken: s.fencing_token,
@@ -227,7 +451,7 @@ export const sessionStore = {
     return Number(db.prepare(`DELETE FROM sessions WHERE id = ?`).run(id).changes) > 0;
   },
 
-  // ---------- 幂等提交（Pi Durable requestId） ----------
+  // ---------- 幂等提交 ----------
   getIdempotent<T>(key: string): T | null {
     const row = db.prepare(`SELECT response_json FROM idempotency_keys WHERE key = ?`).get(key) as
       | { response_json: string }
@@ -405,7 +629,6 @@ export const sessionStore = {
     const clean = query.trim().replace(/["'*():]/g, ' ');
     if (!clean) return [];
 
-    // 优先尝试 FTS5；中文短语兜底走 LIKE 确保 100% 召回
     try {
       const ftsRows = db
         .prepare(`SELECT uri FROM memory_fts WHERE memory_fts MATCH ? LIMIT ?`)

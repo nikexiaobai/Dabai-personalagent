@@ -1,15 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
-import { Brain, MessageSquare, Wrench } from 'lucide-react';
-import type { PromptMode, SessionDetail, SessionSummary } from '@dabai/shared';
+import { Brain, MessageSquare, Wrench, X } from 'lucide-react';
+import type {
+  AgentProfile,
+  PromptMode,
+  SessionDetail,
+  SessionSummary,
+  UpsertAgentRequest,
+} from '@dabai/shared';
 import {
   abortSession,
+  createAgent,
   createSession,
+  deleteAgent,
   deleteSession,
+  listAgents,
   listSessions,
+  markAgentRead,
   sendPrompt,
+  subscribeGlobalEvents,
   subscribeSession,
+  triggerAgent,
+  updateAgent,
 } from './api/chat';
+import { AgentModal } from './components/AgentModal';
 import { Sidebar } from './components/Sidebar';
 import { TopNav, type TopNavTab } from './components/TopNav';
 import { ChatView } from './pages/ChatView';
@@ -23,12 +37,24 @@ const NAV_TABS: TopNavTab[] = [
   { key: 'tools', label: '工具', icon: <Wrench size={14} /> },
 ];
 
+interface ToastNotice {
+  id: string;
+  avatar: string;
+  agentName: string;
+  preview: string;
+  sessionId: string;
+}
+
 export function App() {
+  const [agents, setAgents] = useState<AgentProfile[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [active, setActive] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingAgent, setEditingAgent] = useState<AgentProfile | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   const lastSessionIdRef = useRef<string | undefined>(undefined);
   const navigate = useNavigate();
   const location = useLocation();
@@ -43,12 +69,60 @@ export function App() {
         ? 'tools'
         : 'chat';
 
+  const refreshAll = useCallback(async () => {
+    const [agentList, sessionList] = await Promise.all([listAgents(), listSessions()]);
+    const ensuredSessions = sessionList.length ? sessionList : [await createSession()];
+    setAgents(agentList);
+    setSessions(ensuredSessions);
+    return ensuredSessions;
+  }, []);
+
   useEffect(() => {
-    listSessions()
-      .then(async (list) => setSessions(list.length ? list : [await createSession()]))
+    refreshAll()
       .catch((e) => setError(e instanceof Error ? e.message : '无法连接 brain 服务'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [refreshAll]);
+
+  // 订阅全局事件流：定时角色主动发消息时更新红点、弹应用内提示 + 系统桌面通知
+  useEffect(() => {
+    return subscribeGlobalEvents((ev) => {
+      if (ev.type === 'agents_changed') {
+        void refreshAll();
+      } else if (ev.type === 'agent_notification') {
+        void refreshAll();
+        setToast({
+          id: `${ev.agentId}-${ev.createdAt}`,
+          avatar: ev.avatar,
+          agentName: ev.agentName,
+          preview: ev.preview,
+          sessionId: ev.sessionId,
+        });
+        window.setTimeout(() => {
+          setToast((cur) => (cur?.id === `${ev.agentId}-${ev.createdAt}` ? null : cur));
+        }, 7000);
+
+        if ('Notification' in window && Notification.permission === 'granted') {
+          const n = new Notification(`${ev.avatar} ${ev.agentName}`, {
+            body: ev.preview,
+            icon: '/avatar.jpg',
+          });
+          n.onclick = () => {
+            window.focus();
+            navigate(`/c/${ev.sessionId}`);
+          };
+        }
+      }
+    });
+  }, [refreshAll, navigate]);
+
+  // 进入某个专项角色会话时自动清除未读红点
+  useEffect(() => {
+    if (!activeId) return;
+    const matchedAgent = agents.find((a) => !a.isDefault && a.sessionId === activeId);
+    if (matchedAgent && matchedAgent.unreadCount > 0) {
+      void markAgentRead(matchedAgent.id);
+    }
+  }, [activeId, agents]);
 
   useEffect(() => {
     if (!activeId) {
@@ -82,6 +156,8 @@ export function App() {
     });
   }, [activeId]);
 
+  const activeAgent = active ? agents.find((a) => a.id === active.agentId) ?? null : null;
+
   useEffect(() => {
     if (activeTab === 'memory') {
       document.title = '记忆 · Dabai';
@@ -111,14 +187,15 @@ export function App() {
   const handleDelete = async (id: string) => {
     await deleteSession(id);
     const rest = sessions.filter((s) => s.id !== id);
-    if (!rest.length) {
+    const dabaiRest = rest.filter((s) => !s.agentId || s.agentId === 'dabai');
+    if (!dabaiRest.length) {
       const fresh = await createSession();
-      setSessions([fresh]);
+      setSessions([fresh, ...rest]);
       navigate(`/c/${fresh.id}`, { replace: true });
       return;
     }
     setSessions(rest);
-    if (id === activeId) navigate(`/c/${rest[0].id}`, { replace: true });
+    if (id === activeId) navigate(`/c/${dabaiRest[0].id}`, { replace: true });
   };
 
   const handleSend = async (text: string, mode?: PromptMode) => {
@@ -131,17 +208,64 @@ export function App() {
     }
   };
 
+  const handleSaveAgent = async (data: UpsertAgentRequest, editingId?: string) => {
+    if (editingId) {
+      await updateAgent(editingId, data);
+      await refreshAll();
+    } else {
+      const created = await createAgent(data);
+      await refreshAll();
+      if (created.sessionId) {
+        setSidebarOpen(false);
+        navigate(`/c/${created.sessionId}`);
+      }
+    }
+  };
+
+  const handleDeleteAgent = async (id: string) => {
+    const target = agents.find((a) => a.id === id);
+    await deleteAgent(id);
+    const nextSessions = await refreshAll();
+    if (target?.sessionId && target.sessionId === activeId) {
+      const fallback = nextSessions.find((s) => !s.agentId || s.agentId === 'dabai') ?? nextSessions[0];
+      navigate(fallback ? `/c/${fallback.id}` : '/', { replace: true });
+    }
+  };
+
+  const handleTriggerAgent = async (id: string) => {
+    try {
+      setError(null);
+      await triggerAgent(id);
+      const target = agents.find((a) => a.id === id);
+      if (target?.sessionId && target.sessionId !== activeId) {
+        navigate(`/c/${target.sessionId}`);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '触发角色失败');
+    }
+  };
+
   const exists = Boolean(activeId && sessions.some((s) => s.id === activeId));
+  const defaultLandingSession = sessions.find((s) => !s.agentId || s.agentId === 'dabai') ?? sessions[0];
 
   return (
     <div className="app">
       <Sidebar
+        agents={agents}
         sessions={sessions}
         activeId={activeId}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onCreate={() => void handleNew()}
         onDelete={(id) => void handleDelete(id)}
+        onOpenNewAgent={() => {
+          setEditingAgent(null);
+          setModalOpen(true);
+        }}
+        onEditAgent={(agent) => {
+          setEditingAgent(agent);
+          setModalOpen(true);
+        }}
       />
 
       <div className="app__main">
@@ -153,12 +277,39 @@ export function App() {
           onNewChat={() => void handleNew()}
         />
 
+        {toast && (
+          <div
+            className="app__toast"
+            onClick={() => {
+              navigate(`/c/${toast.sessionId}`);
+              setToast(null);
+            }}
+          >
+            <div className="app__toast-icon">{toast.avatar}</div>
+            <div className="app__toast-body">
+              <div className="app__toast-title">{toast.agentName} 发来新提醒</div>
+              <div className="app__toast-preview">{toast.preview}</div>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setToast(null);
+              }}
+              className="app__toast-close"
+              aria-label="关闭提醒"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         <Routes>
           <Route
             path="/"
             element={
-              sessions.length ? (
-                <Navigate to={`/c/${sessions[0].id}`} replace />
+              defaultLandingSession ? (
+                <Navigate to={`/c/${defaultLandingSession.id}`} replace />
               ) : (
                 <main className="app__loading">{loading ? '正在连接 Dabai Brain...' : error || '暂无会话'}</main>
               )
@@ -173,9 +324,23 @@ export function App() {
                 <ChatView
                   key={active.id}
                   session={active}
+                  agent={activeAgent}
                   errorBanner={error}
                   onSend={(t, m) => void handleSend(t, m)}
                   onAbort={() => activeId && void abortSession(activeId)}
+                  onEditAgent={
+                    activeAgent && !activeAgent.isDefault
+                      ? () => {
+                          setEditingAgent(activeAgent);
+                          setModalOpen(true);
+                        }
+                      : undefined
+                  }
+                  onTriggerAgent={
+                    activeAgent && !activeAgent.isDefault
+                      ? () => void handleTriggerAgent(activeAgent.id)
+                      : undefined
+                  }
                 />
               ) : exists ? (
                 <main className="app__loading">正在同步...</main>
@@ -207,6 +372,15 @@ export function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </div>
+
+      <AgentModal
+        open={modalOpen}
+        editing={editingAgent}
+        onClose={() => setModalOpen(false)}
+        onSave={handleSaveAgent}
+        onDelete={handleDeleteAgent}
+        onTrigger={handleTriggerAgent}
+      />
     </div>
   );
 }

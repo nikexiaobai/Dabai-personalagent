@@ -34,6 +34,161 @@
     margin: 0 auto;
   }
 
+  // 专项角色名片条
+  &__role-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+    padding: 0.75rem 1rem;
+    background: rgba($bg-surface, 0.85);
+    border: 1px solid $border-subtle;
+    border-radius: $radius-lg;
+    box-shadow: $shadow-xs;
+  }
+
+  &__role-banner-left {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-width: 0;
+  }
+
+  &__role-banner-icon {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 2.35rem;
+    height: 2.35rem;
+    font-size: 1.25rem;
+    background: $bg-user-bubble;
+    border-radius: 12px;
+  }
+
+  &__role-banner-meta {
+    min-width: 0;
+  }
+
+  &__role-banner-name {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: $ink-primary;
+  }
+
+  &__role-banner-sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.15rem;
+    font-size: 0.75rem;
+    color: $ink-muted;
+  }
+
+  &__role-banner-sched {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    color: $accent-warm;
+  }
+
+  &__role-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  &__role-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.36rem 0.7rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: $ink-secondary;
+    background: $bg-surface;
+    border: 1px solid $border-default;
+    border-radius: $radius-full;
+    transition: background $ease, color $ease, opacity $ease;
+
+    &:hover:not(:disabled) {
+      color: $ink-primary;
+      background: $bg-hover;
+    }
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    &--primary {
+      color: $white;
+      background: $ink-primary;
+      border-color: $ink-primary;
+
+      &:hover:not(:disabled) {
+        color: $white;
+        background: #292524;
+      }
+    }
+  }
+
+  &__hero-role {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 4.5rem;
+    height: 4.5rem;
+    font-size: 2.2rem;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: 22px;
+    box-shadow: $shadow-sm;
+  }
+
+  &__role-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin-top: 1.5rem;
+    padding: 0.62rem 1.2rem;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: $white;
+    background: $ink-primary;
+    border: none;
+    border-radius: $radius-full;
+    box-shadow: $shadow-sm;
+    transition: transform $ease, opacity $ease;
+
+    &:hover:not(:disabled) {
+      transform: translateY(-1px);
+      opacity: 0.92;
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+  }
+
+  &__role-avatar {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 1.875rem;
+    height: 1.875rem;
+    margin-top: 0.15rem;
+    font-size: 0.95rem;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-full;
+  }
+
   // 空状态
   &__empty {
     display: flex;

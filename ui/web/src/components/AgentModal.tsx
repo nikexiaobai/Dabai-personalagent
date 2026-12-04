@@ -1,0 +1,367 @@
+import { useEffect, useState } from 'react';
+import { Bell, Play, Trash2, X } from 'lucide-react';
+import type { AgentProfile, ScheduleRepeat, UpsertAgentRequest } from '@dabai/shared';
+import './AgentModal.scss';
+
+const AVATAR_OPTIONS = ['⏰', '📝', '💻', '📰', '📅', '💡', '📚', '🎯'];
+
+const TOOL_OPTIONS = [
+  { id: 'get_current_time', label: '当前时间' },
+  { id: 'memory_search', label: '搜索记忆' },
+  { id: 'memory_read', label: '读取记忆' },
+  { id: 'list_workspace_files', label: '查看目录' },
+  { id: 'read_workspace_file', label: '读取文件' },
+  { id: 'sandbox_exec', label: '云沙箱代码' },
+];
+
+const TEMPLATES: Array<{ label: string; data: UpsertAgentRequest }> = [
+  {
+    label: '⏰ 早间闹钟助手',
+    data: {
+      name: '早间闹钟助手',
+      tagline: '每天 9 点叫醒并推送今日行动清单',
+      avatar: '⏰',
+      systemPrompt:
+        '你是用户的早间闹钟助手。每次触发先获取当前日期星期并检索用户近期待办记忆，用简短温暖、有行动力的 100 字以内内容提醒今天最值得先做的 3 件事。',
+      allowedTools: ['get_current_time', 'memory_search', 'memory_read'],
+      schedule: {
+        enabled: true,
+        repeat: 'daily',
+        time: '09:00',
+        prompt: '早安！请查看当前时间和我的近期记忆待办，发给我一条简洁的早间叫醒提醒和今日优先事项。',
+      },
+    },
+  },
+  {
+    label: '📝 晚间复盘助手',
+    data: {
+      name: '晚间复盘助手',
+      tagline: '每晚 21:30 带你做 3 分钟轻量复盘',
+      avatar: '📝',
+      systemPrompt:
+        '你是用户的晚间复盘伙伴。主动发消息时，用温和克制的语气提出 3 个简短问题，帮用户快速回顾今天最有成就感的事、遇到的卡点和明天最重要的一件事。',
+      allowedTools: ['get_current_time', 'memory_search', 'memory_read'],
+      schedule: {
+        enabled: true,
+        repeat: 'daily',
+        time: '21:30',
+        prompt: '晚上好，请发起今天的 3 分钟晚间复盘对话。',
+      },
+    },
+  },
+  {
+    label: '💻 沙箱代码助手',
+    data: {
+      name: '沙箱代码助手',
+      tagline: '专注写脚本并在隔离云沙箱里直接验证',
+      avatar: '💻',
+      systemPrompt:
+        '你是专注代码验证的工程师分身。拿到需求后直接写最简代码并通过 sandbox_exec 在云沙箱里实测运行，再给出验证后的结果和结论。',
+      allowedTools: ['sandbox_exec', 'list_workspace_files', 'read_workspace_file'],
+      schedule: null,
+    },
+  },
+];
+
+interface AgentModalProps {
+  open: boolean;
+  editing: AgentProfile | null;
+  onClose: () => void;
+  onSave: (data: UpsertAgentRequest, editingId?: string) => Promise<void>;
+  onDelete?: (id: string) => Promise<void>;
+  onTrigger?: (id: string) => Promise<void>;
+}
+
+export function AgentModal({
+  open,
+  editing,
+  onClose,
+  onSave,
+  onDelete,
+  onTrigger,
+}: AgentModalProps) {
+  const [name, setName] = useState('');
+  const [tagline, setTagline] = useState('');
+  const [avatar, setAvatar] = useState('⏰');
+  const [systemPrompt, setSystemPrompt] = useState('');
+  const [allowedTools, setAllowedTools] = useState<string[]>(['get_current_time', 'memory_search', 'memory_read']);
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [repeat, setRepeat] = useState<ScheduleRepeat>('daily');
+  const [time, setTime] = useState('09:00');
+  const [intervalMinutes, setIntervalMinutes] = useState(30);
+  const [schedulePrompt, setSchedulePrompt] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    if (editing) {
+      setName(editing.name);
+      setTagline(editing.tagline);
+      setAvatar(editing.avatar === 'dabai' ? '🤖' : editing.avatar);
+      setSystemPrompt(editing.systemPrompt);
+      setAllowedTools(editing.allowedTools);
+      setScheduleEnabled(Boolean(editing.schedule?.enabled));
+      setRepeat(editing.schedule?.repeat ?? 'daily');
+      setTime(editing.schedule?.time ?? '09:00');
+      setIntervalMinutes(editing.schedule?.intervalMinutes ?? 30);
+      setSchedulePrompt(editing.schedule?.prompt ?? '');
+    } else {
+      applyTemplate(TEMPLATES[0].data);
+    }
+  }, [open, editing]);
+
+  const applyTemplate = (tpl: UpsertAgentRequest) => {
+    setName(tpl.name);
+    setTagline(tpl.tagline ?? '');
+    setAvatar(tpl.avatar ?? '⏰');
+    setSystemPrompt(tpl.systemPrompt);
+    setAllowedTools(tpl.allowedTools ?? []);
+    setScheduleEnabled(Boolean(tpl.schedule?.enabled));
+    setRepeat(tpl.schedule?.repeat ?? 'daily');
+    setTime(tpl.schedule?.time ?? '09:00');
+    setIntervalMinutes(tpl.schedule?.intervalMinutes ?? 30);
+    setSchedulePrompt(tpl.schedule?.prompt ?? '');
+  };
+
+  if (!open) return null;
+
+  const toggleTool = (id: string) => {
+    setAllowedTools((prev) => (prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id]));
+  };
+
+  const requestDesktopNotify = () => {
+    if ('Notification' in window && Notification.permission === 'default') {
+      void Notification.requestPermission();
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (!name.trim() || !systemPrompt.trim() || saving) return;
+    setSaving(true);
+    try {
+      if (scheduleEnabled) requestDesktopNotify();
+      await onSave(
+        {
+          name: name.trim(),
+          tagline: tagline.trim(),
+          avatar,
+          systemPrompt: systemPrompt.trim(),
+          allowedTools,
+          schedule: scheduleEnabled
+            ? {
+                enabled: true,
+                repeat,
+                time,
+                intervalMinutes: repeat === 'interval' ? Math.max(1, Number(intervalMinutes) || 30) : undefined,
+                prompt: schedulePrompt.trim() || `请按照你的职责给我发送一条最新提醒。`,
+              }
+            : null,
+        },
+        editing?.id,
+      );
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const notifyPermission = 'Notification' in window ? Notification.permission : 'unsupported';
+
+  return (
+    <div className="agent-modal-mask" onClick={onClose}>
+      <div className="agent-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="agent-modal__head">
+          <h2>{editing ? '配置专项助手' : '新建专项助手'}</h2>
+          <button type="button" onClick={onClose} className="agent-modal__close" aria-label="关闭">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="agent-modal__body">
+          {!editing && (
+            <div className="agent-modal__templates">
+              <span>快速模板：</span>
+              {TEMPLATES.map((t) => (
+                <button
+                  key={t.label}
+                  type="button"
+                  onClick={() => applyTemplate(t.data)}
+                  className="agent-modal__tpl-btn"
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="agent-modal__field">
+            <label>图标</label>
+            <div className="agent-modal__avatars">
+              {AVATAR_OPTIONS.map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  onClick={() => setAvatar(em)}
+                  className={`agent-modal__avatar-btn${avatar === em ? ' is-active' : ''}`}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="agent-modal__row">
+            <div className="agent-modal__field">
+              <label>角色名称</label>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="例如：早间闹钟助手"
+              />
+            </div>
+            <div className="agent-modal__field">
+              <label>一句话定位</label>
+              <input
+                value={tagline}
+                onChange={(e) => setTagline(e.target.value)}
+                placeholder="例如：每天 9 点提醒今日计划"
+              />
+            </div>
+          </div>
+
+          <div className="agent-modal__field">
+            <label>专属角色指令（决定它专注做什么）</label>
+            <textarea
+              rows={3}
+              value={systemPrompt}
+              onChange={(e) => setSystemPrompt(e.target.value)}
+              placeholder="告诉它扮演什么角色、语气和输出风格..."
+            />
+          </div>
+
+          <div className="agent-modal__field">
+            <label>允许使用的能力（不选则默认全部可用）</label>
+            <div className="agent-modal__tools">
+              {TOOL_OPTIONS.map((t) => {
+                const active = allowedTools.includes(t.id);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => toggleTool(t.id)}
+                    className={`agent-modal__tool-pill${active ? ' is-active' : ''}`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 定时主动发消息配置 */}
+          <div className="agent-modal__schedule">
+            <div className="agent-modal__schedule-head">
+              <label className="agent-modal__switch-label">
+                <input
+                  type="checkbox"
+                  checked={scheduleEnabled}
+                  onChange={(e) => {
+                    setScheduleEnabled(e.target.checked);
+                    if (e.target.checked) requestDesktopNotify();
+                  }}
+                />
+                <span>开启定时主动发消息</span>
+              </label>
+              {scheduleEnabled && notifyPermission === 'default' && (
+                <button type="button" onClick={requestDesktopNotify} className="agent-modal__notify-btn">
+                  <Bell size={12} /> 开启桌面通知
+                </button>
+              )}
+            </div>
+
+            {scheduleEnabled && (
+              <div className="agent-modal__schedule-body">
+                <div className="agent-modal__row">
+                  <div className="agent-modal__field">
+                    <label>触发频率</label>
+                    <select value={repeat} onChange={(e) => setRepeat(e.target.value as ScheduleRepeat)}>
+                      <option value="daily">每天</option>
+                      <option value="weekdays">仅工作日（周一至周五）</option>
+                      <option value="interval">每隔 N 分钟（适合测试）</option>
+                    </select>
+                  </div>
+                  <div className="agent-modal__field">
+                    <label>{repeat === 'interval' ? '间隔（分钟）' : '提醒时间'}</label>
+                    {repeat === 'interval' ? (
+                      <input
+                        type="number"
+                        min={1}
+                        max={1440}
+                        value={intervalMinutes}
+                        onChange={(e) => setIntervalMinutes(Number(e.target.value))}
+                      />
+                    ) : (
+                      <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+                    )}
+                  </div>
+                </div>
+
+                <div className="agent-modal__field">
+                  <label>到点时给它下达的触发指令</label>
+                  <textarea
+                    rows={2}
+                    value={schedulePrompt}
+                    onChange={(e) => setSchedulePrompt(e.target.value)}
+                    placeholder="例如：检查今天日期和我的待办记忆，给我发一条早安行动提醒。"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="agent-modal__foot">
+          <div className="agent-modal__foot-left">
+            {editing && onDelete && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await onDelete(editing.id);
+                  onClose();
+                }}
+                className="agent-modal__btn agent-modal__btn--danger"
+              >
+                <Trash2 size={14} /> 删除
+              </button>
+            )}
+            {editing && onTrigger && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await onTrigger(editing.id);
+                  onClose();
+                }}
+                className="agent-modal__btn agent-modal__btn--ghost"
+              >
+                <Play size={13} /> 立即试跑
+              </button>
+            )}
+          </div>
+          <div className="agent-modal__foot-right">
+            <button type="button" onClick={onClose} className="agent-modal__btn agent-modal__btn--ghost">
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={!name.trim() || !systemPrompt.trim() || saving}
+              onClick={() => void handleSubmit()}
+              className="agent-modal__btn agent-modal__btn--primary"
+            >
+              {saving ? '保存中...' : editing ? '保存修改' : '创建角色'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

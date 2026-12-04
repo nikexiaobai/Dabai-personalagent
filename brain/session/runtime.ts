@@ -1,16 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentEvent, PromptMode, QueuedPrompt, SessionDetail, ToolCallRecord } from '@dabai/shared';
+import type {
+  AgentEvent,
+  AgentProfile,
+  DeliveryMode,
+  GlobalEvent,
+  PromptMode,
+  QueuedPrompt,
+  SessionDetail,
+  ToolCallRecord,
+  UpsertAgentRequest,
+} from '@dabai/shared';
 import { generateSmartTitle, reflectAfterTurn } from '../memory/reflect.ts';
 import { buildMemoryPrompt, ensureMemoryStore } from '../memory/store.ts';
 import { getSandboxProvider, toolMap, tools } from '../skills/registry.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { streamLLM, type WireMessage } from './llm.ts';
-
-const BASE_SYSTEM_PROMPT = [
-  '你是 Dabai（大白），简洁、可靠、务实的个人 AI 助手。',
-  '需要查看时间、项目文件、记忆详情或运行代码计算时优先调用可用工具，不要瞎猜。',
-  '在沙箱中运行脚本或代码验证请调用 `sandbox_exec`（零密钥隔离环境）。',
-].join('\n');
 
 const MAX_TURNS = 10;
 
@@ -20,26 +24,83 @@ interface ActiveRun {
 }
 
 /**
- * Pi Durable 运行时：
- * - Agent Loop（内循环 Tool + Effect Sandwich + Steer / 外循环 Follow-up）
- * - OpenViking L0/L1 渐进记忆装配 + 后台异步反思 & Alma 小模型起标题
- * - SQLite 持久化 + requestId 幂等 + 单写者锁 + 会话绑定沙箱清理
+ * Pi Durable 运行时（支持主力大白 + 自定义专项角色 + 定时主动触发 + 全局提醒广播）
  */
 class SessionRuntime {
   private readonly owner = `brain-${process.pid}`;
   private readonly listeners = new Map<string, Set<(e: AgentEvent) => void>>();
+  private readonly globalListeners = new Set<(e: GlobalEvent) => void>();
   private readonly runs = new Map<string, ActiveRun>();
   private readonly queues = new Map<string, QueuedPrompt[]>();
 
   constructor() {
     ensureMemoryStore();
+    sessionStore.ensureDefaultAgents();
     const recovered = sessionStore.recoverOnStartup();
     if (recovered > 0) console.log(`[dabai-brain] 启动恢复了 ${recovered} 个中断会话`);
     sessionStore.ensureDefault();
   }
 
-  list = () => sessionStore.list();
-  create = (title?: string) => sessionStore.create(title?.trim() || '新对话');
+  // ---------- 角色管理 ----------
+  listAgents = () => sessionStore.listAgents();
+  getAgent = (id: string) => sessionStore.getAgent(id);
+
+  createAgent(req: UpsertAgentRequest): AgentProfile {
+    const agent = sessionStore.createAgent(req);
+    this.emitGlobal({ type: 'agents_changed' });
+    return agent;
+  }
+
+  updateAgent(id: string, req: Partial<UpsertAgentRequest>): AgentProfile | null {
+    const agent = sessionStore.updateAgent(id, req);
+    if (agent) this.emitGlobal({ type: 'agents_changed' });
+    return agent;
+  }
+
+  deleteAgent(id: string): boolean {
+    const res = sessionStore.deleteAgent(id);
+    if (!res.deleted) return false;
+    if (res.sessionId) {
+      this.abort(res.sessionId);
+      const sandboxId = sessionStore.getSandboxId(res.sessionId);
+      if (sandboxId) {
+        const provider = getSandboxProvider();
+        if (provider) void provider.destroy(sandboxId);
+      }
+      this.queues.delete(res.sessionId);
+      this.listeners.delete(res.sessionId);
+    }
+    this.emitGlobal({ type: 'agents_changed' });
+    return true;
+  }
+
+  markAgentRead(id: string): void {
+    sessionStore.clearAgentUnread(id);
+    this.emitGlobal({ type: 'agents_changed' });
+  }
+
+  /**
+   * 主动触发专项角色（定时调度到达时间 或 用户点击「立即试跑一次」）
+   */
+  triggerAgent(agentId: string, triggerMode: 'scheduled' | 'manual' = 'scheduled') {
+    const agent = sessionStore.getAgent(agentId);
+    if (!agent || !agent.sessionId) {
+      throw new Error(`未找到可触发的专项角色：${agentId}`);
+    }
+    const promptText =
+      agent.schedule?.prompt?.trim() ||
+      `请按你的角色职责（${agent.tagline || agent.name}）主动给我发一条最新提醒。`;
+
+    if (triggerMode === 'scheduled') {
+      sessionStore.markAgentTriggered(agentId, new Date().toISOString());
+    }
+
+    return this.startRun(agent.sessionId, promptText, 'scheduled', true);
+  }
+
+  // ---------- 会话管理 ----------
+  list = (agentId?: string) => sessionStore.list(agentId);
+  create = (title?: string) => sessionStore.create(title?.trim() || '新对话', undefined, 'dabai');
 
   remove(id: string): boolean {
     this.abort(id);
@@ -78,6 +139,13 @@ class SessionRuntime {
     };
   }
 
+  subscribeGlobal(fn: (e: GlobalEvent) => void): () => void {
+    this.globalListeners.add(fn);
+    return () => {
+      this.globalListeners.delete(fn);
+    };
+  }
+
   abort(id: string): boolean {
     const run = this.runs.get(id);
     if (!run) return false;
@@ -89,13 +157,11 @@ class SessionRuntime {
     const content = rawContent.trim();
     if (!content) throw new Error('消息不能为空');
 
-    // Pi Durable 幂等提交：相同 requestId 直接返回原响应，防断网/双击重复执行
     if (requestId) {
       const cached = sessionStore.getIdempotent<{ accepted: boolean; delivery: string; deduplicated?: boolean }>(requestId);
       if (cached) return { ...cached, deduplicated: true };
     }
 
-    // 运行中 → 进入 Pi 双队列（Steer 纠偏 / Follow-up 排队）
     if (this.runs.has(id)) {
       const delivery: PromptMode = mode ?? 'steer';
       const item: QueuedPrompt = { id: `q-${randomUUID().slice(0, 8)}`, mode: delivery, content };
@@ -106,32 +172,52 @@ class SessionRuntime {
       return res;
     }
 
+    const res = this.startRun(id, content, 'prompt', false, requestId);
+    if (requestId) sessionStore.saveIdempotent(requestId, id, res);
+    return res;
+  }
+
+  private startRun(
+    id: string,
+    content: string,
+    deliveryMode: DeliveryMode,
+    notifyOnFinish: boolean,
+    requestId?: string,
+  ) {
     const token = sessionStore.acquireLock(id, this.owner);
-    if (token === null) throw new Error('当前会话正被其他进程占用，请稍后重试');
+    if (token === null) throw new Error('当前会话正忙，请稍后再试');
 
     const detail = sessionStore.getDetail(id);
-    const isFirstTurn = Boolean(detail && detail.messages.length === 0);
+    const agent = sessionStore.getAgent(detail?.agentId || 'dabai');
+    const isDefaultAgent = !agent || agent.isDefault;
+    const isFirstTurn = Boolean(isDefaultAgent && detail && detail.messages.length === 0);
+
     if (isFirstTurn && detail?.title === '新对话') {
       sessionStore.setTitle(id, content.slice(0, 18));
     }
 
-    sessionStore.addMessage(id, { id: `m-${randomUUID().slice(0, 8)}`, role: 'user', content, deliveryMode: 'prompt' });
+    sessionStore.addMessage(id, { id: `m-${randomUUID().slice(0, 8)}`, role: 'user', content, deliveryMode });
     const runId = `run-${randomUUID().slice(0, 8)}`;
-    sessionStore.checkpoint(id, runId, 'running', token, '启动 Pi Agent Loop', { requestId });
+    sessionStore.checkpoint(id, runId, 'running', token, deliveryMode === 'scheduled' ? '定时主动触发执行' : '启动 Pi Agent Loop', {
+      requestId,
+      agentId: agent?.id ?? 'dabai',
+    });
 
     const active: ActiveRun = { abort: new AbortController(), liveText: new Map() };
     this.runs.set(id, active);
     this.pushSession(id);
+    this.emitGlobal({ type: 'agents_changed' });
 
-    const res = { accepted: true, delivery: 'prompt' as const };
-    if (requestId) sessionStore.saveIdempotent(requestId, id, res);
-
-    void this.runLoop(id, runId, token, active, content, isFirstTurn);
-    return res;
+    void this.runLoop(id, runId, token, active, content, isFirstTurn, agent, notifyOnFinish);
+    return { accepted: true, delivery: deliveryMode };
   }
 
   private emit(id: string, event: AgentEvent) {
     for (const fn of this.listeners.get(id) ?? []) fn(event);
+  }
+
+  private emitGlobal(event: GlobalEvent) {
+    for (const fn of this.globalListeners) fn(event);
   }
 
   private pushSession(id: string) {
@@ -161,9 +247,17 @@ class SessionRuntime {
     active: ActiveRun,
     initialUserText: string,
     isFirstTurn: boolean,
+    agent: AgentProfile | null,
+    notifyOnFinish: boolean,
   ) {
     const detail = sessionStore.getDetail(id);
-    const systemPrompt = `${BASE_SYSTEM_PROMPT}\n\n${buildMemoryPrompt()}`;
+    const rolePrompt = agent?.systemPrompt || '你是 Dabai（大白），简洁、可靠、务实的个人 AI 助手。';
+    const systemPrompt = `${rolePrompt}\n\n${buildMemoryPrompt()}`;
+
+    // 按角色工具白名单过滤能力（L4 Manifest 隔离）
+    const allowedSet = agent?.allowedTools?.length ? new Set(agent.allowedTools) : null;
+    const roleTools = allowedSet ? tools.filter((t) => allowedSet.has(t.name)) : tools;
+
     const wire: WireMessage[] = [
       { role: 'system', content: systemPrompt },
       ...(detail?.messages ?? []).filter((m) => m.content).map((m) => ({ role: m.role, content: m.content })),
@@ -198,7 +292,7 @@ class SessionRuntime {
           let text = '';
           const llm = await streamLLM({
             messages: wire,
-            tools,
+            tools: roleTools,
             sessionId: id,
             signal: active.abort.signal,
             onDelta: (chunk) => {
@@ -238,12 +332,12 @@ class SessionRuntime {
           for (const tc of llm.toolCalls) {
             if (active.abort.signal.aborted) throw new DOMException('Aborted', 'AbortError');
             const def = toolMap.get(tc.name);
+            const permitted = Boolean(def && (!allowedSet || allowedSet.has(tc.name)));
             const riskTier = def?.riskTier ?? 'L0';
             const rec: ToolCallRecord = { id: tc.id, name: tc.name, riskTier, args: tc.args, status: 'running' };
             records.push(rec);
             sessionStore.updateMessage(msgId, text, 'streaming', records);
 
-            // Pi Durable Effect Sandwich（上层）：执行前先落盘 tool_intent 检查点
             sessionStore.checkpoint(id, runId, 'running', token, `准备执行 ${tc.name} [${riskTier}]`, {
               kind: 'tool_intent',
               toolCallId: tc.id,
@@ -255,8 +349,16 @@ class SessionRuntime {
 
             const t0 = Date.now();
             try {
-              rec.result = def ? await def.execute(tc.args, { sessionId: id }) : `未知工具：${tc.name}`;
-              rec.status = def ? 'success' : 'error';
+              if (!def) {
+                rec.result = `未知工具：${tc.name}`;
+                rec.status = 'error';
+              } else if (!permitted) {
+                rec.result = `当前角色无权调用工具：${tc.name}`;
+                rec.status = 'error';
+              } else {
+                rec.result = await def.execute(tc.args, { sessionId: id });
+                rec.status = 'success';
+              }
             } catch (e) {
               rec.status = 'error';
               rec.result = e instanceof Error ? e.message : '工具执行失败';
@@ -266,7 +368,6 @@ class SessionRuntime {
             sessionStore.updateMessage(msgId, text, 'streaming', records);
             wire.push({ role: 'tool', tool_call_id: tc.id, content: rec.result });
 
-            // Pi Durable Effect Sandwich（下层）：执行后落盘 tool_result 检查点闭合
             sessionStore.checkpoint(id, runId, 'running', token, `完成工具 ${tc.name} (${rec.status})`, {
               kind: 'tool_result',
               toolCallId: tc.id,
@@ -303,8 +404,25 @@ class SessionRuntime {
       this.runs.delete(id);
       this.pushSession(id);
 
-      // 后台非阻塞任务（Alma 快小模型起标题 + MemOS/混元异步记忆反思）
-      void this.postRunTasks(id, isFirstTurn, initialUserText, lastUserText, lastAssistantText);
+      // 若是定时/主动触发的专项角色，累加未读数并向所有在线端推全局桌面提醒
+      if (notifyOnFinish && agent && !agent.isDefault && lastAssistantText) {
+        const hasActiveViewer = (this.listeners.get(id)?.size ?? 0) > 0;
+        if (!hasActiveViewer) {
+          sessionStore.incrementAgentUnread(agent.id);
+        }
+        this.emitGlobal({
+          type: 'agent_notification',
+          agentId: agent.id,
+          agentName: agent.name,
+          avatar: agent.avatar,
+          sessionId: id,
+          preview: lastAssistantText.replace(/\s+/g, ' ').slice(0, 90),
+          createdAt: new Date().toISOString(),
+        });
+      }
+      this.emitGlobal({ type: 'agents_changed' });
+
+      void this.postRunTasks(id, isFirstTurn, initialUserText, lastUserText, lastAssistantText, notifyOnFinish);
     } catch (err) {
       const aborted = active.abort.signal.aborted;
       const errMsg = err instanceof Error ? err.message : '执行失败';
@@ -323,6 +441,7 @@ class SessionRuntime {
       this.runs.delete(id);
       if (!aborted) this.emit(id, { type: 'error', sessionId: id, message: errMsg });
       this.pushSession(id);
+      this.emitGlobal({ type: 'agents_changed' });
     }
   }
 
@@ -332,6 +451,7 @@ class SessionRuntime {
     initialUserText: string,
     lastUserText: string,
     lastAssistantText: string,
+    isScheduled: boolean,
   ): Promise<void> {
     if (isFirstTurn) {
       const smartTitle = await generateSmartTitle(initialUserText);
@@ -340,7 +460,7 @@ class SessionRuntime {
         this.pushSession(sessionId);
       }
     }
-    if (lastAssistantText) {
+    if (!isScheduled && lastAssistantText) {
       await reflectAfterTurn(lastUserText, lastAssistantText);
     }
   }

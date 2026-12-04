@@ -4,13 +4,16 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
   Copy,
   Loader2,
+  Play,
+  Settings,
   Sparkles,
   Square,
   Wrench,
 } from 'lucide-react';
-import type { PromptMode, SessionDetail, ToolCallRecord } from '@dabai/shared';
+import type { AgentProfile, PromptMode, SessionDetail, ToolCallRecord } from '@dabai/shared';
 import { MarkdownContent } from '../components/MarkdownContent';
 import './ChatView.scss';
 
@@ -22,9 +25,12 @@ const QUICK_PROMPTS = [
 
 interface ChatViewProps {
   session: SessionDetail;
+  agent?: AgentProfile | null;
   errorBanner?: string | null;
   onSend: (text: string, mode?: PromptMode) => void;
   onAbort: () => void;
+  onEditAgent?: () => void;
+  onTriggerAgent?: () => void;
 }
 
 function ToolChip({ tool }: { tool: ToolCallRecord }) {
@@ -51,13 +57,29 @@ function ToolChip({ tool }: { tool: ToolCallRecord }) {
   );
 }
 
-export function ChatView({ session, errorBanner, onSend, onAbort }: ChatViewProps) {
+function AssistantAvatar({ agent }: { agent?: AgentProfile | null }) {
+  if (agent && !agent.isDefault) {
+    return <div className="chat__role-avatar">{agent.avatar}</div>;
+  }
+  return <img src="/avatar.jpg" alt="Dabai" className="chat__avatar" />;
+}
+
+export function ChatView({
+  session,
+  agent,
+  errorBanner,
+  onSend,
+  onAbort,
+  onEditAgent,
+  onTriggerAgent,
+}: ChatViewProps) {
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<PromptMode>('steer');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  const isRole = Boolean(agent && !agent.isDefault);
   const isRunning = session.status === 'running';
   const lastMsg = session.messages[session.messages.length - 1];
 
@@ -91,6 +113,12 @@ export function ChatView({ session, errorBanner, onSend, onAbort }: ChatViewProp
     setTimeout(() => setCopiedId((p) => (p === id ? null : p)), 1500);
   };
 
+  const scheduleLabel = agent?.schedule?.enabled
+    ? agent.schedule.repeat === 'interval'
+      ? `每 ${agent.schedule.intervalMinutes || 60} 分钟自动发消息`
+      : `${agent.schedule.repeat === 'weekdays' ? '工作日' : '每天'} ${agent.schedule.time} 自动发消息`
+    : '未开启定时提醒';
+
   const isEmpty = session.messages.length === 0;
   const showThinking =
     isRunning &&
@@ -102,35 +130,100 @@ export function ChatView({ session, errorBanner, onSend, onAbort }: ChatViewProp
 
       <div className="chat__stream">
         <div className="chat__inner">
+          {/* 专项角色顶部名片条 */}
+          {isRole && agent && (
+            <div className="chat__role-banner">
+              <div className="chat__role-banner-left">
+                <div className="chat__role-banner-icon">{agent.avatar}</div>
+                <div className="chat__role-banner-meta">
+                  <div className="chat__role-banner-name">{agent.name}</div>
+                  <div className="chat__role-banner-sub">
+                    <span>{agent.tagline || '专职助手'}</span>
+                    <span className="chat__role-banner-dot">·</span>
+                    <span className="chat__role-banner-sched">
+                      <Clock size={11} />
+                      {scheduleLabel}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="chat__role-banner-actions">
+                {onTriggerAgent && (
+                  <button
+                    type="button"
+                    disabled={isRunning}
+                    onClick={onTriggerAgent}
+                    className="chat__role-btn chat__role-btn--primary"
+                  >
+                    <Play size={12} /> 立即试跑
+                  </button>
+                )}
+                {onEditAgent && (
+                  <button type="button" onClick={onEditAgent} className="chat__role-btn">
+                    <Settings size={13} /> 配置
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {isEmpty ? (
             <div className="chat__empty">
-              <div className="chat__hero-wrap">
-                <img src="/avatar.jpg" alt="Dabai" className="chat__hero-avatar" />
-              </div>
-              <h1 className="chat__greeting">你好，今天想处理点什么？</h1>
-              <p className="chat__subtitle">我是 Dabai，对话已落盘本地 SQLite，运行中也可随时插话。</p>
-              <div className="chat__prompts">
-                {QUICK_PROMPTS.map((item) => (
-                  <button key={item.title} type="button" onClick={() => submit(item.prompt)} className="chat__prompt">
-                    <div className="chat__prompt-top">
-                      <span>{item.title}</span>
-                      <Sparkles size={13} />
-                    </div>
-                    <p>{item.desc}</p>
-                  </button>
-                ))}
-              </div>
+              {isRole && agent ? (
+                <>
+                  <div className="chat__hero-role">{agent.avatar}</div>
+                  <h1 className="chat__greeting">{agent.name}</h1>
+                  <p className="chat__subtitle">
+                    {agent.tagline || '这是一个专为单一任务定制的专项助手。'}
+                  </p>
+                  {onTriggerAgent && (
+                    <button
+                      type="button"
+                      disabled={isRunning}
+                      onClick={onTriggerAgent}
+                      className="chat__role-cta"
+                    >
+                      <Play size={14} /> 立即试跑一次，看看它怎么给你发消息
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="chat__hero-wrap">
+                    <img src="/avatar.jpg" alt="Dabai" className="chat__hero-avatar" />
+                  </div>
+                  <h1 className="chat__greeting">你好，今天想处理点什么？</h1>
+                  <p className="chat__subtitle">我是大白，你的主力个人助手，随时直接发消息。</p>
+                  <div className="chat__prompts">
+                    {QUICK_PROMPTS.map((item) => (
+                      <button key={item.title} type="button" onClick={() => submit(item.prompt)} className="chat__prompt">
+                        <div className="chat__prompt-top">
+                          <span>{item.title}</span>
+                          <Sparkles size={13} />
+                        </div>
+                        <p>{item.desc}</p>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           ) : (
             <div className="chat__messages">
               {session.messages.map((msg, idx) => {
                 if (msg.role === 'user') {
+                  const tagText =
+                    msg.deliveryMode === 'steer'
+                      ? 'Steer'
+                      : msg.deliveryMode === 'follow_up'
+                        ? 'Follow-up'
+                        : msg.deliveryMode === 'scheduled'
+                          ? '⏰ 定时触发'
+                          : null;
                   return (
                     <div key={msg.id} className="chat__row chat__row--user">
                       <div className="chat__user-bubble">
-                        {msg.deliveryMode && msg.deliveryMode !== 'prompt' && (
-                          <span className="chat__tag">{msg.deliveryMode === 'steer' ? 'Steer' : 'Follow-up'}</span>
-                        )}
+                        {tagText && <span className="chat__tag">{tagText}</span>}
                         {msg.content}
                       </div>
                     </div>
@@ -140,7 +233,7 @@ export function ChatView({ session, errorBanner, onSend, onAbort }: ChatViewProp
                 const streaming = isRunning && idx === session.messages.length - 1 && msg.content.length > 0;
                 return (
                   <div key={msg.id} className="chat__row chat__row--assistant">
-                    <img src="/avatar.jpg" alt="Dabai" className="chat__avatar" />
+                    <AssistantAvatar agent={agent} />
                     <div className="chat__body">
                       {msg.toolCalls?.length ? (
                         <div className="chat__tools">
@@ -162,7 +255,7 @@ export function ChatView({ session, errorBanner, onSend, onAbort }: ChatViewProp
 
               {showThinking && (
                 <div className="chat__row chat__row--assistant">
-                  <img src="/avatar.jpg" alt="Dabai" className="chat__avatar" />
+                  <AssistantAvatar agent={agent} />
                   <div className="chat__thinking"><span /><span /><span /></div>
                 </div>
               )}
@@ -206,7 +299,15 @@ export function ChatView({ session, errorBanner, onSend, onAbort }: ChatViewProp
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={onKeyDown}
-              placeholder={isRunning ? (mode === 'steer' ? '输入纠偏指令，本步后立刻生效...' : '输入排队任务，本轮完成后执行...') : '给 Dabai 发消息...'}
+              placeholder={
+                isRunning
+                  ? mode === 'steer'
+                    ? '输入纠偏指令，本步后立刻生效...'
+                    : '输入排队任务，本轮完成后执行...'
+                  : isRole && agent
+                    ? `给「${agent.name}」发消息...`
+                    : '给大白发消息...'
+              }
               className="chat__input"
             />
             {isRunning && (

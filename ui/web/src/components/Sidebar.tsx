@@ -1,20 +1,43 @@
 import { useEffect } from 'react';
-import { MessageSquare, SquarePen, Trash2, X } from 'lucide-react';
+import { MessageSquare, Plus, Settings, SquarePen, Trash2, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import type { SessionSummary } from '@dabai/shared';
+import type { AgentProfile, SessionSummary } from '@dabai/shared';
 import './Sidebar.scss';
 
 interface SidebarProps {
+  agents: AgentProfile[];
   sessions: SessionSummary[];
   activeId?: string;
   open: boolean;
   onClose: () => void;
   onCreate: () => void;
   onDelete: (id: string) => void;
+  onOpenNewAgent: () => void;
+  onEditAgent: (agent: AgentProfile) => void;
 }
 
-export function Sidebar({ sessions, activeId, open, onClose, onCreate, onDelete }: SidebarProps) {
+function formatScheduleTag(agent: AgentProfile): string | null {
+  const s = agent.schedule;
+  if (!s?.enabled) return null;
+  if (s.repeat === 'interval') return `每 ${s.intervalMinutes || 60} 分钟`;
+  return `${s.repeat === 'weekdays' ? '工作日' : '每天'} ${s.time}`;
+}
+
+export function Sidebar({
+  agents,
+  sessions,
+  activeId,
+  open,
+  onClose,
+  onCreate,
+  onDelete,
+  onOpenNewAgent,
+  onEditAgent,
+}: SidebarProps) {
   const navigate = useNavigate();
+  const customAgents = agents.filter((a) => !a.isDefault);
+  const dabaiSessions = sessions.filter((s) => !s.agentId || s.agentId === 'dabai');
+  const sessionStatusMap = new Map(sessions.map((s) => [s.id, s.status]));
   const runningCount = sessions.filter((s) => s.status === 'running').length;
 
   useEffect(() => {
@@ -41,7 +64,7 @@ export function Sidebar({ sessions, activeId, open, onClose, onCreate, onDelete 
             <img src="/avatar.jpg" alt="Dabai" className="sidebar__logo" />
             <div className="sidebar__brand-text">
               <span className="sidebar__name">Dabai</span>
-              <span className="sidebar__tag">Personal Agent</span>
+              <span className="sidebar__tag">主力个人助手</span>
             </div>
           </div>
           <button
@@ -57,47 +80,118 @@ export function Sidebar({ sessions, activeId, open, onClose, onCreate, onDelete 
         <div className="sidebar__actions">
           <button type="button" onClick={onCreate} className="sidebar__new">
             <SquarePen size={15} />
-            <span>新建对话</span>
+            <span>和大白新聊</span>
           </button>
         </div>
 
-        <div className="sidebar__section-title">最近对话</div>
-
         <nav className="sidebar__nav">
-          {sessions.map((session) => {
-            const active = session.id === activeId;
-            const isRunning = session.status === 'running';
-            return (
-              <div
-                key={session.id}
-                onClick={() => handleSelect(session.id)}
-                className={`sidebar__item${active ? ' sidebar__item--active' : ''}`}
-              >
-                <div className="sidebar__label">
-                  {isRunning ? (
-                    <span className="sidebar__running-dot" title="后台运行中" />
-                  ) : (
-                    <MessageSquare size={14} className="sidebar__item-icon" />
-                  )}
-                  <span>{session.title}</span>
-                </div>
-                {sessions.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDelete(session.id);
-                    }}
-                    className="sidebar__delete"
-                    title="删除对话"
-                    aria-label="删除对话"
+          {/* 专项助手分区 */}
+          <div className="sidebar__section-head">
+            <span>专项助手</span>
+            <button
+              type="button"
+              onClick={onOpenNewAgent}
+              className="sidebar__section-add"
+              title="新建专项助手"
+              aria-label="新建专项助手"
+            >
+              <Plus size={14} />
+            </button>
+          </div>
+
+          {customAgents.length === 0 ? (
+            <button type="button" onClick={onOpenNewAgent} className="sidebar__empty-role">
+              + 添加一个专项角色（如早 9 点闹钟）
+            </button>
+          ) : (
+            <div className="sidebar__group">
+              {customAgents.map((agent) => {
+                const sid = agent.sessionId;
+                const active = Boolean(sid && sid === activeId);
+                const isRunning = sid ? sessionStatusMap.get(sid) === 'running' : false;
+                const scheduleText = formatScheduleTag(agent);
+
+                return (
+                  <div
+                    key={agent.id}
+                    onClick={() => sid && handleSelect(sid)}
+                    className={`sidebar__role${active ? ' sidebar__role--active' : ''}`}
                   >
-                    <Trash2 size={13} />
-                  </button>
-                )}
-              </div>
-            );
-          })}
+                    <div className="sidebar__role-avatar">{agent.avatar}</div>
+                    <div className="sidebar__role-info">
+                      <div className="sidebar__role-name">{agent.name}</div>
+                      {scheduleText ? (
+                        <div className="sidebar__role-sub">{scheduleText}</div>
+                      ) : agent.tagline ? (
+                        <div className="sidebar__role-sub">{agent.tagline}</div>
+                      ) : null}
+                    </div>
+                    <div className="sidebar__role-right">
+                      {isRunning ? (
+                        <span className="sidebar__running-dot" title="后台运行中" />
+                      ) : agent.unreadCount > 0 ? (
+                        <span className="sidebar__unread">{agent.unreadCount}</span>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onEditAgent(agent);
+                        }}
+                        className="sidebar__role-edit"
+                        title="配置角色"
+                        aria-label="配置角色"
+                      >
+                        <Settings size={13} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 主力大白对话分区 */}
+          <div className="sidebar__section-head sidebar__section-head--spaced">
+            <span>大白对话</span>
+          </div>
+
+          <div className="sidebar__group">
+            {dabaiSessions.map((session) => {
+              const active = session.id === activeId;
+              const isRunning = session.status === 'running';
+              return (
+                <div
+                  key={session.id}
+                  onClick={() => handleSelect(session.id)}
+                  className={`sidebar__item${active ? ' sidebar__item--active' : ''}`}
+                >
+                  <div className="sidebar__label">
+                    {isRunning ? (
+                      <span className="sidebar__running-dot" title="后台运行中" />
+                    ) : (
+                      <MessageSquare size={14} className="sidebar__item-icon" />
+                    )}
+                    <span>{session.title}</span>
+                  </div>
+                  {dabaiSessions.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDelete(session.id);
+                      }}
+                      className="sidebar__delete"
+                      title="删除对话"
+                      aria-label="删除对话"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </nav>
 
         <div className="sidebar__footer">
@@ -110,7 +204,7 @@ export function Sidebar({ sessions, activeId, open, onClose, onCreate, onDelete 
                 {runningCount > 0 ? `正在处理 ${runningCount} 个任务` : 'Dabai 已就绪'}
               </span>
             </div>
-            <span className="sidebar__status-count">{sessions.length} 对话</span>
+            <span className="sidebar__status-count">{customAgents.length} 角色</span>
           </div>
         </div>
       </aside>
