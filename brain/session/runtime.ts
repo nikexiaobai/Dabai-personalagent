@@ -12,7 +12,8 @@ import type {
 } from '@dabai/shared';
 import { generateSmartTitle, reflectAfterTurn } from '../memory/reflect.ts';
 import { buildMemoryPrompt, ensureMemoryStore } from '../memory/store.ts';
-import { getSandboxProvider, toolMap, tools } from '../skills/registry.ts';
+import { getSandboxProvider } from '../skills/providers/sandbox.ts';
+import { toolMap, tools } from '../skills/registry.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { streamLLM, type WireMessage } from './llm.ts';
 

@@ -1,4 +1,4 @@
-import type { AgentTool } from '../skills/registry.ts';
+import type { AgentTool } from '../skills/types.ts';
 import { getLLMConfig } from '../vault/secrets.ts';
 
 export type WireMessage =
