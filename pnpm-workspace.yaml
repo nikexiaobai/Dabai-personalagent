@@ -1,0 +1,9 @@
+packages:
+  - shared
+  - runner
+  - brain
+  - ui/*
+
+allowBuilds:
+  '@parcel/watcher': false
+  esbuild: true

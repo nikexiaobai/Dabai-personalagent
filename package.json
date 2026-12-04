@@ -1,0 +1,12 @@
+{
+  "name": "dabai-personalagent",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @dabai/brain --filter @dabai/ui-web dev",
+    "dev:brain": "pnpm --filter @dabai/brain dev",
+    "dev:web": "pnpm --filter @dabai/ui-web dev",
+    "build:web": "pnpm --filter @dabai/ui-web build",
+    "typecheck": "pnpm --filter @dabai/brain typecheck && pnpm --filter @dabai/ui-web build"
+  }
+}

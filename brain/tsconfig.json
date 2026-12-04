@@ -9,11 +9,7 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "verbatimModuleSyntax": true,
-    "paths": {
-      "@dabai/shared": ["../shared/index.ts"],
-      "@dabai/runner": ["../runner/index.ts"]
-    }
+    "verbatimModuleSyntax": true
   },
   "include": ["**/*.ts"],
   "exclude": ["node_modules"]

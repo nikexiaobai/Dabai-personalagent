@@ -9,6 +9,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@dabai/runner": "workspace:*",
+    "@dabai/shared": "workspace:*",
     "@hono/node-server": "^1.14.1",
     "hono": "^4.7.7"
   },

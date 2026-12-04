@@ -7,6 +7,7 @@
     ".": "./index.ts"
   },
   "dependencies": {
+    "@dabai/shared": "workspace:*",
     "e2b": "^1.5.1"
   }
 }
