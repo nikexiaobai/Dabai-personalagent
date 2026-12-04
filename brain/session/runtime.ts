@@ -50,7 +50,7 @@ function buildLocalControlGuidance(roleTools: AgentTool[]): string {
   }
   if (hasMacDesktop) {
     lines.push(
-      '- 桌面软件操控使用 `mcp__mac_desktop__*` 工具：先通过 `app` / `window` / `see` / `inspect_ui` 了解当前窗口与元素；需要直接看屏幕画面时调用 `image` 并设置 `format: "data"`（建议 `max_dimension: 1280`）。',
+      '- 桌面软件操控使用 `mcp__mac_desktop__*` 工具：先通过 `app` / `window` / `see` / `inspect_ui` 了解当前窗口与元素；启动或切到前台应用（launch/open/switch/focus）时按工具参数显式传 `foreground: true`；需要直接看屏幕画面时调用 `image` 并设置 `format: "data"`（建议 `max_dimension: 1280`）。',
       '- 若工具提示缺少 macOS「辅助功能（Accessibility）」或「屏幕录制（Screen Recording）」权限，立即明确告知用户在「系统设置 → 隐私与安全性」勾选授权，不要盲目重试。',
     );
   }
