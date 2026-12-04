@@ -32,7 +32,7 @@ import {
   type WireMessage,
 } from './llm.ts';
 
-const MAX_TURNS = 16;
+const MAX_TURNS = 24;
 const MAX_TURN_VISION_IMAGES = 2;
 const LOCK_HEARTBEAT_MS = 20_000;
 const SANDBOX_IDLE_PAUSE_MS = 5 * 60_000;
@@ -50,7 +50,8 @@ function buildLocalControlGuidance(roleTools: AgentTool[]): string {
   }
   if (hasMacDesktop) {
     lines.push(
-      '- 桌面软件操控使用 `mcp__mac_desktop__*` 工具：先通过 `app` / `window` / `see` / `inspect_ui` 了解当前窗口与元素；启动或切到前台应用（launch/open/switch/focus）时按工具参数显式传 `foreground: true`；需要直接看屏幕画面时调用 `image` 并设置 `format: "data"`（建议 `max_dimension: 1280`）。',
+      '- 桌面软件操控使用 `mcp__mac_desktop__*` 工具：先通过 `app` / `window` / `see` / `inspect_ui` 了解当前窗口与元素；调用 `app`（launch/open/switch/focus）、`click`、`type`、`press` 执行前台操作时请显式传 `foreground: true`（避免后台投递报 unconfirmed）；需要直接看屏幕画面时调用 `image` 并设置 `format: "data"`（建议 `max_dimension: 1280`）。',
+      '- 连续点击或输入多个已知元素时可高效连贯执行，不必每点一下就重新 `inspect_ui`，在关键节点或操作完成后再检查界面确认最终结果。',
       '- 若工具提示缺少 macOS「辅助功能（Accessibility）」或「屏幕录制（Screen Recording）」权限，立即明确告知用户在「系统设置 → 隐私与安全性」勾选授权，不要盲目重试。',
     );
   }
@@ -560,7 +561,9 @@ class SessionRuntime {
 
     try {
       let turn = 0;
+      let completedNaturally = false;
       outer: while (true) {
+        completedNaturally = false;
         while (turn < MAX_TURNS) {
           if (active.abort.signal.aborted) throw new DOMException('Aborted', 'AbortError');
           turn += 1;
@@ -585,6 +588,7 @@ class SessionRuntime {
           });
 
           if (llm.toolCalls.length === 0) {
+            completedNaturally = true;
             lastAssistantText = text;
             active.liveText.delete(msgId);
             sessionStore.updateMessage(msgId, text, 'done');
@@ -594,6 +598,7 @@ class SessionRuntime {
 
             const steers = this.takeQueue(id, 'steer');
             if (steers.length > 0) {
+              completedNaturally = false;
               injectQueued(steers);
               continue;
             }
@@ -759,6 +764,38 @@ class SessionRuntime {
           continue outer;
         }
         break;
+      }
+
+      // 若达到单次最大工具轮次仍未输出总结，强制追加一轮纯文本收尾汇报，避免静默中断
+      if (!completedNaturally && !active.abort.signal.aborted) {
+        sessionStore.renewLock(id, this.owner, token);
+        wire.push({
+          role: 'user',
+          content: `[系统提示] 本轮已达到最大连续执行步数上限（${MAX_TURNS} 步）。请不再调用工具，直接用简洁中文向用户汇报目前已完成的进度和结果；如果任务尚未全部做完，说明还差哪一步，并提示用户回复「继续」即可接着执行。`,
+        });
+        const wrapMsgId = `m-a-${randomUUID().slice(0, 8)}`;
+        sessionStore.addMessage(id, { id: wrapMsgId, role: 'assistant', content: '', status: 'streaming' });
+        active.liveText.set(wrapMsgId, '');
+        this.pushSession(id);
+
+        let wrapText = '';
+        await streamLLM({
+          messages: wire,
+          tools: [],
+          sessionId: id,
+          signal: active.abort.signal,
+          onDelta: (chunk) => {
+            wrapText += chunk;
+            active.liveText.set(wrapMsgId, wrapText);
+            this.emit(id, { type: 'delta', sessionId: id, messageId: wrapMsgId, text: chunk });
+          },
+        });
+        lastAssistantText =
+          wrapText.trim() || `本轮已执行满 ${MAX_TURNS} 步并暂停，回复「继续」我可以接着完成剩余操作。`;
+        active.liveText.delete(wrapMsgId);
+        sessionStore.updateMessage(wrapMsgId, lastAssistantText, 'done');
+        sessionStore.checkpoint(id, runId, 'running', token, `达到步数上限 (${MAX_TURNS})，输出收尾汇报`);
+        this.pushSession(id);
       }
 
       sessionStore.checkpoint(id, runId, 'completed', token, '运行完成并释放写锁');

@@ -6,7 +6,7 @@
       "enabled": false,
       "transport": "stdio",
       "command": "npx",
-      "args": ["-y", "@steipete/peekaboo", "mcp", "--allow-foreground"],
+      "args": ["-y", "@steipete/peekaboo", "mcp", "--allow-foreground", "--input-strategy", "synthFirst"],
       "defaultRiskTier": "L2",
       "readOnlyTools": ["permissions", "see", "image", "inspect_ui", "sleep", "verify_state"],
       "approvalTools": ["clipboard"],
