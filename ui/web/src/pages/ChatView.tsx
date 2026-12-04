@@ -15,15 +15,18 @@ import {
 } from 'lucide-react';
 import type { AgentProfile, PromptMode, SessionDetail, ToolCallRecord } from '@dabai/shared';
 import { AgentAvatar, type AgentAvatarState } from '../components/AgentAvatar';
+import { AssistantScene, type AssistantSceneState } from '../components/AssistantScene';
 import { MarkdownContent } from '../components/MarkdownContent';
 import './ChatView.scss';
 
+const READ_TOOLS = new Set(['memory_search', 'memory_read', 'read_workspace_file', 'list_workspace_files']);
+
 const LIVE_STATE_LABEL: Partial<Record<AgentAvatarState, string>> = {
   listening: '正在倾听...',
-  thinking: '正在思考...',
-  working: '正在处理任务...',
-  speaking: '正在回复...',
-  celebrate: '完成啦',
+  thinking: '敲键盘中...',
+  working: '处理任务中...',
+  speaking: '敲字回复中...',
+  celebrate: '搞定啦',
 };
 
 const QUICK_PROMPTS = [
@@ -109,9 +112,11 @@ export function ChatView({
   const isRole = Boolean(agent && !agent.isDefault);
   const isRunning = session.status === 'running';
   const lastMsg = session.messages[session.messages.length - 1];
-  const hasRunningTool = Boolean(
-    isRunning && lastMsg?.role === 'assistant' && lastMsg.toolCalls?.some((t) => t.status === 'running'),
-  );
+  const runningTool =
+    isRunning && lastMsg?.role === 'assistant'
+      ? lastMsg.toolCalls?.find((t) => t.status === 'running')
+      : undefined;
+  const hasRunningTool = Boolean(runningTool);
   const isStreamingText = Boolean(
     isRunning && lastMsg?.role === 'assistant' && lastMsg.content.length > 0 && !hasRunningTool,
   );
@@ -121,7 +126,7 @@ export function ChatView({
     prevRunningRef.current = isRunning;
     if (wasRunning && !isRunning && lastMsg?.role === 'assistant' && lastMsg.content.length > 0) {
       setJustFinished(true);
-      const timer = window.setTimeout(() => setJustFinished(false), 1600);
+      const timer = window.setTimeout(() => setJustFinished(false), 2200);
       return () => window.clearTimeout(timer);
     }
   }, [isRunning, lastMsg?.id, lastMsg?.role, lastMsg?.content.length]);
@@ -137,6 +142,34 @@ export function ChatView({
           : input.trim().length > 0
             ? 'listening'
             : 'idle';
+
+  const liveSceneState: AssistantSceneState = runningTool
+    ? READ_TOOLS.has(runningTool.name)
+      ? 'reading'
+      : 'typing'
+    : isRunning
+      ? 'typing'
+      : justFinished
+        ? 'celebrate'
+        : input.trim().length > 0
+          ? 'listening'
+          : 'idle';
+
+  const liveSceneCaption = runningTool
+    ? runningTool.name === 'sandbox_exec'
+      ? '正在电脑前敲代码并在云沙箱运行'
+      : runningTool.name.startsWith('memory_')
+        ? '正在翻阅长期记忆资料'
+        : READ_TOOLS.has(runningTool.name)
+          ? '正在查阅项目文件'
+          : '正在电脑前调用工具处理'
+    : isStreamingText
+      ? '正在电脑前敲字回复你'
+      : isRunning
+        ? '正在电脑前敲键盘处理中'
+        : justFinished
+          ? '搞定啦！'
+          : '正在认真听你输入';
 
   const liveStateLabel = LIVE_STATE_LABEL[liveAvatarState];
   const lastAssistantIdx = (() => {
@@ -183,9 +216,7 @@ export function ChatView({
     : '未开启定时提醒';
 
   const isEmpty = session.messages.length === 0;
-  const showThinking =
-    isRunning &&
-    (lastMsg?.role !== 'assistant' || (!lastMsg.content && !lastMsg.toolCalls?.length));
+  const showLiveStage = isRunning || justFinished;
 
   return (
     <main className="chat">
@@ -247,11 +278,11 @@ export function ChatView({
             <div className="chat__empty">
               {isRole && agent ? (
                 <>
-                  <AgentAvatar
+                  <AssistantScene
                     avatar={agent.avatar}
                     name={agent.name}
-                    size="xl"
-                    state={liveAvatarState}
+                    state={liveSceneState}
+                    size="lg"
                     interactive
                   />
                   <h1 className="chat__greeting">{agent.name}</h1>
@@ -271,15 +302,13 @@ export function ChatView({
                 </>
               ) : (
                 <>
-                  <div className="chat__hero-wrap">
-                    <AgentAvatar
-                      avatar="dabai"
-                      name="大白"
-                      size="xl"
-                      state={liveAvatarState}
-                      interactive
-                    />
-                  </div>
+                  <AssistantScene
+                    avatar="dabai"
+                    name="大白"
+                    state={liveSceneState}
+                    size="lg"
+                    interactive
+                  />
                   <h1 className="chat__greeting">你好，今天想处理点什么？</h1>
                   <p className="chat__subtitle">
                     {liveStateLabel || '我是大白，你的主力个人助手，随时直接发消息。'}
@@ -355,14 +384,29 @@ export function ChatView({
                 );
               })}
 
-              {showThinking && (
-                <div className="chat__row chat__row--assistant">
-                  <AssistantAvatar
-                    agent={agent}
-                    state={hasRunningTool ? 'working' : 'thinking'}
-                    animated
+              {showLiveStage && (
+                <div className={`chat__live-stage chat__live-stage--${liveSceneState}`}>
+                  <AssistantScene
+                    avatar={agent?.avatar ?? 'dabai'}
+                    name={agent?.name ?? '大白'}
+                    state={liveSceneState}
+                    size="md"
+                    interactive
                   />
-                  <div className="chat__thinking"><span /><span /><span /></div>
+                  <div className="chat__live-stage-info">
+                    <div className="chat__live-stage-title">
+                      <span>{agent?.name ?? '大白'}</span>
+                      <span className="chat__live-stage-dot">·</span>
+                      <span>{liveSceneCaption}</span>
+                    </div>
+                    <div className="chat__live-stage-sub">
+                      {liveSceneState === 'reading'
+                        ? '正在检索相关记忆与上下文线索'
+                        : liveSceneState === 'celebrate'
+                          ? '这一轮已经整理完成，随时可以继续追问'
+                          : '运行中可随时在下方输入纠偏或排队下一条任务'}
+                    </div>
+                  </div>
                 </div>
               )}
               <div ref={bottomRef} />

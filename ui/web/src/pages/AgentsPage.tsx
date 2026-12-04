@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { Clock, MessageSquare, Play, Plus, Settings2 } from 'lucide-react';
 import type { AgentProfile } from '@dabai/shared';
-import { AgentAvatar } from '../components/AgentAvatar';
+import { AssistantScene, type AssistantSceneState } from '../components/AssistantScene';
 import './AgentsPage.scss';
 
 interface AgentsPageProps {
@@ -32,6 +33,8 @@ export function AgentsPage({
   onTrigger,
   onOpenChat,
 }: AgentsPageProps) {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
   return (
     <main className="agents-page">
       <div className="agents-page__inner">
@@ -53,15 +56,27 @@ export function AgentsPage({
           {agents.map((agent) => {
             const scheduleText = formatSchedule(agent);
             const isRunning = Boolean(runningAgentIds?.has(agent.id));
+            const sceneState: AssistantSceneState = isRunning
+              ? 'typing'
+              : hoveredId === agent.id
+                ? 'typing'
+                : agent.unreadCount > 0
+                  ? 'celebrate'
+                  : 'idle';
             return (
-              <article key={agent.id} className="agents-page__card">
+              <article
+                key={agent.id}
+                className="agents-page__card"
+                onMouseEnter={() => setHoveredId(agent.id)}
+                onMouseLeave={() => setHoveredId((cur) => (cur === agent.id ? null : cur))}
+              >
                 <div className="agents-page__card-head">
                   <div className="agents-page__identity">
-                    <AgentAvatar
+                    <AssistantScene
                       avatar={agent.avatar}
                       name={agent.name}
-                      size="lg"
-                      state={isRunning ? 'working' : agent.unreadCount > 0 ? 'celebrate' : 'idle'}
+                      size="sm"
+                      state={sceneState}
                       interactive
                     />
                     <div>

@@ -9,14 +9,16 @@ import {
   type ScheduleRepeat,
   type UpsertAgentRequest,
 } from '@dabai/shared';
-import { AgentAvatar, type AgentAvatarState } from './AgentAvatar';
+import { AgentAvatar } from './AgentAvatar';
+import { AssistantScene, type AssistantSceneState } from './AssistantScene';
 import './AgentModal.scss';
 
-const PREVIEW_STATES: Array<{ state: AgentAvatarState; label: string }> = [
-  { state: 'idle', label: '待机' },
+const PREVIEW_STATES: Array<{ state: AssistantSceneState; label: string }> = [
+  { state: 'typing', label: '敲键盘' },
+  { state: 'reading', label: '查资料' },
+  { state: 'idle', label: '喝咖啡' },
   { state: 'listening', label: '倾听' },
-  { state: 'thinking', label: '思考' },
-  { state: 'speaking', label: '说话' },
+  { state: 'speaking', label: '回复中' },
   { state: 'celebrate', label: '欢呼' },
 ];
 
@@ -135,12 +137,12 @@ export function AgentModal({
   const [intervalMinutes, setIntervalMinutes] = useState(30);
   const [schedulePrompt, setSchedulePrompt] = useState('');
   const [saving, setSaving] = useState(false);
-  const [previewState, setPreviewState] = useState<AgentAvatarState>('idle');
+  const [previewState, setPreviewState] = useState<AssistantSceneState>('typing');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    setPreviewState('idle');
+    setPreviewState('typing');
     if (editing) {
       setName(editing.name);
       setTagline(editing.tagline);
@@ -255,19 +257,19 @@ export function AgentModal({
           )}
 
           <div className="agent-modal__field">
-            <label>助手形象与动态预览</label>
+            <label>助手形象与动态场景预览</label>
             <div className="agent-modal__stage">
-              <AgentAvatar
+              <AssistantScene
                 avatar={avatar}
                 name={name || '我的助手'}
-                size="xl"
+                size="md"
                 state={previewState}
                 interactive
               />
               <div className="agent-modal__stage-info">
                 <div className="agent-modal__stage-name">{name.trim() || '给它起个名字'}</div>
                 <div className="agent-modal__stage-sub">
-                  {tagline.trim() || '点击形象或切换下方状态，试看它的实时动画'}
+                  {tagline.trim() || '切换下方场景，试看它在电脑前敲键盘、查资料、喝咖啡等实时动画'}
                 </div>
                 <div className="agent-modal__stage-states">
                   {PREVIEW_STATES.map((item) => (
