@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Navigate, Route, Routes, useMatch, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
+import { Brain, MessageSquare, Wrench } from 'lucide-react';
 import type { PromptMode, SessionDetail, SessionSummary } from '@dabai/shared';
 import {
   abortSession,
@@ -10,9 +11,17 @@ import {
   subscribeSession,
 } from './api/chat';
 import { Sidebar } from './components/Sidebar';
+import { TopNav, type TopNavTab } from './components/TopNav';
 import { ChatView } from './pages/ChatView';
 import { NotFound } from './pages/NotFound';
+import { PlaceholderPage } from './pages/PlaceholderPage';
 import './App.scss';
+
+const NAV_TABS: TopNavTab[] = [
+  { key: 'chat', label: '对话', icon: <MessageSquare size={14} /> },
+  { key: 'memory', label: '记忆', icon: <Brain size={14} /> },
+  { key: 'tools', label: '工具', icon: <Wrench size={14} /> },
+];
 
 export function App() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -20,9 +29,19 @@ export function App() {
   const [active, setActive] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const lastSessionIdRef = useRef<string | undefined>(undefined);
   const navigate = useNavigate();
+  const location = useLocation();
 
   const activeId = useMatch('/c/:sessionId')?.params.sessionId;
+  if (activeId) lastSessionIdRef.current = activeId;
+
+  const activeTab =
+    location.pathname === '/memory'
+      ? 'memory'
+      : location.pathname === '/tools'
+        ? 'tools'
+        : 'chat';
 
   useEffect(() => {
     listSessions()
@@ -64,8 +83,23 @@ export function App() {
   }, [activeId]);
 
   useEffect(() => {
-    document.title = active ? `${active.title} · Dabai` : 'Dabai · Personal Agent';
-  }, [active]);
+    if (activeTab === 'memory') {
+      document.title = '记忆 · Dabai';
+    } else if (activeTab === 'tools') {
+      document.title = '工具 · Dabai';
+    } else {
+      document.title = active ? `${active.title} · Dabai` : 'Dabai · Personal Agent';
+    }
+  }, [active, activeTab]);
+
+  const handleSelectTab = (key: string) => {
+    if (key === 'chat') {
+      const targetId = lastSessionIdRef.current ?? sessions[0]?.id;
+      navigate(targetId ? `/c/${targetId}` : '/');
+    } else {
+      navigate(`/${key}`);
+    }
+  };
 
   const handleNew = async () => {
     const created = await createSession();
@@ -110,41 +144,69 @@ export function App() {
         onDelete={(id) => void handleDelete(id)}
       />
 
-      <Routes>
-        <Route
-          path="/"
-          element={
-            sessions.length ? (
-              <Navigate to={`/c/${sessions[0].id}`} replace />
-            ) : (
-              <main className="app__loading">{loading ? '正在连接 Dabai Brain...' : error || '暂无会话'}</main>
-            )
-          }
+      <div className="app__main">
+        <TopNav
+          tabs={NAV_TABS}
+          activeKey={activeTab}
+          onSelect={handleSelectTab}
+          onOpenMenu={() => setSidebarOpen(true)}
+          onNewChat={() => void handleNew()}
         />
-        <Route
-          path="/c/:sessionId"
-          element={
-            loading ? (
-              <main className="app__loading">正在加载会话...</main>
-            ) : exists && active && active.id === activeId ? (
-              <ChatView
-                key={active.id}
-                session={active}
-                errorBanner={error}
-                onOpenMenu={() => setSidebarOpen(true)}
-                onNewChat={() => void handleNew()}
-                onSend={(t, m) => void handleSend(t, m)}
-                onAbort={() => activeId && void abortSession(activeId)}
+
+        <Routes>
+          <Route
+            path="/"
+            element={
+              sessions.length ? (
+                <Navigate to={`/c/${sessions[0].id}`} replace />
+              ) : (
+                <main className="app__loading">{loading ? '正在连接 Dabai Brain...' : error || '暂无会话'}</main>
+              )
+            }
+          />
+          <Route
+            path="/c/:sessionId"
+            element={
+              loading ? (
+                <main className="app__loading">正在加载会话...</main>
+              ) : exists && active && active.id === activeId ? (
+                <ChatView
+                  key={active.id}
+                  session={active}
+                  errorBanner={error}
+                  onSend={(t, m) => void handleSend(t, m)}
+                  onAbort={() => activeId && void abortSession(activeId)}
+                />
+              ) : exists ? (
+                <main className="app__loading">正在同步...</main>
+              ) : (
+                <Navigate to="/" replace />
+              )
+            }
+          />
+          <Route
+            path="/memory"
+            element={
+              <PlaceholderPage
+                icon={<Brain size={22} />}
+                title="记忆空间"
+                description="这里将用于浏览和管理 Dabai 的长期记忆与工作区上下文，你可以直接在这个路由下扩展页面。"
               />
-            ) : exists ? (
-              <main className="app__loading">正在同步...</main>
-            ) : (
-              <Navigate to="/" replace />
-            )
-          }
-        />
-        <Route path="*" element={<NotFound />} />
-      </Routes>
+            }
+          />
+          <Route
+            path="/tools"
+            element={
+              <PlaceholderPage
+                icon={<Wrench size={22} />}
+                title="工具与沙箱"
+                description="这里将用于管理内置工具、Skill 与执行沙箱能力，你可以直接在这个路由下扩展页面。"
+              />
+            }
+          />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </div>
     </div>
   );
 }

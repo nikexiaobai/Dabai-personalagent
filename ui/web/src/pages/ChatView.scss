@@ -5,64 +5,8 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   background: $bg-canvas;
-
-  &__topbar {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    min-height: 3.25rem;
-    padding: env(safe-area-inset-top) 1.5rem 0;
-    border-bottom: 1px solid rgba(28, 25, 23, 0.05);
-    background: rgba($bg-canvas, 0.85);
-    backdrop-filter: blur(8px);
-
-    @media (max-width: $bp-mobile) {
-      justify-content: space-between;
-      padding: env(safe-area-inset-top) 0.75rem 0;
-    }
-  }
-
-  &__topbar-btn {
-    display: none;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    color: $ink-secondary;
-    background: transparent;
-    border: none;
-    border-radius: $radius-sm;
-
-    &:active {
-      background: $bg-hover;
-      color: $ink-primary;
-    }
-
-    @media (max-width: $bp-mobile) {
-      display: flex;
-    }
-  }
-
-  &__topbar-title {
-    max-width: 32rem;
-    overflow: hidden;
-    font-size: 0.84rem;
-    font-weight: 500;
-    color: $ink-secondary;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-
-    @media (max-width: $bp-mobile) {
-      flex: 1;
-      text-align: center;
-      font-size: 0.875rem;
-      color: $ink-primary;
-    }
-  }
 
   &__error {
     padding: 0.45rem 1rem;

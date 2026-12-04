@@ -6,10 +6,8 @@ import {
   ChevronRight,
   Copy,
   Loader2,
-  Menu,
   Sparkles,
   Square,
-  SquarePen,
   Wrench,
 } from 'lucide-react';
 import type { PromptMode, SessionDetail, ToolCallRecord } from '@dabai/shared';
@@ -25,8 +23,6 @@ const QUICK_PROMPTS = [
 interface ChatViewProps {
   session: SessionDetail;
   errorBanner?: string | null;
-  onOpenMenu: () => void;
-  onNewChat: () => void;
   onSend: (text: string, mode?: PromptMode) => void;
   onAbort: () => void;
 }
@@ -55,7 +51,7 @@ function ToolChip({ tool }: { tool: ToolCallRecord }) {
   );
 }
 
-export function ChatView({ session, errorBanner, onOpenMenu, onNewChat, onSend, onAbort }: ChatViewProps) {
+export function ChatView({ session, errorBanner, onSend, onAbort }: ChatViewProps) {
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<PromptMode>('steer');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -102,26 +98,6 @@ export function ChatView({ session, errorBanner, onOpenMenu, onNewChat, onSend, 
 
   return (
     <main className="chat">
-      <header className="chat__topbar">
-        <button
-          type="button"
-          onClick={onOpenMenu}
-          className="chat__topbar-btn"
-          aria-label="打开对话列表"
-        >
-          <Menu size={19} />
-        </button>
-        <div className="chat__topbar-title">{isEmpty ? '新对话' : session.title}</div>
-        <button
-          type="button"
-          onClick={onNewChat}
-          className="chat__topbar-btn"
-          aria-label="新建对话"
-        >
-          <SquarePen size={17} />
-        </button>
-      </header>
-
       {errorBanner && <div className="chat__error">{errorBanner}</div>}
 
       <div className="chat__stream">

@@ -10,6 +10,14 @@
   background: $bg-canvas;
   color: $ink-primary;
 
+  &__main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+  }
+
   &__loading {
     display: flex;
     flex: 1;
