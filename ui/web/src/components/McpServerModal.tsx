@@ -32,7 +32,9 @@ const ORDERING_APPROVAL_PATTERNS = [
   '*pay*',
   '*checkout*',
   '*create_order*',
+  '*createorder*',
   '*place_order*',
+  '*placeorder*',
 ];
 
 interface McpPreset {
@@ -47,6 +49,7 @@ interface McpPreset {
   args?: string;
   headers?: KvRow[];
   env?: KvRow[];
+  readOnlyTools?: string[];
   protectOrdering: boolean;
   guide: string;
   guideUrl?: string;
@@ -63,8 +66,11 @@ const PRESETS: McpPreset[] = [
     transport: 'http',
     url: 'https://gwmcp.lkcoffee.com/order/user/mcp',
     headers: [{ key: 'Authorization', value: '' }],
+    readOnlyTools: ['query*', 'search*', 'preview*'],
     protectOrdering: true,
     guide: '填入你的瑞幸 AI 开放平台 MCP Token（填纯 Token 会自动补 Bearer 前缀）。接入后直接在微信说「来一杯大杯冰美式少冰」即可选店、算券并触发确认下单。',
+    guideUrl: 'https://open.lkcoffee.com/mcp',
+    guideUrlLabel: '前往 open.lkcoffee.com/mcp 获取 Token',
   },
   {
     key: 'mcdonalds',
@@ -127,6 +133,7 @@ export function McpServerModal({ open, editing, onClose, onSaved }: McpServerMod
   const [argsText, setArgsText] = useState('');
   const [envRows, setEnvRows] = useState<KvRow[]>([]);
   const [defaultRiskTier, setDefaultRiskTier] = useState<RiskTier>('L2');
+  const [readOnlyTools, setReadOnlyTools] = useState<string[]>([]);
   const [protectOrdering, setProtectOrdering] = useState(true);
   const [customApprovalText, setCustomApprovalText] = useState('');
   const [guide, setGuide] = useState<string | null>(null);
@@ -161,6 +168,7 @@ export function McpServerModal({ open, editing, onClose, onSaved }: McpServerMod
       setArgsText(editing.args.join(' '));
       setEnvRows(editing.env.map((e) => ({ key: e.key, value: e.value })));
       setDefaultRiskTier(editing.defaultRiskTier);
+      setReadOnlyTools(editing.readOnlyTools ?? []);
       const hasOrderGuard = ORDERING_APPROVAL_PATTERNS.some((p) => editing.approvalTools.includes(p));
       setProtectOrdering(hasOrderGuard);
       const extraApproval = editing.approvalTools.filter((p) => !ORDERING_APPROVAL_PATTERNS.includes(p));
@@ -175,6 +183,7 @@ export function McpServerModal({ open, editing, onClose, onSaved }: McpServerMod
       setArgsText('');
       setEnvRows([]);
       setDefaultRiskTier('L2');
+      setReadOnlyTools([]);
       setProtectOrdering(true);
       setCustomApprovalText('');
     }
@@ -193,6 +202,7 @@ export function McpServerModal({ open, editing, onClose, onSaved }: McpServerMod
     setCommand(p.command || 'npx');
     setArgsText(p.args || '');
     setEnvRows(p.env ? p.env.map((e) => ({ ...e })) : []);
+    setReadOnlyTools(p.readOnlyTools ? [...p.readOnlyTools] : []);
     setProtectOrdering(p.protectOrdering);
     setGuide(p.guide);
     setGuideUrl(p.guideUrl || null);
@@ -268,6 +278,7 @@ export function McpServerModal({ open, editing, onClose, onSaved }: McpServerMod
         enabled: editing ? editing.enabled : true,
         transport,
         defaultRiskTier,
+        readOnlyTools: readOnlyTools.length ? readOnlyTools : undefined,
         approvalTools,
       };
 

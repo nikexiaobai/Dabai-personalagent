@@ -231,12 +231,25 @@ export function createHttpMcpClient(
       ? { jsonrpc: '2.0', method, ...(params ? { params } : {}) }
       : { jsonrpc: '2.0', id: reqId, method, params: params ?? {} };
 
-    const res = await fetcher(endpoint, {
-      method: 'POST',
-      headers: buildHeaders(),
-      body: JSON.stringify(bodyObj),
-      signal: AbortSignal.timeout(resolveTimeoutMs(cfg, method === 'initialize')),
-    });
+    let res: Response;
+    try {
+      res = await fetcher(endpoint, {
+        method: 'POST',
+        headers: buildHeaders(),
+        body: JSON.stringify(bodyObj),
+        signal: AbortSignal.timeout(resolveTimeoutMs(cfg, method === 'initialize')),
+      });
+    } catch (err) {
+      const cause = err && typeof err === 'object' && 'cause' in err ? (err as { cause?: unknown }).cause : undefined;
+      const causeMsg =
+        cause && typeof cause === 'object'
+          ? (cause as { code?: string; message?: string }).code || (cause as { message?: string }).message
+          : typeof cause === 'string'
+            ? cause
+            : '';
+      const baseMsg = err instanceof Error ? err.message : String(err);
+      throw new Error(causeMsg ? `${baseMsg} (${causeMsg})` : baseMsg);
+    }
 
     const sid = res.headers.get('mcp-session-id');
     if (sid) sessionId = sid;

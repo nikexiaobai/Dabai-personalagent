@@ -1,9 +1,22 @@
 import { serve } from '@hono/node-server';
+import { EnvHttpProxyAgent, setGlobalDispatcher } from 'undici';
 import { createApp } from './app.ts';
 import { wechatBridge } from './channels/wechat/bridge.ts';
 import { sessionRuntime } from './session/runtime.ts';
 import { startAgentScheduler } from './session/scheduler.ts';
 import { mcpManager } from './skills/mcp/manager.ts';
+
+const proxyUrl =
+  process.env.HTTPS_PROXY ||
+  process.env.https_proxy ||
+  process.env.HTTP_PROXY ||
+  process.env.http_proxy;
+if (proxyUrl) {
+  const existingNoProxy = process.env.NO_PROXY || process.env.no_proxy || '';
+  const mergedNoProxy = [...new Set([...existingNoProxy.split(','), 'localhost', '127.0.0.1', '::1'].map((s) => s.trim()).filter(Boolean))].join(',');
+  setGlobalDispatcher(new EnvHttpProxyAgent({ noProxy: mergedNoProxy }));
+  console.log(`[dabai-brain] 已自动启用系统环境代理 (${proxyUrl})`);
+}
 
 const app = createApp();
 
