@@ -53,8 +53,8 @@
     padding: 0.12rem 0.52rem;
     font-size: 0.7rem;
     font-weight: 500;
-    color: #079a4b;
-    background: rgba(7, 193, 96, 0.12);
+    color: $success-text;
+    background: $success-soft;
     border-radius: $radius-full;
   }
 
@@ -147,8 +147,8 @@
     }
 
     &.is-active {
-      border-color: $ink-primary;
-      background: rgba(28, 25, 23, 0.04);
+      border-color: $border-focus;
+      background: $bg-active;
     }
   }
 
@@ -171,8 +171,8 @@
     font-size: 0.78rem;
     line-height: 1.55;
     color: $ink-secondary;
-    background: rgba(217, 119, 6, 0.07);
-    border: 1px solid rgba(217, 119, 6, 0.18);
+    background: $warn-soft;
+    border: 1px solid $warn-border;
     border-radius: $radius-md;
 
     p {
@@ -183,7 +183,7 @@
       display: inline-block;
       margin-top: 0.35rem;
       font-weight: 500;
-      color: #b45309;
+      color: $warn-text;
       text-decoration: underline;
     }
   }
@@ -218,7 +218,7 @@
     outline: none;
 
     &:focus {
-      border-color: $ink-primary;
+      border-color: $border-focus;
     }
 
     &:disabled {
@@ -248,10 +248,10 @@
     border-radius: $radius-md;
 
     &.is-active {
-      color: #fff;
+      color: $btn-primary-text;
       font-weight: 500;
-      background: $ink-primary;
-      border-color: $ink-primary;
+      background: $btn-primary-bg;
+      border-color: $btn-primary-bg;
     }
   }
 
@@ -310,8 +310,8 @@
     border-radius: $radius-sm;
 
     &:hover {
-      color: #dc2626;
-      background: rgba(220, 38, 38, 0.08);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.1);
     }
   }
 
@@ -366,9 +366,9 @@
     padding: 0.6rem 0.8rem;
     font-size: 0.8rem;
     line-height: 1.45;
-    color: #b91c1c;
-    background: #fef2f2;
-    border: 1px solid #fecaca;
+    color: $danger-text;
+    background: $danger-soft;
+    border: 1px solid $danger-border;
     border-radius: $radius-md;
   }
 
@@ -402,10 +402,15 @@
     padding: 0.5rem 1.05rem;
     font-size: 0.82rem;
     font-weight: 500;
-    color: #fff;
-    background: $ink-primary;
+    color: $btn-primary-text;
+    background: $btn-primary-bg;
     border: none;
     border-radius: $radius-full;
+    transition: background $ease;
+
+    &:hover:not(:disabled) {
+      background: $btn-primary-hover;
+    }
 
     &:disabled {
       opacity: 0.45;

@@ -36,11 +36,26 @@ export function TopNav({ tabs, activeKey, onSelect, onOpenMenu, onNewChat }: Top
     });
   }, [activeKey]);
 
+  const tabsSig = tabs.map((t) => `${t.key}:${t.dot ?? ''}`).join('|');
+
   useLayoutEffect(() => {
     measure();
+    const raf = window.requestAnimationFrame(measure);
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [measure, tabs.length]);
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && trackRef.current) {
+      ro = new ResizeObserver(measure);
+      ro.observe(trackRef.current);
+    }
+    void document.fonts?.ready.then(measure).catch(() => {});
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', measure);
+      ro?.disconnect();
+    };
+  }, [measure, tabsSig]);
 
   return (
     <header className="top-nav">

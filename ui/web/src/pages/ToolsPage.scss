@@ -4,6 +4,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: calc(4.75rem + env(safe-area-inset-top)) 1.5rem 2.5rem;
   background: $bg-canvas;
 
@@ -12,7 +13,7 @@
   }
 
   &__inner {
-    max-width: 62rem;
+    max-width: 64rem;
     margin: 0 auto;
     animation: dabai-page-in $dur-base $ease-out-expo both;
   }
@@ -47,9 +48,9 @@
     margin-top: 1rem;
     padding: 0.65rem 0.95rem;
     font-size: 0.8rem;
-    color: #0f766e;
-    background: rgba(15, 118, 110, 0.08);
-    border: 1px solid rgba(15, 118, 110, 0.2);
+    color: $success-text;
+    background: $success-soft;
+    border: 1px solid $success-border;
     border-radius: $radius-md;
   }
 
@@ -692,12 +693,12 @@
   }
 
   &__primary-btn {
-    color: $white;
-    background: $ink-primary;
+    color: $btn-primary-text;
+    background: $btn-primary-bg;
     border: none;
 
     &:hover {
-      opacity: 0.88;
+      background: $btn-primary-hover;
     }
 
     &--sm {

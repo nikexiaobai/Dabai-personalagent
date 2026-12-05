@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Edit3, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Edit3, Globe, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import type { AgentProfile, MemoryDetail, MemoryMeta, MemoryScene, MemoryScope, MemoryTier } from '@dabai/shared';
 import { deleteMemory, getMemoryDetail, governMemories, listMemories, saveMemory } from '../api/chat';
 import { MarkdownContent } from '../components/MarkdownContent';
@@ -44,6 +44,8 @@ export function MemoryPage({ agents = [] }: MemoryPageProps) {
   const [loading, setLoading] = useState(true);
   const [sceneFilter, setSceneFilter] = useState<'all' | MemoryScene>('all');
   const [scopeFilter, setScopeFilter] = useState<'all' | MemoryScope>('all');
+  const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
+  const scopeWrapRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [selectedUri, setSelectedUri] = useState<string | null>(null);
   const [detail, setDetail] = useState<MemoryDetail | null>(null);
@@ -54,6 +56,36 @@ export function MemoryPage({ agents = [] }: MemoryPageProps) {
   const [error, setError] = useState<string | null>(null);
 
   const customAgents = useMemo(() => agents.filter((a) => !a.isDefault), [agents]);
+
+  useEffect(() => {
+    if (!scopeMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (scopeWrapRef.current && !scopeWrapRef.current.contains(e.target as Node)) {
+        setScopeMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setScopeMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [scopeMenuOpen]);
+
+  const scopeOptions = useMemo<Array<{ value: 'all' | MemoryScope; label: string }>>(
+    () => [
+      { value: 'all', label: '全部范围' },
+      { value: 'global', label: '全局共享' },
+      ...customAgents.map((a) => ({ value: `agent:${a.id}` as MemoryScope, label: `${a.name} 私有` })),
+    ],
+    [customAgents],
+  );
+
+  const activeScopeLabel =
+    scopeOptions.find((o) => o.value === scopeFilter)?.label ?? '全部范围';
 
   const formatScopeLabel = useCallback(
     (scope: MemoryScope): string => {
@@ -261,20 +293,37 @@ export function MemoryPage({ agents = [] }: MemoryPageProps) {
               ))}
             </div>
 
-            <select
-              className="memory-page__scope-select"
-              value={scopeFilter}
-              onChange={(e) => setScopeFilter(e.target.value as 'all' | MemoryScope)}
-              aria-label="按助手范围筛选记忆"
-            >
-              <option value="all">全部范围</option>
-              <option value="global">全局共享</option>
-              {customAgents.map((a) => (
-                <option key={a.id} value={`agent:${a.id}`}>
-                  {a.name} 私有
-                </option>
-              ))}
-            </select>
+            <div ref={scopeWrapRef} className="memory-page__scope-wrap">
+              <button
+                type="button"
+                onClick={() => setScopeMenuOpen((v) => !v)}
+                className={`memory-page__scope-trigger${scopeFilter !== 'all' ? ' is-active' : ''}${scopeMenuOpen ? ' is-open' : ''}`}
+                aria-label="按助手范围筛选记忆"
+                aria-expanded={scopeMenuOpen}
+              >
+                <Globe size={12} />
+                <span>{activeScopeLabel}</span>
+                <ChevronDown size={12} className="memory-page__scope-chevron" />
+              </button>
+              {scopeMenuOpen && (
+                <div className="memory-page__scope-menu">
+                  {scopeOptions.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        setScopeFilter(opt.value);
+                        setScopeMenuOpen(false);
+                      }}
+                      className={`memory-page__scope-item${scopeFilter === opt.value ? ' is-selected' : ''}`}
+                    >
+                      <span>{opt.label}</span>
+                      {scopeFilter === opt.value && <Check size={13} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <label className="memory-page__search">

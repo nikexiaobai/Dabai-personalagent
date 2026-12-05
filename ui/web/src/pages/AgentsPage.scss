@@ -4,6 +4,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: calc(4.75rem + env(safe-area-inset-top)) 1.5rem 2.5rem;
   background: $bg-canvas;
 
@@ -12,7 +13,7 @@
   }
 
   &__inner {
-    max-width: 62rem;
+    max-width: 64rem;
     margin: 0 auto;
     animation: dabai-page-in $dur-base $ease-out-expo both;
   }
