@@ -1,6 +1,13 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import type { McpServerStatus, RiskTier } from '@dabai/shared';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import type {
+  McpKeyValueView,
+  McpServerConfigView,
+  McpServerStatus,
+  RiskTier,
+  UpsertMcpServerRequest,
+} from '@dabai/shared';
+import { maskApiKey } from '../../vault/secrets.ts';
 import { replaceDynamicTools } from '../registry.ts';
 import type { AgentTool, ToolExecuteOutput, ToolImageAttachment } from '../types.ts';
 import { createHttpMcpClient, createStdioMcpClient, type McpFetcher } from './client.ts';
@@ -12,10 +19,30 @@ const MAX_IMAGE_BASE64_LEN = 4_000_000;
 const MAX_IMAGES_PER_CALL = 2;
 const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const SERVER_ID_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const SECRET_KEY_RE = /(auth|token|key|secret|cookie|pass|session|sign)/i;
+const VALID_RISK_TIERS = new Set<RiskTier>(['L0', 'L1', 'L2', 'L3']);
+
+/**
+ * 支持精确匹配与大小写不敏感通配符（如 *order* / *pay* / *confirm*）
+ */
+export function matchToolPattern(pattern: string, toolName: string): boolean {
+  const clean = pattern.trim();
+  if (!clean) return false;
+  if (!clean.includes('*')) {
+    return clean === toolName || clean.toLowerCase() === toolName.toLowerCase();
+  }
+  const escaped = clean.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  return new RegExp(`^${escaped}$`, 'i').test(toolName);
+}
+
+function matchesAnyPattern(patterns: string[] | undefined, toolName: string): boolean {
+  if (!patterns?.length) return false;
+  return patterns.some((p) => matchToolPattern(p, toolName));
+}
 
 function resolveRiskTier(cfg: McpServerConfig, remoteToolName: string): RiskTier {
-  if (cfg.approvalTools?.includes(remoteToolName)) return 'L3';
-  if (cfg.readOnlyTools?.includes(remoteToolName)) return 'L0';
+  if (matchesAnyPattern(cfg.approvalTools, remoteToolName)) return 'L3';
+  if (matchesAnyPattern(cfg.readOnlyTools, remoteToolName)) return 'L0';
   return cfg.defaultRiskTier ?? 'L2';
 }
 
@@ -23,6 +50,67 @@ function normalizeImageMime(raw?: string): string | null {
   const mime = (raw || '').trim().toLowerCase();
   if (mime === 'image/jpg') return 'image/jpeg';
   return ALLOWED_IMAGE_MIMES.has(mime) ? mime : null;
+}
+
+function isSecretFieldKey(key: string): boolean {
+  return SECRET_KEY_RE.test(key);
+}
+
+function maskSecretValue(key: string, value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (/^\$\{ENV:[A-Z0-9_]+\}$/.test(trimmed)) return trimmed;
+  if (key.toLowerCase() === 'authorization' && /^bearer\s+/i.test(trimmed)) {
+    const token = trimmed.replace(/^bearer\s+/i, '').trim();
+    return `Bearer ${maskApiKey(token)}`;
+  }
+  return maskApiKey(trimmed);
+}
+
+function mapToMaskedView(record?: Record<string, string>): McpKeyValueView[] {
+  if (!record) return [];
+  return Object.entries(record).map(([key, rawVal]) => {
+    const secret = isSecretFieldKey(key);
+    return {
+      key,
+      value: secret ? maskSecretValue(key, rawVal) : rawVal,
+      secret,
+    };
+  });
+}
+
+function mergeSecretMap(
+  incoming: Record<string, string> | undefined,
+  existing: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (!incoming) return existing ? { ...existing } : undefined;
+  const out: Record<string, string> = {};
+  for (const [rawKey, rawVal] of Object.entries(incoming)) {
+    const key = rawKey.trim();
+    if (!key || /[\r\n]/.test(key)) continue;
+    const val = typeof rawVal === 'string' ? rawVal.trim() : '';
+    if (/[\r\n]/.test(val)) {
+      throw new Error(`字段 ${key} 包含非法换行符`);
+    }
+    const prevVal = existing?.[key];
+    if (isSecretFieldKey(key) && prevVal) {
+      const prevMasked = maskSecretValue(key, prevVal);
+      if (!val || val === prevMasked || val.includes('••••')) {
+        out[key] = prevVal;
+        continue;
+      }
+    }
+    if (val) out[key] = val;
+  }
+  return Object.keys(out).length ? out : {};
+}
+
+function sanitizeStringList(list?: string[]): string[] | undefined {
+  if (!Array.isArray(list)) return undefined;
+  const cleaned = list
+    .map((s) => (typeof s === 'string' ? s.trim() : ''))
+    .filter((s) => Boolean(s) && !/[\r\n]/.test(s));
+  return cleaned.length ? [...new Set(cleaned)] : undefined;
 }
 
 function formatMcpResult(res: McpToolCallResult, toolLabel?: string): ToolExecuteOutput {
@@ -80,22 +168,165 @@ function readConfigFile(configPath: string): McpServerConfig[] {
   );
 }
 
+function writeConfigFile(configPath: string, servers: McpServerConfig[]): void {
+  mkdirSync(dirname(configPath), { recursive: true });
+  const tmpPath = `${configPath}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(tmpPath, `${JSON.stringify({ servers }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  renameSync(tmpPath, configPath);
+}
+
+function toConfigView(cfg: McpServerConfig): McpServerConfigView {
+  return {
+    id: cfg.id,
+    name: cfg.name || cfg.id,
+    enabled: cfg.enabled !== false,
+    transport: cfg.transport,
+    url: cfg.url,
+    headers: mapToMaskedView(cfg.headers),
+    command: cfg.command,
+    args: Array.isArray(cfg.args) ? cfg.args : [],
+    env: mapToMaskedView(cfg.env),
+    defaultRiskTier: cfg.defaultRiskTier ?? 'L2',
+    readOnlyTools: cfg.readOnlyTools ?? [],
+    approvalTools: cfg.approvalTools ?? [],
+    disabledTools: cfg.disabledTools ?? [],
+    timeoutMs: cfg.timeoutMs,
+  };
+}
+
 export class McpManager {
   private readonly clients = new Map<string, McpTransportClient>();
   private statuses: McpServerStatus[] = [];
 
-  private getConfigPath(): string {
-    return process.env.DABAI_MCP_CONFIG_PATH?.trim() || DEFAULT_CONFIG_PATH;
+  private getConfigPath(override?: string): string {
+    return override || process.env.DABAI_MCP_CONFIG_PATH?.trim() || DEFAULT_CONFIG_PATH;
   }
 
   listServers(): McpServerStatus[] {
     return [...this.statuses];
   }
 
+  listServerConfigsMasked(configPath?: string): McpServerConfigView[] {
+    const path = this.getConfigPath(configPath);
+    try {
+      return readConfigFile(path).map(toConfigView);
+    } catch {
+      return [];
+    }
+  }
+
+  upsertServerConfig(req: UpsertMcpServerRequest, configPath?: string): McpServerConfigView {
+    const id = (req.id || '').trim();
+    if (!SERVER_ID_RE.test(id)) {
+      throw new Error('服务 ID 仅允许 1-32 位字母、数字、下划线或短横线（如 luckin_coffee）');
+    }
+    const name = (req.name || '').trim();
+    if (!name || /[\r\n]/.test(name)) {
+      throw new Error('请填写有效的服务显示名称');
+    }
+    if (req.transport !== 'http' && req.transport !== 'stdio') {
+      throw new Error('传输协议仅支持 http 或 stdio');
+    }
+
+    const path = this.getConfigPath(configPath);
+    const list = readConfigFile(path);
+    const existing = list.find((s) => s.id === id);
+
+    let url: string | undefined;
+    let command: string | undefined;
+    let args: string[] | undefined;
+
+    if (req.transport === 'http') {
+      const rawUrl = (req.url || '').trim();
+      let parsed: URL;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        throw new Error('请填写完整的 HTTP/HTTPS MCP 地址（例如 https://gwmcp.lkcoffee.com/order/user/mcp）');
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('MCP 服务地址仅支持 http:// 或 https:// 协议');
+      }
+      url = rawUrl;
+    } else {
+      const rawCmd = (req.command || '').trim();
+      if (!rawCmd || /[\r\n]/.test(rawCmd)) {
+        throw new Error('stdio 模式必须填写启动命令（例如 npx 或 node）');
+      }
+      command = rawCmd;
+      args = Array.isArray(req.args)
+        ? req.args.map((a) => String(a)).filter((a) => a.length > 0 && !/[\r\n]/.test(a))
+        : [];
+    }
+
+    const defaultRiskTier: RiskTier =
+      req.defaultRiskTier && VALID_RISK_TIERS.has(req.defaultRiskTier)
+        ? req.defaultRiskTier
+        : existing?.defaultRiskTier ?? 'L2';
+
+    const timeoutMs =
+      typeof req.timeoutMs === 'number' && Number.isFinite(req.timeoutMs) && req.timeoutMs >= 3000
+        ? Math.min(Math.floor(req.timeoutMs), 180_000)
+        : existing?.timeoutMs ?? 45_000;
+
+    const nextCfg: McpServerConfig = {
+      id,
+      name,
+      enabled: req.enabled !== false,
+      transport: req.transport,
+      ...(req.transport === 'http'
+        ? {
+            url,
+            headers: mergeSecretMap(req.headers, existing?.headers),
+          }
+        : {
+            command,
+            args,
+            cwd: existing?.cwd,
+            env: mergeSecretMap(req.env, existing?.env),
+          }),
+      defaultRiskTier,
+      readOnlyTools: sanitizeStringList(req.readOnlyTools) ?? (req.readOnlyTools ? undefined : existing?.readOnlyTools),
+      approvalTools: sanitizeStringList(req.approvalTools) ?? (req.approvalTools ? undefined : existing?.approvalTools),
+      disabledTools: sanitizeStringList(req.disabledTools) ?? (req.disabledTools ? undefined : existing?.disabledTools),
+      timeoutMs,
+    };
+
+    const nextList = existing
+      ? list.map((s) => (s.id === id ? nextCfg : s))
+      : [...list, nextCfg];
+    writeConfigFile(path, nextList);
+    return toConfigView(nextCfg);
+  }
+
+  toggleServerConfig(id: string, enabled: boolean, configPath?: string): McpServerConfigView {
+    const path = this.getConfigPath(configPath);
+    const list = readConfigFile(path);
+    const target = list.find((s) => s.id === id);
+    if (!target) {
+      throw new Error(`未找到 MCP 服务：${id}`);
+    }
+    const updated: McpServerConfig = { ...target, enabled };
+    writeConfigFile(
+      path,
+      list.map((s) => (s.id === id ? updated : s)),
+    );
+    return toConfigView(updated);
+  }
+
+  deleteServerConfig(id: string, configPath?: string): boolean {
+    const path = this.getConfigPath(configPath);
+    const list = readConfigFile(path);
+    const nextList = list.filter((s) => s.id !== id);
+    if (nextList.length === list.length) return false;
+    writeConfigFile(path, nextList);
+    return true;
+  }
+
   async loadAndConnect(options?: { configPath?: string; fetcher?: McpFetcher }): Promise<McpServerStatus[]> {
     await this.disconnectAll();
 
-    const configPath = options?.configPath || this.getConfigPath();
+    const configPath = this.getConfigPath(options?.configPath);
     let configs: McpServerConfig[] = [];
     try {
       configs = readConfigFile(configPath);
@@ -145,11 +376,10 @@ export class McpManager {
           const remoteTools = await client.listTools();
           this.clients.set(cfg.id, client);
 
-          const disabledSet = new Set(cfg.disabledTools ?? []);
           let loadedCount = 0;
 
           for (const rt of remoteTools) {
-            if (!rt.name || disabledSet.has(rt.name)) continue;
+            if (!rt.name || matchesAnyPattern(cfg.disabledTools, rt.name)) continue;
             loadedCount += 1;
             const localName = `mcp__${cfg.id}__${rt.name}`;
             const riskTier = resolveRiskTier(cfg, rt.name);

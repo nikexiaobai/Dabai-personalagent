@@ -12,22 +12,35 @@ import {
   FolderOpen,
   Globe,
   Monitor,
+  Pencil,
   Plug,
+  Plus,
+  Power,
   RefreshCw,
   Search,
   Send,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   Wrench,
 } from 'lucide-react';
 import type {
+  McpServerConfigView,
   McpServerStatus,
   NotificationChannelId,
   RiskTier,
   SystemHealth,
   SystemToolInfo,
 } from '@dabai/shared';
-import { getSystemHealth, reloadMcpServers, testChannel } from '../api/chat';
+import {
+  deleteMcpServer,
+  getSystemHealth,
+  listMcpServers,
+  reloadMcpServers,
+  testChannel,
+  toggleMcpServer,
+} from '../api/chat';
+import { McpServerModal } from '../components/McpServerModal';
 import { describeToolStep } from '../components/ToolActivityGroup';
 import { WechatConnectCard } from '../components/WechatConnectCard';
 import './ToolsPage.scss';
@@ -244,6 +257,10 @@ export function ToolsPage({ onGoChat, onOpenSession }: ToolsPageProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<NotificationChannelId | null>(null);
   const [reloadingMcp, setReloadingMcp] = useState(false);
+  const [mcpConfigs, setMcpConfigs] = useState<McpServerConfigView[]>([]);
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
+  const [editingMcp, setEditingMcp] = useState<McpServerConfigView | null>(null);
+  const [mcpBusyId, setMcpBusyId] = useState<string | null>(null);
 
   // 分组视角与双维度筛选
   const [groupBy, setGroupBy] = useState<GroupByMode>('function');
@@ -255,8 +272,12 @@ export function ToolsPage({ onGoChat, onOpenSession }: ToolsPageProps) {
   const load = async () => {
     setLoading(true);
     try {
-      const data = await getSystemHealth();
+      const [data, mcpRes] = await Promise.all([
+        getSystemHealth(),
+        listMcpServers().catch(() => ({ servers: [], configs: [] as McpServerConfigView[] })),
+      ]);
       setHealth(data);
+      setMcpConfigs(mcpRes.configs);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : '无法获取运行态信息');
@@ -282,6 +303,40 @@ export function ToolsPage({ onGoChat, onOpenSession }: ToolsPageProps) {
       setError(e instanceof Error ? e.message : '重载 MCP 失败');
     } finally {
       setReloadingMcp(false);
+    }
+  };
+
+  const handleToggleMcp = async (srv: McpServerStatus) => {
+    setMcpBusyId(srv.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const nextEnabled = !srv.enabled;
+      const res = await toggleMcpServer(srv.id, nextEnabled);
+      setMcpConfigs(res.configs);
+      await load();
+      setNotice(`已${nextEnabled ? '启用' : '停用'} MCP 服务「${srv.name}」，当前共装配 ${res.toolCount} 项工具。`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '切换 MCP 状态失败');
+    } finally {
+      setMcpBusyId(null);
+    }
+  };
+
+  const handleDeleteMcp = async (srv: McpServerStatus) => {
+    if (!window.confirm(`确定移除 MCP 服务「${srv.name}」吗？`)) return;
+    setMcpBusyId(srv.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await deleteMcpServer(srv.id);
+      setMcpConfigs(res.configs);
+      await load();
+      setNotice(`已移除 MCP 服务「${srv.name}」，当前共装配 ${res.toolCount} 项工具。`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '移除 MCP 失败');
+    } finally {
+      setMcpBusyId(null);
     }
   };
 
@@ -685,54 +740,106 @@ export function ToolsPage({ onGoChat, onOpenSession }: ToolsPageProps) {
 
             {/* MCP External Servers */}
             <div className="tools-page__section-head">
-              <h2 className="tools-page__section-title">外部 MCP 扩展服务</h2>
-              <button
-                type="button"
-                disabled={reloadingMcp}
-                onClick={() => void handleReloadMcp()}
-                className="tools-page__ghost-btn tools-page__ghost-btn--sm"
-              >
-                <RefreshCw size={12} className={reloadingMcp ? 'tools-page__spin' : ''} />
-                <span>{reloadingMcp ? '重载中...' : '重载 MCP'}</span>
-              </button>
+              <h2 className="tools-page__section-title">外部 MCP 扩展服务（接入后微信端与网页端同步生效）</h2>
+              <div className="tools-page__section-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingMcp(null);
+                    setMcpModalOpen(true);
+                  }}
+                  className="tools-page__primary-btn tools-page__primary-btn--sm"
+                >
+                  <Plus size={13} />
+                  <span>添加 MCP 服务</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={reloadingMcp}
+                  onClick={() => void handleReloadMcp()}
+                  className="tools-page__ghost-btn tools-page__ghost-btn--sm"
+                >
+                  <RefreshCw size={12} className={reloadingMcp ? 'tools-page__spin' : ''} />
+                  <span>{reloadingMcp ? '重载中...' : '重载 MCP'}</span>
+                </button>
+              </div>
             </div>
             {health.mcpServers && health.mcpServers.length > 0 ? (
               <section className="tools-page__grid">
-                {health.mcpServers.map((srv) => (
-                  <article key={srv.id} className="tools-page__card">
-                    <div className="tools-page__card-top">
-                      <span className="tools-page__ch-name">
-                        <Plug size={14} /> {srv.name}
-                      </span>
-                      <span
-                        className={`tools-page__risk ${
-                          srv.status === 'connected'
-                            ? 'tools-page__risk--L0'
+                {health.mcpServers.map((srv) => {
+                  const cfg = mcpConfigs.find((c) => c.id === srv.id) ?? null;
+                  const busy = mcpBusyId === srv.id;
+                  return (
+                    <article key={srv.id} className="tools-page__card">
+                      <div className="tools-page__card-top">
+                        <span className="tools-page__ch-name">
+                          <Plug size={14} /> {srv.name}
+                        </span>
+                        <span
+                          className={`tools-page__risk ${
+                            srv.status === 'connected'
+                              ? 'tools-page__risk--L0'
+                              : srv.status === 'error'
+                                ? 'tools-page__risk--L3'
+                                : 'tools-page__risk--L1'
+                          }`}
+                        >
+                          {srv.status === 'connected'
+                            ? `已连接 · ${srv.toolCount} 工具`
                             : srv.status === 'error'
-                              ? 'tools-page__risk--L3'
-                              : 'tools-page__risk--L1'
-                        }`}
-                      >
-                        {srv.status === 'connected'
-                          ? `已连接 · ${srv.toolCount} 工具`
-                          : srv.status === 'error'
-                            ? '连接异常'
-                            : '已禁用'}
-                      </span>
-                    </div>
-                    <p className="tools-page__desc">
-                      {srv.error
-                        ? srv.error
-                        : `传输协议：${srv.transport}，工具会自动注册到全局清单并可在角色弹窗中按需分配。`}
-                    </p>
-                  </article>
-                ))}
+                              ? '连接异常'
+                              : '已禁用'}
+                        </span>
+                      </div>
+                      <p className="tools-page__desc">
+                        {srv.error
+                          ? srv.error
+                          : `传输协议：${srv.transport}${cfg?.url ? ` · ${cfg.url}` : ''}，已自动同步至网页端与个人微信 Bot。`}
+                      </p>
+                      <div className="tools-page__ch-foot">
+                        <code>{srv.id}</code>
+                        <div className="tools-page__mcp-actions">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleToggleMcp(srv)}
+                            className="tools-page__ghost-btn tools-page__ghost-btn--sm"
+                          >
+                            <Power size={12} />
+                            <span>{srv.enabled ? '停用' : '启用'}</span>
+                          </button>
+                          {cfg && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                setEditingMcp(cfg);
+                                setMcpModalOpen(true);
+                              }}
+                              className="tools-page__ghost-btn tools-page__ghost-btn--sm"
+                            >
+                              <Pencil size={12} />
+                              <span>编辑</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleDeleteMcp(srv)}
+                            className="tools-page__ghost-btn tools-page__ghost-btn--sm tools-page__ghost-btn--danger"
+                            aria-label={`移除 ${srv.name}`}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
               </section>
             ) : (
               <div className="tools-page__mcp-empty">
-                尚未配置外部 MCP 服务。复制 <code>brain/mcp.config.example.json</code> 为{' '}
-                <code>brain/mcp.config.json</code> 并启用服务后，点击右上角「重载 MCP」即可热加载
-                Obsidian、GitHub、日历等标准工具生态。
+                尚未配置外部 MCP 服务。点击右上角「添加 MCP 服务」，即可一键接入瑞幸咖啡、麦当劳、肯德基社区版或任意标准 HTTP / stdio MCP 工具生态。
               </div>
             )}
 
@@ -774,6 +881,16 @@ export function ToolsPage({ onGoChat, onOpenSession }: ToolsPageProps) {
           </>
         )}
       </div>
+
+      <McpServerModal
+        open={mcpModalOpen}
+        editing={editingMcp}
+        onClose={() => setMcpModalOpen(false)}
+        onSaved={(msg) => {
+          setNotice(msg);
+          void load();
+        }}
+      />
     </main>
   );
 }

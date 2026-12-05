@@ -4,6 +4,7 @@ import type {
   ApprovalRequest,
   CreateTaskRequest,
   GlobalEvent,
+  McpServerConfigView,
   McpServerStatus,
   MemoryDetail,
   MemoryGovernanceResult,
@@ -23,6 +24,7 @@ import type {
   UpdateModelSettingsRequest,
   UpdateTaskRequest,
   UpsertAgentRequest,
+  UpsertMcpServerRequest,
   UpsertMemoryRequest,
   WechatBotStatus,
 } from '@dabai/shared';
@@ -251,8 +253,55 @@ export const listChannels = async (): Promise<NotificationChannelInfo[]> =>
 export const testChannel = (id: NotificationChannelId): Promise<{ result: NotificationDispatchResult }> =>
   jsonFetch(`/api/channels/${encodeURIComponent(id)}/test`, { method: 'POST' });
 
-export const reloadMcpServers = (): Promise<{ servers: McpServerStatus[]; toolCount: number }> =>
-  jsonFetch('/api/mcp/reload', { method: 'POST' });
+export const listMcpServers = (): Promise<{
+  servers: McpServerStatus[];
+  configs: McpServerConfigView[];
+}> => jsonFetch('/api/mcp/servers');
+
+export const upsertMcpServer = (
+  body: UpsertMcpServerRequest,
+): Promise<{
+  config: McpServerConfigView;
+  configs: McpServerConfigView[];
+  servers: McpServerStatus[];
+  serverStatus: McpServerStatus | null;
+  toolCount: number;
+}> =>
+  jsonFetch('/api/mcp/servers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+export const toggleMcpServer = (
+  id: string,
+  enabled: boolean,
+): Promise<{
+  config: McpServerConfigView;
+  configs: McpServerConfigView[];
+  servers: McpServerStatus[];
+  toolCount: number;
+}> =>
+  jsonFetch(`/api/mcp/servers/${encodeURIComponent(id)}/toggle`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+
+export const deleteMcpServer = (
+  id: string,
+): Promise<{
+  removed: boolean;
+  configs: McpServerConfigView[];
+  servers: McpServerStatus[];
+  toolCount: number;
+}> => jsonFetch(`/api/mcp/servers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+export const reloadMcpServers = (): Promise<{
+  servers: McpServerStatus[];
+  configs: McpServerConfigView[];
+  toolCount: number;
+}> => jsonFetch('/api/mcp/reload', { method: 'POST' });
 
 export const listMemories = async (params?: { scope?: MemoryScope; q?: string }): Promise<MemoryMeta[]> => {
   const sp = new URLSearchParams();

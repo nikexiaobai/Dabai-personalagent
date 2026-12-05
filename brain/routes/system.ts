@@ -3,6 +3,7 @@ import {
   type ModelConnectionTestResult,
   type NotificationChannelId,
   type UpdateModelSettingsRequest,
+  type UpsertMcpServerRequest,
 } from '@dabai/shared';
 import { Hono } from 'hono';
 import { dispatchNotifications, listNotificationChannels } from '../channels/dispatcher.ts';
@@ -71,11 +72,71 @@ systemRoutes.post('/screen-lease/resume', async (c) => {
   }
 });
 
-systemRoutes.get('/mcp/servers', (c) => c.json({ servers: mcpManager.listServers() }));
+systemRoutes.get('/mcp/servers', (c) =>
+  c.json({
+    servers: mcpManager.listServers(),
+    configs: mcpManager.listServerConfigsMasked(),
+  }),
+);
+
+systemRoutes.post('/mcp/servers', async (c) => {
+  const body = await c.req.json<UpsertMcpServerRequest>().catch(() => null);
+  if (!body || typeof body !== 'object') {
+    return c.json({ error: '请提供有效的 MCP 服务配置' }, 400);
+  }
+  try {
+    const config = mcpManager.upsertServerConfig(body);
+    const servers = await mcpManager.reload();
+    return c.json({
+      config,
+      configs: mcpManager.listServerConfigsMasked(),
+      servers,
+      serverStatus: servers.find((s) => s.id === config.id) ?? null,
+      toolCount: tools.length,
+    });
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : '保存 MCP 服务失败' }, 400);
+  }
+});
+
+systemRoutes.patch('/mcp/servers/:id/toggle', async (c) => {
+  const id = c.req.param('id');
+  const body = await c.req.json<{ enabled?: boolean }>().catch(() => ({} as { enabled?: boolean }));
+  if (typeof body?.enabled !== 'boolean') {
+    return c.json({ error: '请明确指定 enabled 布尔值' }, 400);
+  }
+  try {
+    const config = mcpManager.toggleServerConfig(id, body.enabled);
+    const servers = await mcpManager.reload();
+    return c.json({
+      config,
+      configs: mcpManager.listServerConfigsMasked(),
+      servers,
+      toolCount: tools.length,
+    });
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : '切换 MCP 状态失败' }, 400);
+  }
+});
+
+systemRoutes.delete('/mcp/servers/:id', async (c) => {
+  const id = c.req.param('id');
+  const removed = mcpManager.deleteServerConfig(id);
+  if (!removed) {
+    return c.json({ error: `未找到 MCP 服务：${id}` }, 404);
+  }
+  const servers = await mcpManager.reload();
+  return c.json({
+    removed: true,
+    configs: mcpManager.listServerConfigsMasked(),
+    servers,
+    toolCount: tools.length,
+  });
+});
 
 systemRoutes.post('/mcp/reload', async (c) => {
   const servers = await mcpManager.reload();
-  return c.json({ servers, toolCount: tools.length });
+  return c.json({ servers, configs: mcpManager.listServerConfigsMasked(), toolCount: tools.length });
 });
 
 systemRoutes.get('/channels', (c) => c.json({ channels: listNotificationChannels() }));

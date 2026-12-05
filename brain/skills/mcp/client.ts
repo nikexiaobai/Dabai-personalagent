@@ -173,19 +173,27 @@ export function createStdioMcpClient(cfg: McpServerConfig): McpTransportClient {
   };
 }
 
-function parseRpcFromSse(sseText: string): JsonRpcResponse {
+function parseRpcFromSse(sseText: string, expectedId?: number): JsonRpcResponse {
   const lines = sseText.split('\n');
+  let fallback: JsonRpcResponse | null = null;
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     const line = lines[i].trim();
     if (!line.startsWith('data:')) continue;
     const data = line.slice(5).trim();
     if (!data || data === '[DONE]') continue;
     try {
-      return JSON.parse(data) as JsonRpcResponse;
+      const parsed = JSON.parse(data) as JsonRpcResponse;
+      if (expectedId !== undefined && parsed.id === expectedId) {
+        return parsed;
+      }
+      if (!fallback && (parsed.result !== undefined || parsed.error !== undefined)) {
+        fallback = parsed;
+      }
     } catch {
       // try earlier frame
     }
   }
+  if (fallback) return fallback;
   throw new Error('HTTP MCP SSE 响应未包含有效 JSON-RPC 数据');
 }
 
@@ -218,9 +226,10 @@ export function createHttpMcpClient(
   };
 
   const rpc = async (method: string, params?: Record<string, unknown>, isNotification = false): Promise<unknown> => {
+    const reqId = isNotification ? undefined : nextId++;
     const bodyObj = isNotification
       ? { jsonrpc: '2.0', method, ...(params ? { params } : {}) }
-      : { jsonrpc: '2.0', id: nextId++, method, params: params ?? {} };
+      : { jsonrpc: '2.0', id: reqId, method, params: params ?? {} };
 
     const res = await fetcher(endpoint, {
       method: 'POST',
@@ -233,13 +242,21 @@ export function createHttpMcpClient(
     if (sid) sessionId = sid;
 
     if (isNotification) return undefined;
+    const raw = await res.text();
     if (!res.ok) {
-      throw new Error(`HTTP MCP 请求失败 (${cfg.id}:${method}, HTTP ${res.status})`);
+      const snippet = raw.replace(/\s+/g, ' ').trim().slice(0, 180);
+      throw new Error(
+        `HTTP MCP 请求失败 (${cfg.id}:${method}, HTTP ${res.status})${snippet ? `: ${snippet}` : ''}`,
+      );
+    }
+    if (!raw.trim()) {
+      return {};
     }
 
     const ct = (res.headers.get('content-type') || '').toLowerCase();
-    const raw = await res.text();
-    const msg = ct.includes('text/event-stream') ? parseRpcFromSse(raw) : (JSON.parse(raw) as JsonRpcResponse);
+    const msg = ct.includes('text/event-stream')
+      ? parseRpcFromSse(raw, reqId)
+      : (JSON.parse(raw) as JsonRpcResponse);
     if (msg.error) {
       throw new Error(msg.error.message || `MCP RPC 错误 (${msg.error.code ?? -1})`);
     }

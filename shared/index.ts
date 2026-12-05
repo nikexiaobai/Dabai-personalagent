@@ -503,6 +503,49 @@ export interface McpServerStatus {
   error?: string | null;
 }
 
+export interface McpKeyValueView {
+  key: string;
+  /** 敏感字段（Authorization / Token / Key / Secret / Cookie）仅返回脱敏掩码 */
+  value: string;
+  secret: boolean;
+}
+
+export interface McpServerConfigView {
+  id: string;
+  name: string;
+  enabled: boolean;
+  transport: 'stdio' | 'http';
+  url?: string;
+  headers: McpKeyValueView[];
+  command?: string;
+  args: string[];
+  env: McpKeyValueView[];
+  defaultRiskTier: RiskTier;
+  readOnlyTools: string[];
+  approvalTools: string[];
+  disabledTools: string[];
+  timeoutMs?: number;
+}
+
+export interface UpsertMcpServerRequest {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  transport: 'stdio' | 'http';
+  url?: string;
+  /** 若某敏感 Header 传空字符串或保留脱敏掩码且编辑已有服务，则沿用本地已保存密钥 */
+  headers?: Record<string, string>;
+  command?: string;
+  args?: string[];
+  /** 若某敏感 Env 传空字符串或保留脱敏掩码且编辑已有服务，则沿用本地已保存密钥 */
+  env?: Record<string, string>;
+  defaultRiskTier?: RiskTier;
+  readOnlyTools?: string[];
+  approvalTools?: string[];
+  disabledTools?: string[];
+  timeoutMs?: number;
+}
+
 export interface ModelSettingsView {
   baseUrl: string;
   model: string;

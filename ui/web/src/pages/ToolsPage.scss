@@ -699,6 +699,18 @@
     &:hover {
       opacity: 0.88;
     }
+
+    &--sm {
+      padding: 0.3rem 0.72rem;
+      font-size: 0.74rem;
+    }
+  }
+
+  &__section-actions,
+  &__mcp-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
   }
 
   &__ch-name {
@@ -744,6 +756,14 @@
     &--sm {
       padding: 0.3rem 0.65rem;
       font-size: 0.74rem;
+    }
+
+    &--danger {
+      &:hover:not(:disabled) {
+        color: $danger-text;
+        border-color: rgba(var(--danger-rgb), 0.35);
+        background: rgba(var(--danger-rgb), 0.08);
+      }
     }
   }
 

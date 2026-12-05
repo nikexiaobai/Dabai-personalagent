@@ -311,4 +311,90 @@ describe('标准 MCP Client 适配器（stdio 真实子进程 + HTTP + 环境变
     assert.equal(latest.content[1]?.type, 'image_url');
     assert.equal(latest.content[1]?.image_url?.url, 'data:image/jpeg;base64,BBB=');
   });
+
+  it('MCP 服务 CRUD、敏感 Header 脱敏保留与点单通配符 L3 审批自动分级', async () => {
+    const cfgPath = join(tmpDir, 'mcp-crud.json');
+
+    const created = manager.upsertServerConfig(
+      {
+        id: 'luckin_coffee',
+        name: '瑞幸咖啡点单',
+        transport: 'http',
+        url: 'https://gwmcp.lkcoffee.com/order/user/mcp',
+        headers: { Authorization: 'Bearer SECRET_LUCKIN_TOKEN_9876' },
+        readOnlyTools: ['search_*', 'list_*'],
+        approvalTools: ['*confirm*', '*pay*', '*create_order*'],
+      },
+      cfgPath,
+    );
+
+    // 脱敏校验：严禁回传明文 Token
+    const authHeader = created.headers.find((h) => h.key === 'Authorization');
+    assert.equal(authHeader?.secret, true);
+    assert.ok(authHeader?.value.includes('••••'));
+    assert.ok(!JSON.stringify(created).includes('SECRET_LUCKIN_TOKEN_9876'));
+
+    // 二次编辑仅改名称且保留脱敏占位符时，不得丢失原密钥
+    manager.upsertServerConfig(
+      {
+        id: 'luckin_coffee',
+        name: '瑞幸咖啡（已改名）',
+        transport: 'http',
+        url: 'https://gwmcp.lkcoffee.com/order/user/mcp',
+        headers: { Authorization: authHeader!.value },
+        readOnlyTools: ['search_*'],
+        approvalTools: ['*confirm*', '*pay*', '*create_order*'],
+      },
+      cfgPath,
+    );
+
+    let capturedAuth = '';
+    const mockFetcher = async (_input: string | URL, init?: RequestInit) => {
+      const headers = (init?.headers as Record<string, string>) ?? {};
+      capturedAuth = headers.Authorization || '';
+      const body = JSON.parse(String(init?.body ?? '{}')) as { id?: number; method?: string };
+      if (body.method === 'initialize') {
+        return new Response(
+          JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2024-11-05' } }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (body.method === 'notifications/initialized') {
+        return new Response(null, { status: 202 });
+      }
+      if (body.method === 'tools/list') {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            result: {
+              tools: [
+                { name: 'search_menu', description: '查询菜单' },
+                { name: 'add_to_cart', description: '加入购物车' },
+                { name: 'confirmOrder', description: '确认下单' },
+                { name: 'create_order_pay', description: '创建支付单' },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    };
+
+    const statuses = await manager.loadAndConnect({ configPath: cfgPath, fetcher: mockFetcher });
+    assert.equal(statuses[0]?.status, 'connected');
+    assert.equal(statuses[0]?.toolCount, 4);
+    assert.equal(capturedAuth, 'Bearer SECRET_LUCKIN_TOKEN_9876');
+
+    assert.equal(getTool('mcp__luckin_coffee__search_menu')?.riskTier, 'L0');
+    assert.equal(getTool('mcp__luckin_coffee__add_to_cart')?.riskTier, 'L2');
+    assert.equal(getTool('mcp__luckin_coffee__confirmOrder')?.riskTier, 'L3');
+    assert.equal(getTool('mcp__luckin_coffee__create_order_pay')?.riskTier, 'L3');
+
+    const toggled = manager.toggleServerConfig('luckin_coffee', false, cfgPath);
+    assert.equal(toggled.enabled, false);
+    assert.equal(manager.deleteServerConfig('luckin_coffee', cfgPath), true);
+    assert.equal(manager.listServerConfigsMasked(cfgPath).length, 0);
+  });
 });
