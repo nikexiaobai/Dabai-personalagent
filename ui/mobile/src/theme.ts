@@ -2,6 +2,7 @@ export const colors = {
   canvas: '#faf9f6',
   sidebar: '#f3f1ec',
   surface: '#ffffff',
+  surfaceMuted: '#f6f4ef',
   userBubble: '#efece6',
   hover: 'rgba(28, 25, 23, 0.06)',
   active: 'rgba(28, 25, 23, 0.09)',
@@ -16,8 +17,14 @@ export const colors = {
 
   accentWarm: '#d97706',
   accentWarmSoft: 'rgba(217, 119, 6, 0.13)',
-  online: '#22c55e',
+  online: '#16a34a',
+  onlineSoft: 'rgba(22, 163, 74, 0.12)',
+  wechat: '#07c160',
+  wechatSoft: 'rgba(7, 193, 96, 0.12)',
+  info: '#2563eb',
+  infoSoft: 'rgba(37, 99, 235, 0.1)',
   danger: '#dc2626',
   dangerBg: '#fef2f2',
+  dangerSoft: 'rgba(220, 38, 38, 0.1)',
   white: '#ffffff',
 };

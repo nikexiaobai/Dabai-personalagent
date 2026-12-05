@@ -5,10 +5,29 @@ import type {
   AgentEvent,
   AgentProfile,
   ApprovalRequest,
+  CreateTaskRequest,
   GlobalEvent,
+  McpServerStatus,
+  MemoryDetail,
+  MemoryGovernanceResult,
+  MemoryMeta,
+  MemoryScope,
+  ModelConnectionTestResult,
+  ModelSettingsView,
+  NotificationChannelId,
+  NotificationChannelInfo,
+  NotificationDispatchResult,
   ResolveApprovalRequest,
+  ScreenLeaseState,
   SendPromptRequest,
   SessionSummary,
+  SystemHealth,
+  TaskItem,
+  UpdateModelSettingsRequest,
+  UpdateTaskRequest,
+  UpsertAgentRequest,
+  UpsertMemoryRequest,
+  WechatBotStatus,
 } from '@dabai/shared';
 
 const STORAGE_URL_KEY = 'dabai.brain.url';
@@ -18,7 +37,7 @@ let currentBaseUrl = detectDefaultBrainUrl();
 let currentOwnerToken = '';
 
 /**
- * 安卓真机跑 Expo Go 时，自动从 hostUri 提取电脑局域网 IP，免去首启手动输入 IP
+ * 真机跑 Expo Go 时，自动从 hostUri 提取电脑局域网 IP，免去首启手动输入 IP
  */
 export function detectDefaultBrainUrl(): string {
   const hostUri =
@@ -80,8 +99,35 @@ async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+// ==================== 角色（Agents） ====================
+
 export const listAgents = async (): Promise<AgentProfile[]> =>
   (await jsonFetch<{ agents: AgentProfile[] }>('/api/agents')).agents;
+
+export const createAgent = async (body: UpsertAgentRequest): Promise<AgentProfile> =>
+  (
+    await jsonFetch<{ agent: AgentProfile }>('/api/agents', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).agent;
+
+export const updateAgent = async (
+  id: string,
+  body: Partial<UpsertAgentRequest>,
+): Promise<AgentProfile> =>
+  (
+    await jsonFetch<{ agent: AgentProfile }>(`/api/agents/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).agent;
+
+export const deleteAgent = async (id: string): Promise<void> => {
+  await jsonFetch(`/api/agents/${encodeURIComponent(id)}`, { method: 'DELETE' });
+};
 
 export const triggerAgent = async (id: string): Promise<void> => {
   await jsonFetch(`/api/agents/${encodeURIComponent(id)}/trigger`, { method: 'POST' });
@@ -93,6 +139,8 @@ export const markAgentRead = async (id: string): Promise<void> => {
     headers: authHeaders(),
   });
 };
+
+// ==================== 会话与审批（Sessions & Approvals） ====================
 
 export const resolveApproval = (
   id: string,
@@ -137,11 +185,185 @@ export const abortSession = async (id: string): Promise<void> => {
   });
 };
 
+// ==================== 待办与后台任务（Tasks） ====================
+
+export const listTasks = async (): Promise<TaskItem[]> =>
+  (await jsonFetch<{ tasks: TaskItem[] }>('/api/tasks')).tasks;
+
+export const createTask = async (body: CreateTaskRequest): Promise<TaskItem> =>
+  (
+    await jsonFetch<{ task: TaskItem }>('/api/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).task;
+
+export const updateTask = async (id: string, body: UpdateTaskRequest): Promise<TaskItem> =>
+  (
+    await jsonFetch<{ task: TaskItem }>(`/api/tasks/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).task;
+
+export const dispatchTask = async (id: string): Promise<TaskItem> =>
+  (
+    await jsonFetch<{ task: TaskItem }>(`/api/tasks/${encodeURIComponent(id)}/dispatch`, {
+      method: 'POST',
+    })
+  ).task;
+
+export const stopTask = async (id: string): Promise<TaskItem> =>
+  (
+    await jsonFetch<{ task: TaskItem }>(`/api/tasks/${encodeURIComponent(id)}/stop`, {
+      method: 'POST',
+    })
+  ).task;
+
+export const deleteTask = async (id: string): Promise<void> => {
+  await jsonFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+};
+
+export const clearCompletedTasks = async (): Promise<number> =>
+  (await jsonFetch<{ cleared: number }>('/api/tasks/clear-completed', { method: 'POST' })).cleared;
+
+// ==================== 长期记忆（Memories） ====================
+
+export const listMemories = async (params?: { scope?: MemoryScope; q?: string }): Promise<MemoryMeta[]> => {
+  const qsParts: string[] = [];
+  if (params?.scope) qsParts.push(`scope=${encodeURIComponent(params.scope)}`);
+  if (params?.q?.trim()) qsParts.push(`q=${encodeURIComponent(params.q.trim())}`);
+  const qs = qsParts.length ? `?${qsParts.join('&')}` : '';
+  return (await jsonFetch<{ memories: MemoryMeta[] }>(`/api/memories${qs}`)).memories;
+};
+
+export const getMemoryDetail = (uri: string): Promise<MemoryDetail> =>
+  jsonFetch<MemoryDetail>(`/api/memories/detail?uri=${encodeURIComponent(uri)}`);
+
+export const saveMemory = async (body: UpsertMemoryRequest): Promise<MemoryMeta> =>
+  (
+    await jsonFetch<{ memory: MemoryMeta }>('/api/memories', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).memory;
+
+export const deleteMemory = async (uri: string): Promise<void> => {
+  await jsonFetch(`/api/memories?uri=${encodeURIComponent(uri)}`, { method: 'DELETE' });
+};
+
+export const governMemories = async (): Promise<MemoryGovernanceResult> =>
+  (await jsonFetch<{ result: MemoryGovernanceResult }>('/api/memories/govern', { method: 'POST' })).result;
+
+// ==================== 系统、屏幕租约、模型热配置与外推 ====================
+
+export const getSystemHealth = (): Promise<SystemHealth> => jsonFetch<SystemHealth>('/api/health');
+
+export const getScreenLease = async (): Promise<ScreenLeaseState> =>
+  (await jsonFetch<{ lease: ScreenLeaseState }>('/api/screen-lease')).lease;
+
+export const preemptScreenLease = async (reason?: string): Promise<ScreenLeaseState> =>
+  (
+    await jsonFetch<{ lease: ScreenLeaseState }>('/api/screen-lease/preempt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reason ? { reason } : {}),
+    })
+  ).lease;
+
+export const resumeScreenLease = async (
+  sessionId?: string,
+): Promise<{ resumed: boolean; sessionId: string | null; lease: ScreenLeaseState }> =>
+  jsonFetch('/api/screen-lease/resume', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(sessionId ? { sessionId } : {}),
+  });
+
+export const getModelSettings = async (): Promise<ModelSettingsView> =>
+  (await jsonFetch<{ settings: ModelSettingsView }>('/api/settings/model')).settings;
+
+export const updateModelSettings = async (
+  body: UpdateModelSettingsRequest,
+): Promise<ModelSettingsView> =>
+  (
+    await jsonFetch<{ settings: ModelSettingsView }>('/api/settings/model', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).settings;
+
+export const resetModelSettings = async (): Promise<ModelSettingsView> =>
+  (await jsonFetch<{ settings: ModelSettingsView }>('/api/settings/model', { method: 'DELETE' })).settings;
+
+export const testModelSettings = async (
+  body: UpdateModelSettingsRequest,
+): Promise<ModelConnectionTestResult> => {
+  const res = await fetch(`${currentBaseUrl}/api/settings/model/test`, {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    result?: ModelConnectionTestResult;
+    error?: string;
+  };
+  if (data.result) return data.result;
+  return {
+    ok: false,
+    model: body.model || '',
+    baseUrl: body.baseUrl || '',
+    latencyMs: 0,
+    error: data.error || `请求失败 (${res.status})`,
+  };
+};
+
+export const listChannels = async (): Promise<NotificationChannelInfo[]> =>
+  (await jsonFetch<{ channels: NotificationChannelInfo[] }>('/api/channels')).channels;
+
+export const testChannel = (id: NotificationChannelId): Promise<{ result: NotificationDispatchResult }> =>
+  jsonFetch(`/api/channels/${encodeURIComponent(id)}/test`, { method: 'POST' });
+
+export const reloadMcpServers = (): Promise<{ servers: McpServerStatus[]; toolCount: number }> =>
+  jsonFetch('/api/mcp/reload', { method: 'POST' });
+
+// ==================== 个人微信 Bot（iLink / ClawBot） ====================
+
+export const getWechatStatus = async (): Promise<WechatBotStatus> =>
+  (await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/status')).status;
+
+export const startWechatLogin = async (): Promise<WechatBotStatus> =>
+  (await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/login/start', { method: 'POST' })).status;
+
+export const submitWechatVerifyCode = async (code: string): Promise<WechatBotStatus> =>
+  (
+    await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/login/verify-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    })
+  ).status;
+
+export const cancelWechatLogin = async (): Promise<WechatBotStatus> =>
+  (await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/login/cancel', { method: 'POST' })).status;
+
+export const reconnectWechat = async (): Promise<WechatBotStatus> =>
+  (await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/reconnect', { method: 'POST' })).status;
+
+export const logoutWechat = async (): Promise<WechatBotStatus> =>
+  (await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/logout', { method: 'POST' })).status;
+
+export const testWechatPush = async (): Promise<{ ok: boolean; status: WechatBotStatus }> =>
+  jsonFetch('/api/wechat/test', { method: 'POST' });
+
+// ==================== SSE 事件流 ====================
+
 type CustomEvents = 'session' | 'delta' | 'error' | 'ping';
 
-/**
- * 基于 react-native-sse 订阅 Pi Durable 事件流（兼容安卓真机 Expo Go，免原生编译）
- */
 export function subscribeSession(
   id: string,
   onEvent: (ev: AgentEvent) => void,
@@ -181,11 +403,15 @@ export function subscribeSession(
   };
 }
 
-type GlobalSseEvents = 'agent_notification' | 'approval_requested' | 'agents_changed' | 'ping';
+type GlobalSseEvents =
+  | 'agent_notification'
+  | 'approval_requested'
+  | 'agents_changed'
+  | 'tasks_changed'
+  | 'screen_lease_changed'
+  | 'wechat_status_changed'
+  | 'ping';
 
-/**
- * 订阅全局主动提醒、L3 审批与角色状态变更事件流（GET /api/events）
- */
 export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () => void {
   const tokenQuery = currentOwnerToken ? `?token=${encodeURIComponent(currentOwnerToken)}` : '';
   const url = `${currentBaseUrl}/api/events${tokenQuery}`;
@@ -207,6 +433,9 @@ export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () =>
   es.addEventListener('agent_notification', handle);
   es.addEventListener('approval_requested', handle);
   es.addEventListener('agents_changed', handle);
+  es.addEventListener('tasks_changed', handle);
+  es.addEventListener('screen_lease_changed', handle);
+  es.addEventListener('wechat_status_changed', handle);
 
   return () => {
     es.removeAllEventListeners();

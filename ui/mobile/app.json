@@ -2,7 +2,7 @@
   "expo": {
     "name": "Dabai",
     "slug": "dabai-personal-agent",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "icon": "./assets/avatar.jpg",
     "userInterfaceStyle": "light",
@@ -11,6 +11,13 @@
       "image": "./assets/avatar.jpg",
       "resizeMode": "contain",
       "backgroundColor": "#faf9f6"
+    },
+    "ios": {
+      "bundleIdentifier": "com.dabai.personalagent",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "允许 Dabai 读取相册图片发送给大白进行多模态分析",
+        "NSCameraUsageDescription": "允许 Dabai 拍照发送给大白进行多模态分析"
+      }
     },
     "android": {
       "package": "com.dabai.personalagent",

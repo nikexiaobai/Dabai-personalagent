@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { MessageSquare, Settings, SquarePen, Trash2, X } from 'lucide-react-native';
+import { MessageSquare, Settings, SlidersHorizontal, SquarePen, Trash2, X } from 'lucide-react-native';
 import type { AgentProfile, SessionSummary } from '@dabai/shared';
 import { colors } from '../theme';
 import { AgentAvatar } from './AgentAvatar';
@@ -36,6 +36,7 @@ interface SessionDrawerProps {
   onCreate: () => void;
   onDelete: (id: string) => void;
   onSaveConfig: (url: string, token: string) => void;
+  onOpenModelSettings?: () => void;
 }
 
 export function SessionDrawer({
@@ -50,13 +51,14 @@ export function SessionDrawer({
   onCreate,
   onDelete,
   onSaveConfig,
+  onOpenModelSettings,
 }: SessionDrawerProps) {
   const [editingConfig, setEditingConfig] = useState(false);
   const [urlDraft, setUrlDraft] = useState(serverUrl);
   const [tokenDraft, setTokenDraft] = useState(ownerToken);
 
   const customAgents = agents.filter((a) => !a.isDefault);
-  const dabaiSessions = sessions.filter((s) => !s.agentId || s.agentId === 'dabai');
+  const dabaiSessions = sessions.filter((s) => (!s.agentId || s.agentId === 'dabai') && !s.isWorker);
   const sessionStatusMap = new Map(sessions.map((s) => [s.id, s.status]));
 
   useEffect(() => {
@@ -220,15 +222,29 @@ export function SessionDrawer({
                 </View>
               </View>
             ) : (
-              <Pressable onPress={() => setEditingConfig(true)} style={styles.footerRow}>
-                <View style={styles.footerLeft}>
-                  <View style={styles.statusDot} />
-                  <Text numberOfLines={1} style={styles.footerText}>
-                    {serverUrl.replace(/^https?:\/\//, '')}
-                  </Text>
-                </View>
-                <Settings size={15} color={colors.inkMuted} />
-              </Pressable>
+              <View style={styles.footerBar}>
+                <Pressable onPress={() => setEditingConfig(true)} style={styles.footerRow}>
+                  <View style={styles.footerLeft}>
+                    <View style={styles.statusDot} />
+                    <Text numberOfLines={1} style={styles.footerText}>
+                      {serverUrl.replace(/^https?:\/\//, '')}
+                    </Text>
+                  </View>
+                  <Settings size={15} color={colors.inkMuted} />
+                </Pressable>
+                {onOpenModelSettings ? (
+                  <Pressable
+                    onPress={() => {
+                      onClose();
+                      onOpenModelSettings();
+                    }}
+                    style={styles.modelShortcutBtn}
+                    hitSlop={6}
+                  >
+                    <SlidersHorizontal size={15} color={colors.inkSecondary} />
+                  </Pressable>
+                ) : null}
+              </View>
             )}
           </View>
         </SafeAreaView>
@@ -407,11 +423,27 @@ const styles = StyleSheet.create({
     borderTopColor: colors.borderSubtle,
     padding: 12,
   },
+  footerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   footerRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  modelShortcutBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   footerLeft: {
     flexDirection: 'row',

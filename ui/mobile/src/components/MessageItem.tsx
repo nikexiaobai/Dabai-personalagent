@@ -1,69 +1,26 @@
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronDown, ChevronRight, Wrench } from 'lucide-react-native';
-import type { AgentProfile, Message, ToolCallRecord } from '@dabai/shared';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { FileText } from 'lucide-react-native';
+import type { AgentProfile, Message } from '@dabai/shared';
 import { colors } from '../theme';
 import { AgentAvatar } from './AgentAvatar';
-
-function ToolChip({ tool }: { tool: ToolCallRecord }) {
-  const [open, setOpen] = useState(false);
-  const statusText =
-    tool.status === 'running'
-      ? '执行中...'
-      : tool.status === 'awaiting_approval'
-        ? '待审批'
-        : tool.status === 'rejected'
-          ? '已拒绝'
-          : tool.durationMs !== undefined
-            ? `${tool.durationMs}ms`
-            : tool.status;
-
-  return (
-    <View style={styles.tool}>
-      <Pressable onPress={() => setOpen((v) => !v)} style={styles.toolHead}>
-        <View style={styles.toolLeft}>
-          {open ? (
-            <ChevronDown size={13} color={colors.inkSecondary} />
-          ) : (
-            <ChevronRight size={13} color={colors.inkSecondary} />
-          )}
-          {tool.status === 'running' ? (
-            <ActivityIndicator size="small" color={colors.accentWarm} style={{ transform: [{ scale: 0.7 }] }} />
-          ) : (
-            <Wrench size={13} color={colors.inkSecondary} />
-          )}
-          <Text style={styles.toolName} numberOfLines={1}>
-            {tool.name}
-          </Text>
-        </View>
-        <Text style={styles.toolMeta}>{statusText}</Text>
-      </Pressable>
-
-      {open && (
-        <View style={styles.toolBody}>
-          {Object.keys(tool.args).length > 0 && (
-            <Text selectable style={styles.toolCode}>
-              {JSON.stringify(tool.args, null, 2)}
-            </Text>
-          )}
-          {tool.result ? (
-            <Text selectable style={styles.toolCode}>
-              {tool.result}
-            </Text>
-          ) : null}
-        </View>
-      )}
-    </View>
-  );
-}
+import { MarkdownText } from './MarkdownText';
+import { ToolActivityGroup, type ActivityStep } from './ToolActivityGroup';
 
 interface MessageItemProps {
   message: Message;
   agent?: AgentProfile | null;
   streaming?: boolean;
+  groupedSteps?: ActivityStep[];
+  groupRunning?: boolean;
 }
 
-export function MessageItem({ message, agent, streaming }: MessageItemProps) {
+export function MessageItem({
+  message,
+  agent,
+  streaming,
+  groupedSteps,
+  groupRunning,
+}: MessageItemProps) {
   if (message.role === 'user') {
     const modeLabel =
       message.deliveryMode === 'steer'
@@ -73,23 +30,55 @@ export function MessageItem({ message, agent, streaming }: MessageItemProps) {
           : message.deliveryMode === 'scheduled'
             ? '定时触发'
             : null;
+    const attachments = message.attachments ?? [];
+
     return (
       <View style={styles.userRow}>
         <View style={styles.userBubble}>
-          {modeLabel && (
+          {modeLabel ? (
             <View style={styles.deliveryTag}>
               <Text style={styles.deliveryTagText}>{modeLabel}</Text>
             </View>
-          )}
-          <Text selectable style={styles.userText}>
-            {message.content}
-          </Text>
+          ) : null}
+
+          {attachments.length > 0 ? (
+            <View style={styles.attachList}>
+              {attachments.map((att) =>
+                att.kind === 'image' && att.dataUrl ? (
+                  <Image
+                    key={att.id}
+                    source={{ uri: att.dataUrl }}
+                    style={styles.attachThumb}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <View key={att.id} style={styles.attachChip}>
+                    <FileText size={12} color={colors.inkSecondary} />
+                    <Text numberOfLines={1} style={styles.attachChipText}>
+                      {att.name}
+                      {att.meta ? ` · ${att.meta}` : ''}
+                    </Text>
+                  </View>
+                ),
+              )}
+            </View>
+          ) : null}
+
+          {message.content ? (
+            <Text selectable style={styles.userText}>
+              {message.content}
+            </Text>
+          ) : null}
         </View>
       </View>
     );
   }
 
-  if (!message.content && !message.toolCalls?.length) return null;
+  const stepsToShow: ActivityStep[] =
+    groupedSteps ??
+    (message.toolCalls?.length ? message.toolCalls.map((t) => ({ tool: t })) : []);
+
+  if (!message.content && stepsToShow.length === 0) return null;
 
   return (
     <View style={styles.assistantRow}>
@@ -97,19 +86,12 @@ export function MessageItem({ message, agent, streaming }: MessageItemProps) {
         <AgentAvatar avatar={agent?.avatar ?? 'dabai'} size={28} rounded />
       </View>
       <View style={styles.assistantBody}>
-        {message.toolCalls?.length ? (
-          <View style={styles.toolList}>
-            {message.toolCalls.map((t) => (
-              <ToolChip key={t.id} tool={t} />
-            ))}
-          </View>
+        {stepsToShow.length > 0 ? (
+          <ToolActivityGroup steps={stepsToShow} isRunning={groupRunning} />
         ) : null}
 
         {message.content ? (
-          <Text selectable style={styles.assistantText}>
-            {message.content}
-            {streaming ? <Text style={styles.caret}> ▍</Text> : null}
-          </Text>
+          <MarkdownText content={message.content} streaming={streaming} />
         ) : null}
       </View>
     </View>
@@ -120,21 +102,49 @@ const styles = StyleSheet.create({
   userRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    marginBottom: 18,
+    marginBottom: 16,
   },
   userBubble: {
-    maxWidth: '84%',
+    maxWidth: '86%',
     backgroundColor: colors.userBubble,
     borderRadius: 18,
     borderBottomRightRadius: 6,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    gap: 4,
+    gap: 6,
   },
   userText: {
     fontSize: 15,
     lineHeight: 23,
     color: colors.inkPrimary,
+  },
+  attachList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  attachThumb: {
+    width: 112,
+    height: 112,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
+  },
+  attachChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    maxWidth: 220,
+  },
+  attachChipText: {
+    fontSize: 12,
+    color: colors.inkSecondary,
+    flexShrink: 1,
   },
   deliveryTag: {
     alignSelf: 'flex-end',
@@ -152,69 +162,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 10,
-    marginBottom: 20,
+    marginBottom: 18,
   },
   avatarWrap: {
     marginTop: 2,
   },
   assistantBody: {
     flex: 1,
-  },
-  assistantText: {
-    fontSize: 15,
-    lineHeight: 24,
-    color: colors.inkPrimary,
-  },
-  caret: {
-    color: colors.accentWarm,
-  },
-  toolList: {
-    gap: 6,
-    marginBottom: 8,
-  },
-  tool: {
-    backgroundColor: 'rgba(28, 25, 23, 0.035)',
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: 10,
-    overflow: 'hidden',
-  },
-  toolHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    gap: 8,
-  },
-  toolLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flex: 1,
-  },
-  toolName: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: colors.inkPrimary,
-    fontFamily: 'monospace',
-  },
-  toolMeta: {
-    fontSize: 11,
-    color: colors.inkMuted,
-  },
-  toolBody: {
-    backgroundColor: colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 6,
-  },
-  toolCode: {
-    fontSize: 11.5,
-    lineHeight: 17,
-    color: colors.inkSecondary,
-    fontFamily: 'monospace',
   },
 });
