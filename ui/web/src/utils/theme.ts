@@ -17,7 +17,7 @@ export function applyThemeMode(mode: ThemeMode): void {
   }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute('content', mode === 'dark' ? '#111118' : '#fafbfe');
+    meta.setAttribute('content', mode === 'dark' ? '#15151d' : '#fcfcfd');
   }
   try {
     localStorage.setItem(THEME_KEY, mode);
