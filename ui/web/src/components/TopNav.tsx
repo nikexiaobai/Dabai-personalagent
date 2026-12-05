@@ -6,6 +6,7 @@ export interface TopNavTab {
   key: string;
   label: string;
   icon: ReactNode;
+  dot?: 'amber' | 'red';
 }
 
 interface TopNavProps {
@@ -78,6 +79,7 @@ export function TopNav({ tabs, activeKey, onSelect, onOpenMenu, onNewChat }: Top
             >
               {tab.icon}
               <span>{tab.label}</span>
+              {tab.dot && <span className={`top-nav__dot top-nav__dot--${tab.dot}`} aria-hidden="true" />}
             </button>
           );
         })}

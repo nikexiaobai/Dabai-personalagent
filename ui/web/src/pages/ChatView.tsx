@@ -8,7 +8,9 @@ import {
   type KeyboardEvent,
 } from 'react';
 import {
+  ArrowLeft,
   ArrowUp,
+  Bot,
   Check,
   Clock,
   Copy,
@@ -36,6 +38,7 @@ import type {
   PromptMode,
   ScreenLeaseState,
   SessionDetail,
+  TaskItem,
 } from '@dabai/shared';
 import { AgentAvatar } from '../components/AgentAvatar';
 import { MarkdownContent } from '../components/MarkdownContent';
@@ -99,12 +102,14 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 interface ChatViewProps {
   session: SessionDetail;
   agent?: AgentProfile | null;
+  workerTask?: TaskItem | null;
   screenLease?: ScreenLeaseState | null;
   errorBanner?: string | null;
   onSend: (text: string, mode?: PromptMode, attachments?: PromptAttachmentInput[]) => void;
   onAbort: () => void;
   onPreemptScreen?: () => Promise<void>;
   onResumeScreen?: () => Promise<void>;
+  onOpenTasks?: (taskId?: string) => void;
   onEditAgent?: () => void;
   onTriggerAgent?: () => void;
   onResolveApproval?: (approvalId: string, decision: 'approve' | 'reject') => Promise<void>;
@@ -357,12 +362,14 @@ function AssistantAvatar({ agent }: { agent?: AgentProfile | null }) {
 export function ChatView({
   session,
   agent,
+  workerTask,
   screenLease,
   errorBanner,
   onSend,
   onAbort,
   onPreemptScreen,
   onResumeScreen,
+  onOpenTasks,
   onEditAgent,
   onTriggerAgent,
   onResolveApproval,
@@ -623,6 +630,29 @@ export function ChatView({
 
       <div className="chat__stream">
         <div className="chat__inner">
+          {/* Super-Agent 后台 Worker 任务条 */}
+          {(session.isWorker || workerTask) && (
+            <div className="chat__worker-banner">
+              <div className="chat__worker-banner-left">
+                <span className="chat__worker-badge">
+                  <Bot size={12} /> 后台 Worker
+                </span>
+                <span className="chat__worker-title">
+                  {workerTask?.title || session.title}
+                </span>
+              </div>
+              {onOpenTasks && (
+                <button
+                  type="button"
+                  onClick={() => onOpenTasks(workerTask?.id)}
+                  className="chat__role-btn"
+                >
+                  <ArrowLeft size={12} /> 返回任务控制台
+                </button>
+              )}
+            </div>
+          )}
+
           {/* 专项角色顶部名片条 */}
           {isRole && agent && (
             <div className="chat__role-banner">

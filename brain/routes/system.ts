@@ -38,7 +38,7 @@ systemRoutes.get('/health', (c) => {
     sandbox: sandbox.provider,
     agents: sessionRuntime.listAgents().length,
     memories: sessionStore.listMemoryMeta().length,
-    tasks: sessionRuntime.listTasks({ status: 'todo' }).length,
+    tasks: sessionRuntime.listTasks().filter((t) => t.status !== 'done').length,
     tools: tools.map((t) => ({
       name: t.name,
       title: t.title,

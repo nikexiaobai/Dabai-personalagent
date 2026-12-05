@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import {
+  AlertCircle,
   Check,
   ChevronRight,
   MessageSquare,
   Plus,
   Settings,
+  Sparkles,
   SquarePen,
   Trash2,
   X,
@@ -24,7 +26,7 @@ interface SidebarProps {
   onCreate: () => void;
   onDelete: (id: string) => void;
   onToggleTask: (task: TaskItem) => void;
-  onQuickAddTask: (title: string) => Promise<void>;
+  onQuickAddTask: (title: string, dispatchNow?: boolean) => Promise<void>;
   onOpenNewAgent: () => void;
   onEditAgent: (agent: AgentProfile) => void;
   onOpenSettings: () => void;
@@ -71,10 +73,14 @@ export function Sidebar({
   const [quickTaskTitle, setQuickTaskTitle] = useState("");
   const [submittingTask, setSubmittingTask] = useState(false);
   const customAgents = agents.filter((a) => !a.isDefault);
-  const pendingTasks = tasks.filter((t) => t.status === "todo");
-  const visibleTasks = pendingTasks.slice(0, 5);
+  // Super-Agent 三问优先级：未完成的全部活跃任务（需我拍板 -> 执行中 -> 异常 -> 待办）
+  const activeTasks = tasks.filter((t) => t.status !== "done");
+  const needsHumanTasksCount = activeTasks.filter((t) => t.status === "needs_human").length;
+  const workingTasksCount = activeTasks.filter((t) => t.status === "working").length;
+  const visibleTasks = activeTasks.slice(0, 6);
+  // 去会话化：后台 Worker 会话收口到任务面板，不刷屏主聊天列表
   const dabaiSessions = sessions.filter(
-    (s) => !s.agentId || s.agentId === "dabai",
+    (s) => (!s.agentId || s.agentId === "dabai") && !s.isWorker,
   );
   const sessionStatusMap = new Map(sessions.map((s) => [s.id, s.status]));
   const runningCount = sessions.filter((s) => s.status === "running").length;
@@ -99,17 +105,26 @@ export function Sidebar({
     onClose();
   };
 
-  const handleOpenTasks = () => {
-    navigate("/tasks");
+  const handleOpenTasks = (taskId?: string) => {
+    navigate(taskId ? `/tasks?task=${encodeURIComponent(taskId)}` : "/tasks");
     onClose();
   };
 
-  const handleQuickTaskSubmit = async () => {
+  const handleClickSidebarTask = (task: TaskItem) => {
+    if ((task.status === "needs_human" || task.status === "working") && task.workerSessionId) {
+      navigate(`/c/${task.workerSessionId}`);
+      onClose();
+      return;
+    }
+    handleOpenTasks(task.id);
+  };
+
+  const handleQuickTaskSubmit = async (dispatchNow = false) => {
     const title = quickTaskTitle.trim();
     if (!title || submittingTask) return;
     setSubmittingTask(true);
     try {
-      await onQuickAddTask(title);
+      await onQuickAddTask(title, dispatchNow);
       setQuickTaskTitle("");
       setAddingTask(false);
     } finally {
@@ -242,18 +257,20 @@ export function Sidebar({
             </div>
           )}
 
-          {/* 待办任务分区 */}
+          {/* 待办任务分区（Super-Agent 三问优先级：需我拍板 → 后台执行中 → 待办） */}
           <div className="sidebar__section-head sidebar__section-head--spaced">
             <button
               type="button"
-              onClick={handleOpenTasks}
+              onClick={() => handleOpenTasks()}
               className="sidebar__section-link"
-              title="打开全部待办任务"
+              title="打开任务控制台"
             >
               <span>待办任务</span>
-              {pendingTasks.length > 0 && (
-                <span className="sidebar__section-count">
-                  {pendingTasks.length}
+              {activeTasks.length > 0 && (
+                <span
+                  className={`sidebar__section-count${needsHumanTasksCount > 0 ? " is-alert" : ""}`}
+                >
+                  {activeTasks.length}
                 </span>
               )}
             </button>
@@ -261,8 +278,8 @@ export function Sidebar({
               type="button"
               onClick={() => setAddingTask((v) => !v)}
               className="sidebar__section-add"
-              title="快速新建待办"
-              aria-label="快速新建待办"
+              title="快速新建待办或派发后台任务"
+              aria-label="快速新建待办或派发后台任务"
             >
               <Plus size={14} />
             </button>
@@ -273,7 +290,7 @@ export function Sidebar({
               className="sidebar__quick-task"
               onSubmit={(e) => {
                 e.preventDefault();
-                void handleQuickTaskSubmit();
+                void handleQuickTaskSubmit(false);
               }}
             >
               <input
@@ -290,6 +307,15 @@ export function Sidebar({
                 autoFocus
                 disabled={submittingTask}
               />
+              <button
+                type="button"
+                disabled={!quickTaskTitle.trim() || submittingTask}
+                onClick={() => void handleQuickTaskSubmit(true)}
+                className="sidebar__quick-dispatch"
+                title="直接派给大白后台 Worker 异步执行"
+              >
+                <Sparkles size={11} /> 派后台
+              </button>
             </form>
           )}
 
@@ -300,49 +326,69 @@ export function Sidebar({
                 onClick={() => setAddingTask(true)}
                 className="sidebar__empty-role"
               >
-                + 记一条待办任务
+                + 记一条待办或派给后台执行
               </button>
             )
           ) : (
             <div className="sidebar__group">
               {visibleTasks.map((task) => {
                 const due = formatDueShort(task.dueAt);
+                const isNeedsHuman = task.status === "needs_human";
+                const isWorking = task.status === "working";
+                const isFailed = task.status === "failed";
                 return (
                   <div
                     key={task.id}
-                    onClick={handleOpenTasks}
-                    className="sidebar__task"
+                    onClick={() => handleClickSidebarTask(task)}
+                    className={`sidebar__task${isNeedsHuman ? " sidebar__task--attention" : ""}`}
+                    title={task.attentionReason || task.title}
                   >
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleTask(task);
-                      }}
-                      className={`sidebar__task-check${task.priority === "high" ? " sidebar__task-check--high" : ""}`}
-                      title="标记完成"
-                      aria-label={`完成 ${task.title}`}
-                    >
-                      <Check size={10} strokeWidth={3} />
-                    </button>
-                    <span className="sidebar__task-title">{task.title}</span>
-                    {due && (
-                      <span
-                        className={`sidebar__task-due${due.overdue ? " is-overdue" : due.today ? " is-today" : ""}`}
+                    {isNeedsHuman ? (
+                      <span className="sidebar__approval-dot" title="需你拍板处理" />
+                    ) : isWorking ? (
+                      <span className="sidebar__running-dot" title="后台 Worker 执行中" />
+                    ) : isFailed ? (
+                      <AlertCircle size={13} className="sidebar__task-fail-icon" />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleTask(task);
+                        }}
+                        className={`sidebar__task-check${task.priority === "high" ? " sidebar__task-check--high" : ""}`}
+                        title="标记完成"
+                        aria-label={`完成 ${task.title}`}
                       >
-                        {due.text}
-                      </span>
+                        <Check size={10} strokeWidth={3} />
+                      </button>
+                    )}
+                    <span className="sidebar__task-title">{task.title}</span>
+                    {isNeedsHuman ? (
+                      <span className="sidebar__task-pill sidebar__task-pill--alert">需拍板</span>
+                    ) : isWorking ? (
+                      <span className="sidebar__task-pill sidebar__task-pill--working">执行中</span>
+                    ) : isFailed ? (
+                      <span className="sidebar__task-pill sidebar__task-pill--fail">异常</span>
+                    ) : (
+                      due && (
+                        <span
+                          className={`sidebar__task-due${due.overdue ? " is-overdue" : due.today ? " is-today" : ""}`}
+                        >
+                          {due.text}
+                        </span>
+                      )
                     )}
                   </div>
                 );
               })}
-              {pendingTasks.length > visibleTasks.length && (
+              {activeTasks.length > visibleTasks.length && (
                 <button
                   type="button"
-                  onClick={handleOpenTasks}
+                  onClick={() => handleOpenTasks()}
                   className="sidebar__task-more"
                 >
-                  <span>查看全部 {pendingTasks.length} 项待办</span>
+                  <span>查看全部 {activeTasks.length} 项任务</span>
                   <ChevronRight size={12} />
                 </button>
               )}
@@ -406,16 +452,18 @@ export function Sidebar({
           <div className="sidebar__status-card">
             <div className="sidebar__status-left">
               <span
-                className={`sidebar__status-dot${runningCount > 0 || approvalCount > 0 || leasePausedCount > 0 ? " sidebar__status-dot--busy" : ""}`}
+                className={`sidebar__status-dot${runningCount > 0 || approvalCount > 0 || leasePausedCount > 0 || needsHumanTasksCount > 0 || workingTasksCount > 0 ? " sidebar__status-dot--busy" : ""}`}
               />
               <span className="sidebar__status-text">
-                {approvalCount > 0
-                  ? `${approvalCount} 项高危操作待审批`
+                {approvalCount > 0 || needsHumanTasksCount > 0
+                  ? `${Math.max(approvalCount, needsHumanTasksCount)} 项需你拍板处理`
                   : leasePausedCount > 0
                     ? "桌面操控已暂停待归还"
-                    : runningCount > 0
-                      ? `正在处理 ${runningCount} 个任务`
-                      : "Dabai 已就绪"}
+                    : workingTasksCount > 0
+                      ? `${workingTasksCount} 个后台 Worker 运行中`
+                      : runningCount > 0
+                        ? `正在处理 ${runningCount} 个任务`
+                        : "Dabai 已就绪"}
               </span>
             </div>
             <div className="sidebar__status-right">

@@ -50,6 +50,23 @@ function buildLocalControlGuidance(roleTools: AgentTool[]): string {
   return lines.join('\n');
 }
 
+function buildSuperAgentRouterGuidance(roleTools: AgentTool[], isWorkerSession: boolean): string {
+  if (isWorkerSession) {
+    return [
+      '## Super-Agent 后台 Worker 执行守则',
+      '- 你当前运行在独立后台 Worker 会话中，专注按工单 Mandate 独立完成任务并给出清晰、结构化的交付总结。',
+      '- 如遇到高危审批、缺少关键决策或无法继续的阻塞，请直接说明卡点与建议选项，系统会自动把该任务置顶提醒用户拍板。',
+    ].join('\n');
+  }
+  if (!roleTools.some((t) => t.name === 'dispatch_task')) return '';
+  return [
+    '## Super-Agent 任务派发与待办守则（Router / Worker）',
+    '- 当用户说“记个待办/提醒我以后做某事”时，调用 `create_task` 写入侧边栏与任务列表。',
+    '- 当用户明确要求“后台去做/异步跑/并行处理多个调研或重任务/建个任务你去跑完告诉我”时，调用 `dispatch_task` 创建工单并立即拉起独立后台 Worker 并发执行（可在一轮内并发派发多个任务），主对话简洁确认已派单即可，无需卡住当前聊天。',
+    '- 用户询问待办进度或后台任务成果时，调用 `list_tasks` 查看最新状态与交付摘要。',
+  ].join('\n');
+}
+
 function suspendForL3Approval(params: {
   sessionId: string;
   runId: string;
@@ -99,6 +116,10 @@ function suspendForL3Approval(params: {
   });
   sessionStore.releaseLock(sessionId, token, 'awaiting_approval');
   deps.clearActiveRun(sessionId);
+  deps.onWorkerLifecycle?.(sessionId, {
+    state: 'needs_human',
+    reason: `等待你审批高危操作（L3）：${summary}`,
+  });
   deps.pushSession(sessionId);
   deps.emitGlobal({
     type: 'approval_requested',
@@ -141,13 +162,19 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
   } = params;
 
   const detail = sessionStore.getDetail(id);
+  const isWorkerSession = id.startsWith('worker-');
   const baseRolePrompt = agent?.systemPrompt || '你是 Dabai（大白），简洁、可靠、务实的个人 AI 助手。';
 
-  // 按角色工具白名单过滤能力（L4 Manifest 隔离）
+  // 按角色工具白名单过滤能力（L4 Manifest 隔离）；Worker 禁止递归再派发子 Worker
   const allowedSet = agent?.allowedTools?.length ? new Set(agent.allowedTools) : null;
-  const roleTools = allowedSet ? tools.filter((t) => allowedSet.has(t.name)) : tools;
-  const localControlGuidance = buildLocalControlGuidance(roleTools);
-  const rolePrompt = localControlGuidance ? `${baseRolePrompt}\n\n${localControlGuidance}` : baseRolePrompt;
+  const roleTools = (allowedSet ? tools.filter((t) => allowedSet.has(t.name)) : tools).filter(
+    (t) => !(isWorkerSession && t.name === 'dispatch_task'),
+  );
+  const extraGuidance = [
+    buildLocalControlGuidance(roleTools),
+    buildSuperAgentRouterGuidance(roleTools, isWorkerSession),
+  ].filter(Boolean);
+  const rolePrompt = extraGuidance.length > 0 ? `${baseRolePrompt}\n\n${extraGuidance.join('\n\n')}` : baseRolePrompt;
 
   const assembled = assembleContextMessages({
     rolePrompt,
@@ -436,6 +463,7 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
     sessionStore.checkpoint(id, runId, 'completed', token, '运行完成并释放写锁');
     sessionStore.releaseLock(id, token, 'completed');
     deps.clearActiveRun(id);
+    deps.onWorkerLifecycle?.(id, { state: 'done', summary: lastAssistantText });
     deps.pushSession(id);
 
     if (notifyOnFinish) {
@@ -479,6 +507,7 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
       });
       sessionStore.releaseLock(id, token, 'waiting_screen_lease');
       deps.clearActiveRun(id);
+      deps.onWorkerLifecycle?.(id, { state: 'needs_human', reason });
       screenLease.release(id, { preserveIfPaused: true });
       deps.pushSession(id);
       deps.emitGlobal({ type: 'agents_changed' });
@@ -500,6 +529,7 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
     sessionStore.checkpoint(id, runId, status, token, aborted ? '手动停止' : errMsg.slice(0, 80));
     sessionStore.releaseLock(id, token, status);
     deps.clearActiveRun(id);
+    deps.onWorkerLifecycle?.(id, aborted ? { state: 'aborted' } : { state: 'failed', reason: errMsg });
     if (!aborted) deps.emit(id, { type: 'error', sessionId: id, message: errMsg });
     deps.pushSession(id);
     deps.emitGlobal({ type: 'agents_changed' });

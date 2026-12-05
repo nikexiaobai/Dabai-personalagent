@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { Bot, Brain, CheckSquare, MessageSquare, Wrench, X } from 'lucide-react';
 import type {
@@ -23,6 +23,7 @@ import {
   deleteAgent,
   deleteSession,
   deleteTask,
+  dispatchTask,
   getOwnerToken,
   getScreenLease,
   listAgents,
@@ -34,6 +35,7 @@ import {
   resumeScreenLease,
   sendPrompt,
   setOwnerToken,
+  stopTask,
   subscribeGlobalEvents,
   subscribeSession,
   triggerAgent,
@@ -52,14 +54,6 @@ import { NotFound } from './pages/NotFound';
 import { TasksPage } from './pages/TasksPage';
 import { ToolsPage } from './pages/ToolsPage';
 import './App.scss';
-
-const NAV_TABS: TopNavTab[] = [
-  { key: 'chat', label: '对话', icon: <MessageSquare size={14} /> },
-  { key: 'tasks', label: '任务', icon: <CheckSquare size={14} /> },
-  { key: 'agents', label: '助手', icon: <Bot size={14} /> },
-  { key: 'memory', label: '记忆', icon: <Brain size={14} /> },
-  { key: 'tools', label: '工具', icon: <Wrench size={14} /> },
-];
 
 interface ToastNotice {
   id: string;
@@ -91,7 +85,7 @@ export function App() {
   const location = useLocation();
 
   const activeId = useMatch('/c/:sessionId')?.params.sessionId;
-  if (activeId) lastSessionIdRef.current = activeId;
+  if (activeId && !activeId.startsWith('worker-')) lastSessionIdRef.current = activeId;
 
   const activeTab =
     location.pathname === '/tasks'
@@ -104,6 +98,23 @@ export function App() {
             ? 'tools'
             : 'chat';
 
+  const navTabs = useMemo<TopNavTab[]>(() => {
+    const hasNeedsHuman = tasks.some((t) => t.status === 'needs_human');
+    const hasWorking = tasks.some((t) => t.status === 'working');
+    return [
+      { key: 'chat', label: '对话', icon: <MessageSquare size={14} /> },
+      {
+        key: 'tasks',
+        label: '任务',
+        icon: <CheckSquare size={14} />,
+        dot: hasNeedsHuman ? 'red' : hasWorking ? 'amber' : undefined,
+      },
+      { key: 'agents', label: '助手', icon: <Bot size={14} /> },
+      { key: 'memory', label: '记忆', icon: <Brain size={14} /> },
+      { key: 'tools', label: '工具', icon: <Wrench size={14} /> },
+    ];
+  }, [tasks]);
+
   const refreshAll = useCallback(async () => {
     const [agentList, sessionList, taskList, lease] = await Promise.all([
       listAgents(),
@@ -111,7 +122,8 @@ export function App() {
       listTasks().catch(() => [] as TaskItem[]),
       getScreenLease().catch(() => null),
     ]);
-    const nextSessions = sessionList.length ? sessionList : [await createSession()];
+    const hasMainChat = sessionList.some((s) => !s.isWorker);
+    const nextSessions = hasMainChat ? sessionList : [await createSession(), ...sessionList];
     setAgents(agentList);
     setSessions(nextSessions);
     setTasks(taskList);
@@ -156,6 +168,11 @@ export function App() {
     return subscribeGlobalEvents((ev) => {
       if (ev.type === 'screen_lease_changed') {
         setScreenLease(ev.lease);
+        return;
+      }
+      if (ev.type === 'tasks_changed') {
+        void listTasks().then(setTasks).catch(() => {});
+        void listSessions().then(setSessions).catch(() => {});
         return;
       }
       void refreshAll().catch(() => {});
@@ -243,7 +260,10 @@ export function App() {
 
   const handleSelectTab = (key: string) => {
     if (key === 'chat') {
-      const targetId = lastSessionIdRef.current ?? sessions[0]?.id;
+      const targetId =
+        lastSessionIdRef.current ??
+        sessions.find((s) => (!s.agentId || s.agentId === 'dabai') && !s.isWorker)?.id ??
+        sessions.find((s) => !s.isWorker)?.id;
       navigate(targetId ? `/c/${targetId}` : '/');
     } else {
       navigate(`/${key}`);
@@ -354,48 +374,63 @@ export function App() {
 
   const exists = Boolean(activeId && sessions.some((s) => s.id === activeId));
   const activeAgent = active ? (agents.find((a) => a.id === active.agentId) ?? null) : null;
-  const defaultLandingSession = sessions.find((s) => !s.agentId || s.agentId === 'dabai') ?? sessions[0];
+  const activeWorkerTask = active?.id
+    ? (tasks.find((t) => t.workerSessionId === active.id) ?? null)
+    : null;
+  const defaultLandingSession =
+    sessions.find((s) => (!s.agentId || s.agentId === 'dabai') && !s.isWorker) ??
+    sessions.find((s) => !s.isWorker) ??
+    sessions[0];
 
   const handleToggleTask = async (task: TaskItem) => {
     const nextStatus = task.status === 'done' ? 'todo' : 'done';
     setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t)));
     try {
       await updateTask(task.id, { status: nextStatus });
-      await refreshAll();
+      setTasks(await listTasks());
     } catch (e) {
       setError(e instanceof Error ? e.message : '更新任务状态失败');
       void refreshAll().catch(() => {});
     }
   };
 
-  const handleCreateTask = async (req: CreateTaskRequest) => {
-    await createTask(req);
-    await refreshAll();
+  const handleCreateTask = async (req: CreateTaskRequest): Promise<TaskItem> => {
+    const created = await createTask(req);
+    const [nextTasks, nextSessions] = await Promise.all([listTasks(), listSessions()]);
+    setTasks(nextTasks);
+    setSessions(nextSessions);
+    return created;
   };
 
   const handleUpdateTask = async (id: string, req: UpdateTaskRequest) => {
     await updateTask(id, req);
-    await refreshAll();
+    setTasks(await listTasks());
+  };
+
+  const handleDispatchTask = async (id: string) => {
+    await dispatchTask(id);
+    const [nextTasks, nextSessions] = await Promise.all([listTasks(), listSessions()]);
+    setTasks(nextTasks);
+    setSessions(nextSessions);
+  };
+
+  const handleStopTask = async (id: string) => {
+    await stopTask(id);
+    setTasks(await listTasks());
   };
 
   const handleDeleteTask = async (id: string) => {
     await deleteTask(id);
-    await refreshAll();
+    const [nextTasks, nextSessions] = await Promise.all([listTasks(), listSessions()]);
+    setTasks(nextTasks);
+    setSessions(nextSessions);
   };
 
   const handleClearCompletedTasks = async () => {
     await clearCompletedTasks();
-    await refreshAll();
-  };
-
-  const handleAskDabaiForTask = async (task: TaskItem) => {
-    const created = await createSession(task.title.slice(0, 24));
-    await refreshAll();
-    navigate(`/c/${created.id}`);
-    const promptLines = [`请帮我处理这项待办任务：「${task.title}」`];
-    if (task.notes) promptLines.push(`补充说明：${task.notes}`);
-    if (task.dueAt) promptLines.push(`截止时间：${task.dueAt}`);
-    await sendPrompt(created.id, { content: promptLines.join('\n') });
+    const [nextTasks, nextSessions] = await Promise.all([listTasks(), listSessions()]);
+    setTasks(nextTasks);
+    setSessions(nextSessions);
   };
 
   if (authRequired) {
@@ -439,8 +474,12 @@ export function App() {
         onCreate={() => void handleNew()}
         onDelete={(id) => void handleDelete(id)}
         onToggleTask={(task) => void handleToggleTask(task)}
-        onQuickAddTask={async (title) => {
-          await handleCreateTask({ title });
+        onQuickAddTask={async (title, dispatchNow) => {
+          await handleCreateTask({
+            title,
+            kind: dispatchNow ? 'agent' : 'manual',
+            dispatchNow: Boolean(dispatchNow),
+          });
         }}
         onOpenNewAgent={() => {
           setEditingAgent(null);
@@ -460,7 +499,7 @@ export function App() {
 
       <div className="app__main">
         <TopNav
-          tabs={NAV_TABS}
+          tabs={navTabs}
           activeKey={activeTab}
           onSelect={handleSelectTab}
           onOpenMenu={() => setSidebarOpen(true)}
@@ -515,12 +554,16 @@ export function App() {
                   key={active.id}
                   session={active}
                   agent={activeAgent}
+                  workerTask={activeWorkerTask}
                   screenLease={screenLease ?? active.screenLease ?? null}
                   errorBanner={error}
                   onSend={(t, m, atts) => void handleSend(t, m, atts)}
                   onAbort={() => activeId && void abortSession(activeId)}
                   onPreemptScreen={handlePreemptScreen}
                   onResumeScreen={handleResumeScreen}
+                  onOpenTasks={(taskId) =>
+                    navigate(taskId ? `/tasks?task=${encodeURIComponent(taskId)}` : '/tasks')
+                  }
                   onEditAgent={
                     activeAgent && !activeAgent.isDefault
                       ? () => {
@@ -550,9 +593,11 @@ export function App() {
                 tasks={tasks}
                 onCreate={handleCreateTask}
                 onUpdate={handleUpdateTask}
+                onDispatch={handleDispatchTask}
+                onStop={handleStopTask}
                 onDelete={handleDeleteTask}
                 onClearCompleted={handleClearCompletedTasks}
-                onAskDabai={handleAskDabaiForTask}
+                onOpenSession={(sid) => navigate(`/c/${sid}`)}
               />
             }
           />

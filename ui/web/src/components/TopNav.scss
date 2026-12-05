@@ -136,4 +136,20 @@
       font-size: 0.74rem;
     }
   }
+
+  &__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: $radius-full;
+
+    &--amber {
+      background: $accent-warm;
+      box-shadow: 0 0 0 2px rgba($accent-warm, 0.22);
+    }
+
+    &--red {
+      background: #dc2626;
+      box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.22);
+    }
+  }
 }

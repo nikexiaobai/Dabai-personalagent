@@ -172,6 +172,20 @@ export const updateTask = async (id: string, body: UpdateTaskRequest): Promise<T
     })
   ).task;
 
+export const dispatchTask = async (id: string): Promise<TaskItem> =>
+  (
+    await jsonFetch<{ task: TaskItem }>(`/api/tasks/${encodeURIComponent(id)}/dispatch`, {
+      method: 'POST',
+    })
+  ).task;
+
+export const stopTask = async (id: string): Promise<TaskItem> =>
+  (
+    await jsonFetch<{ task: TaskItem }>(`/api/tasks/${encodeURIComponent(id)}/stop`, {
+      method: 'POST',
+    })
+  ).task;
+
 export const deleteTask = async (id: string): Promise<void> => {
   await jsonFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
 };

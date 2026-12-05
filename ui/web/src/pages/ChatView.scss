@@ -75,6 +75,49 @@
   }
 
   // 专项角色名片条
+  &__worker-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    margin-bottom: 1.25rem;
+    padding: 0.65rem 0.9rem;
+    background: rgba($bg-surface, 0.88);
+    border: 1px solid rgba($accent-warm, 0.28);
+    border-radius: $radius-lg;
+    box-shadow: $shadow-xs;
+  }
+
+  &__worker-banner-left {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+  }
+
+  &__worker-badge {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.14rem 0.5rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: #b45309;
+    background: $accent-warm-soft;
+    border-radius: $radius-full;
+  }
+
+  &__worker-title {
+    overflow: hidden;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: $ink-primary;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   &__role-banner {
     display: flex;
     flex-wrap: wrap;

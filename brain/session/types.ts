@@ -26,6 +26,13 @@ export interface AgentLoopParams {
   ephemeralImages?: ToolImageAttachment[];
 }
 
+export type WorkerLifecycleEvent =
+  | { state: 'working'; summary?: string }
+  | { state: 'needs_human'; reason: string }
+  | { state: 'done'; summary: string }
+  | { state: 'failed'; reason: string }
+  | { state: 'aborted' };
+
 export interface AgentLoopDeps {
   owner: string;
   emit: (sessionId: string, event: AgentEvent) => void;
@@ -35,4 +42,5 @@ export interface AgentLoopDeps {
   takeQueue: (sessionId: string, mode: PromptMode, onlyFirst?: boolean) => QueuedPrompt[];
   clearQueue: (sessionId: string) => void;
   clearActiveRun: (sessionId: string) => void;
+  onWorkerLifecycle?: (sessionId: string, event: WorkerLifecycleEvent) => void;
 }
