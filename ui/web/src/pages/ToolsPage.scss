@@ -57,9 +57,9 @@
     margin-top: 1rem;
     padding: 0.65rem 0.95rem;
     font-size: 0.8rem;
-    color: #991b1b;
-    background: #fef2f2;
-    border: 1px solid #fecaca;
+    color: $danger-text;
+    background: $danger-soft;
+    border: 1px solid $danger-border;
     border-radius: $radius-md;
   }
 
@@ -199,7 +199,7 @@
     gap: 0.65rem;
     margin-bottom: 1rem;
     padding: 0.9rem 1rem;
-    background: rgba($bg-surface, 0.86);
+    background: rgba(var(--bg-surface-rgb), 0.86);
     border: 1px solid $border-subtle;
     border-radius: $radius-lg;
     box-shadow: $shadow-xs;
@@ -257,37 +257,37 @@
     }
 
     &.is-active {
-      color: $white;
-      background: $ink-primary;
-      border-color: $ink-primary;
+      color: $btn-primary-text;
+      background: $btn-primary-bg;
+      border-color: $btn-primary-bg;
 
       span {
-        color: rgba(255, 255, 255, 0.78);
+        color: rgba(255, 255, 255, 0.82);
       }
     }
 
     &--L3:not(.is-active) {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.05);
-      border-color: rgba(220, 38, 38, 0.16);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.08);
+      border-color: rgba(var(--danger-rgb), 0.22);
     }
 
     &--L2:not(.is-active) {
-      color: #b45309;
-      background: rgba(217, 119, 6, 0.07);
-      border-color: rgba(217, 119, 6, 0.18);
+      color: $warn-text;
+      background: $warn-soft;
+      border-color: $warn-border;
     }
 
     &--L1:not(.is-active) {
-      color: #1d4ed8;
-      background: rgba(37, 99, 235, 0.06);
-      border-color: rgba(37, 99, 235, 0.16);
+      color: $accent-text;
+      background: $accent-warm-soft;
+      border-color: rgba(var(--accent-rgb), 0.24);
     }
 
     &--L0:not(.is-active) {
-      color: #0f766e;
-      background: rgba(15, 118, 110, 0.06);
-      border-color: rgba(15, 118, 110, 0.16);
+      color: $success-text;
+      background: $success-soft;
+      border-color: $success-border;
     }
   }
 
@@ -363,25 +363,25 @@
 
   &__group {
     overflow: hidden;
-    background: rgba($bg-surface, 0.92);
+    background: rgba(var(--bg-surface-rgb), 0.92);
     border: 1px solid $border-subtle;
     border-radius: $radius-lg;
     box-shadow: $shadow-xs;
 
     &--L3 {
-      border-color: rgba(220, 38, 38, 0.22);
+      border-color: $danger-border;
     }
 
     &--L2 {
-      border-color: rgba(217, 119, 6, 0.22);
+      border-color: $warn-border;
     }
 
     &--L1 {
-      border-color: rgba(37, 99, 235, 0.18);
+      border-color: rgba(var(--accent-rgb), 0.25);
     }
 
     &--L0 {
-      border-color: rgba(15, 118, 110, 0.18);
+      border-color: $success-border;
     }
   }
 
@@ -398,7 +398,7 @@
     transition: background $ease;
 
     &:hover {
-      background: rgba(28, 25, 23, 0.022);
+      background: var(--bg-subtle-hover);
     }
   }
 
@@ -423,27 +423,27 @@
     border-radius: 10px;
 
     &--L3 {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.08);
-      border-color: rgba(220, 38, 38, 0.2);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.1);
+      border-color: $danger-border;
     }
 
     &--L2 {
-      color: #b45309;
-      background: rgba(217, 119, 6, 0.1);
-      border-color: rgba(217, 119, 6, 0.22);
+      color: $warn-text;
+      background: $warn-soft;
+      border-color: $warn-border;
     }
 
     &--L1 {
-      color: #1d4ed8;
-      background: rgba(37, 99, 235, 0.08);
-      border-color: rgba(37, 99, 235, 0.18);
+      color: $accent-text;
+      background: $accent-warm-soft;
+      border-color: rgba(var(--accent-rgb), 0.24);
     }
 
     &--L0 {
-      color: #0f766e;
-      background: rgba(15, 118, 110, 0.09);
-      border-color: rgba(15, 118, 110, 0.2);
+      color: $success-text;
+      background: $success-soft;
+      border-color: $success-border;
     }
   }
 
@@ -508,23 +508,23 @@
     font-variant-numeric: tabular-nums;
 
     &--L3 {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.09);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.12);
     }
 
     &--L2 {
-      color: #b45309;
-      background: rgba(217, 119, 6, 0.11);
+      color: $warn-text;
+      background: $warn-soft;
     }
 
     &--L1 {
-      color: #1d4ed8;
-      background: rgba(37, 99, 235, 0.09);
+      color: $accent-text;
+      background: $accent-warm-soft;
     }
 
     &--L0 {
-      color: #0f766e;
-      background: rgba(15, 118, 110, 0.09);
+      color: $success-text;
+      background: $success-soft;
     }
   }
 
@@ -543,7 +543,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.55rem;
     padding: 0.85rem 1rem 1rem;
-    background: rgba($bg-canvas, 0.62);
+    background: rgba(var(--bg-canvas-rgb), 0.62);
     border-top: 1px solid $border-subtle;
 
     @media (max-width: 900px) {
@@ -639,23 +639,23 @@
     border-radius: $radius-full;
 
     &--L0 {
-      color: #0f766e;
-      background: rgba(15, 118, 110, 0.1);
+      color: $success-text;
+      background: $success-soft;
     }
 
     &--L1 {
-      color: #1d4ed8;
-      background: rgba(37, 99, 235, 0.09);
-    }
-
-    &--L2 {
-      color: #b45309;
+      color: $accent-text;
       background: $accent-warm-soft;
     }
 
+    &--L2 {
+      color: $warn-text;
+      background: $warn-soft;
+    }
+
     &--L3 {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.1);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.12);
     }
   }
 

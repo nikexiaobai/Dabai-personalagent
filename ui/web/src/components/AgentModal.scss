@@ -8,8 +8,8 @@
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  background: rgba(28, 25, 23, 0.34);
-  backdrop-filter: blur(4px);
+  background: var(--modal-mask);
+  backdrop-filter: blur(5px);
   animation: dabai-modal-mask-in 180ms ease both;
 }
 
@@ -23,7 +23,7 @@
   background: $bg-canvas;
   border: 1px solid $border-default;
   border-radius: $radius-xl;
-  box-shadow: 0 20px 60px rgba(28, 25, 23, 0.2);
+  box-shadow: $shadow-modal;
   animation: dabai-modal-in 260ms $ease-out-expo both;
 
   &__head {
@@ -264,7 +264,7 @@
     gap: 0.5rem;
     padding: 0.85rem 1.25rem;
     border-top: 1px solid $border-subtle;
-    background: rgba($bg-surface, 0.7);
+    background: rgba(var(--bg-surface-rgb), 0.78);
   }
 
   &__foot-left,
@@ -285,9 +285,13 @@
     transition: opacity $ease, background $ease;
 
     &--primary {
-      color: $white;
-      background: $ink-primary;
+      color: $btn-primary-text;
+      background: $btn-primary-bg;
       border: none;
+
+      &:hover:not(:disabled) {
+        background: $btn-primary-hover;
+      }
 
       &:disabled {
         opacity: 0.4;

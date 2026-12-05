@@ -1,37 +1,61 @@
-// Warm Alabaster & Ink Design System (inspired by Claude / editorial workspaces)
-$bg-canvas: #faf9f6;
-$bg-sidebar: #f3f1ec;
-$bg-surface: #ffffff;
-$bg-user-bubble: #efece6;
-$bg-hover: rgba(28, 25, 23, 0.05);
-$bg-active: rgba(28, 25, 23, 0.085);
+// Dual-Theme Design Tokens:
+// Light = 雾蓝紫境 (Linear Mist)  |  Dark = 暮色暗紫 (Midnight Violet)
+// 底层值定义在 _base.scss 的 :root 与 :root[data-theme='dark']，实现零刷新实时切肤
 
-$ink-primary: #1c1917;
-$ink-secondary: #57534e;
-$ink-muted: #8a837b;
-$ink-faint: #b8b2aa;
+$bg-canvas: var(--bg-canvas);
+$bg-sidebar: var(--bg-sidebar);
+$bg-surface: var(--bg-surface);
+$bg-user-bubble: var(--bg-user-bubble);
+$bg-hover: var(--bg-hover);
+$bg-active: var(--bg-active);
+$bg-subtle: var(--bg-subtle);
 
-$border-subtle: rgba(28, 25, 23, 0.08);
-$border-default: rgba(28, 25, 23, 0.12);
-$border-focus: rgba(28, 25, 23, 0.26);
+$ink-primary: var(--ink-primary);
+$ink-secondary: var(--ink-secondary);
+$ink-muted: var(--ink-muted);
+$ink-faint: var(--ink-faint);
 
-$accent-warm: #d97706;
-$accent-warm-soft: rgba(217, 119, 6, 0.12);
-$status-online: #22c55e;
+$border-subtle: var(--border-subtle);
+$border-default: var(--border-default);
+$border-focus: var(--border-focus);
+
+$accent-warm: var(--accent);
+$accent-warm-soft: var(--accent-soft);
+$accent-text: var(--accent-text);
+$accent-hover: var(--accent-hover);
+
+$btn-primary-bg: var(--btn-primary-bg);
+$btn-primary-hover: var(--btn-primary-hover);
+$btn-primary-text: var(--btn-primary-text);
+
+$status-online: var(--status-online);
+$success-text: var(--success-text);
+$success-soft: var(--success-soft);
+$success-border: var(--success-border);
+
+$warn: var(--warn);
+$warn-text: var(--warn-text);
+$warn-soft: var(--warn-soft);
+$warn-border: var(--warn-border);
+
+$danger: var(--danger);
+$danger-text: var(--danger-text);
+$danger-soft: var(--danger-soft);
+$danger-border: var(--danger-border);
 
 $white: #ffffff;
 
-// Backward-compatible aliases if needed
-$slate-50: $bg-canvas;
-$slate-100: $bg-user-bubble;
-$slate-200: #e7e4dd;
-$slate-300: #d6d1c8;
-$slate-400: $ink-muted;
-$slate-500: $ink-secondary;
-$slate-600: $ink-secondary;
-$slate-700: #292524;
-$slate-800: #1c1917;
-$slate-900: $ink-primary;
+// Backward-compatible aliases
+$slate-50: var(--bg-canvas);
+$slate-100: var(--bg-user-bubble);
+$slate-200: var(--border-default);
+$slate-300: var(--border-focus);
+$slate-400: var(--ink-muted);
+$slate-500: var(--ink-secondary);
+$slate-600: var(--ink-secondary);
+$slate-700: var(--ink-primary);
+$slate-800: var(--ink-primary);
+$slate-900: var(--ink-primary);
 
 $font-sans:
   -apple-system,
@@ -59,16 +83,11 @@ $radius-lg: 18px;
 $radius-xl: 24px;
 $radius-full: 9999px;
 
-$shadow-xs: 0 1px 2px rgba(28, 25, 23, 0.04);
-$shadow-sm:
-  0 2px 6px rgba(28, 25, 23, 0.04),
-  0 1px 2px rgba(28, 25, 23, 0.03);
-$shadow-composer:
-  0 4px 20px rgba(28, 25, 23, 0.06),
-  0 1px 3px rgba(28, 25, 23, 0.04);
-$shadow-composer-focus:
-  0 8px 28px rgba(28, 25, 23, 0.09),
-  0 2px 6px rgba(28, 25, 23, 0.05);
+$shadow-xs: var(--shadow-xs);
+$shadow-sm: var(--shadow-sm);
+$shadow-composer: var(--shadow-composer);
+$shadow-composer-focus: var(--shadow-composer-focus);
+$shadow-modal: var(--shadow-modal);
 
 $ease: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
 $ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);

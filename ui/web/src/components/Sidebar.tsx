@@ -4,15 +4,18 @@ import {
   Check,
   ChevronRight,
   MessageSquare,
+  Moon,
   Plus,
   Settings,
   Sparkles,
   SquarePen,
+  Sun,
   Trash2,
   X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { AgentProfile, SessionSummary, TaskItem } from "@dabai/shared";
+import type { ThemeMode } from "../utils/theme";
 import { AgentAvatar } from "./AgentAvatar";
 import "./Sidebar.scss";
 
@@ -20,6 +23,7 @@ interface SidebarProps {
   agents: AgentProfile[];
   sessions: SessionSummary[];
   tasks: TaskItem[];
+  theme: ThemeMode;
   activeId?: string;
   open: boolean;
   onClose: () => void;
@@ -30,6 +34,7 @@ interface SidebarProps {
   onOpenNewAgent: () => void;
   onEditAgent: (agent: AgentProfile) => void;
   onOpenSettings: () => void;
+  onToggleTheme: () => void;
 }
 
 function formatDueShort(dueAt?: string | null): { text: string; overdue?: boolean; today?: boolean } | null {
@@ -57,6 +62,7 @@ export function Sidebar({
   agents,
   sessions,
   tasks = [],
+  theme,
   activeId,
   open,
   onClose,
@@ -67,6 +73,7 @@ export function Sidebar({
   onOpenNewAgent,
   onEditAgent,
   onOpenSettings,
+  onToggleTheme,
 }: SidebarProps) {
   const navigate = useNavigate();
   const [addingTask, setAddingTask] = useState(false);
@@ -470,6 +477,15 @@ export function Sidebar({
               <span className="sidebar__status-count">
                 {customAgents.length} 角色
               </span>
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                className="sidebar__settings-btn"
+                title={theme === "dark" ? "切换为雾蓝紫境（亮色）" : "切换为暮色暗紫（暗色）"}
+                aria-label={theme === "dark" ? "切换亮色主题" : "切换暗色主题"}
+              >
+                {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+              </button>
               <button
                 type="button"
                 onClick={() => {

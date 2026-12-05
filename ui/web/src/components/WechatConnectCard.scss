@@ -12,15 +12,15 @@
   box-shadow: $shadow-xs;
 
   &--ok {
-    border-color: rgba(15, 118, 110, 0.24);
+    border-color: $success-border;
   }
 
   &--warn {
-    border-color: rgba($accent-warm, 0.28);
+    border-color: $warn-border;
   }
 
   &--err {
-    border-color: rgba(220, 38, 38, 0.24);
+    border-color: $danger-border;
   }
 
   &__head {
@@ -53,21 +53,21 @@
     border-radius: 11px;
 
     &--ok {
-      color: #0f766e;
-      background: rgba(15, 118, 110, 0.1);
-      border-color: rgba(15, 118, 110, 0.22);
+      color: $success-text;
+      background: $success-soft;
+      border-color: $success-border;
     }
 
     &--warn {
-      color: #b45309;
-      background: rgba($accent-warm, 0.12);
-      border-color: rgba($accent-warm, 0.24);
+      color: $warn-text;
+      background: $warn-soft;
+      border-color: $warn-border;
     }
 
     &--err {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.08);
-      border-color: rgba(220, 38, 38, 0.2);
+      color: $danger-text;
+      background: $danger-soft;
+      border-color: $danger-border;
     }
   }
 
@@ -92,18 +92,18 @@
     border-radius: $radius-full;
 
     &--ok {
-      color: #0f766e;
-      background: rgba(15, 118, 110, 0.1);
+      color: $success-text;
+      background: $success-soft;
     }
 
     &--warn {
-      color: #b45309;
-      background: $accent-warm-soft;
+      color: $warn-text;
+      background: $warn-soft;
     }
 
     &--err {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.1);
+      color: $danger-text;
+      background: $danger-soft;
     }
 
     &--muted {
@@ -151,14 +151,14 @@
     }
 
     &--primary {
-      color: $white;
-      background: $ink-primary;
-      border-color: $ink-primary;
+      color: $btn-primary-text;
+      background: $btn-primary-bg;
+      border-color: $btn-primary-bg;
 
       &:hover:not(:disabled) {
-        color: $white;
-        background: $ink-primary;
-        opacity: 0.88;
+        color: $btn-primary-text;
+        background: $btn-primary-hover;
+        border-color: $btn-primary-hover;
       }
     }
 
@@ -245,8 +245,8 @@
       padding: 0.48rem 0.9rem;
       font-size: 0.8rem;
       font-weight: 500;
-      color: $white;
-      background: $ink-primary;
+      color: $btn-primary-text;
+      background: $btn-primary-bg;
       border: none;
       border-radius: $radius-md;
 
@@ -333,15 +333,15 @@
     }
 
     &--ok {
-      color: #0f766e;
-      background: rgba(15, 118, 110, 0.08);
-      border: 1px solid rgba(15, 118, 110, 0.2);
+      color: $success-text;
+      background: $success-soft;
+      border: 1px solid $success-border;
     }
 
     &--err {
-      color: #991b1b;
-      background: #fef2f2;
-      border: 1px solid #fecaca;
+      color: $danger-text;
+      background: $danger-soft;
+      border: 1px solid $danger-border;
     }
   }
 

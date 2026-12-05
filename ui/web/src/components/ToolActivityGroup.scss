@@ -12,14 +12,14 @@
     font-size: 0.78rem;
     line-height: 1.35;
     color: $ink-muted;
-    background: rgba(28, 25, 23, 0.032);
+    background: $bg-hover;
     border: 1px solid transparent;
     border-radius: $radius-full;
-    transition: background $ease, border-color $ease, color $ease;
+    transition: background $ease, border-color $ease, color $ease, transform $ease;
 
     &:hover {
       color: $ink-secondary;
-      background: rgba(28, 25, 23, 0.058);
+      background: $bg-active;
       border-color: $border-subtle;
     }
 
@@ -30,26 +30,26 @@
 
   &.is-expanded &__trigger {
     color: $ink-secondary;
-    background: rgba(28, 25, 23, 0.05);
+    background: $bg-hover;
     border-color: $border-subtle;
   }
 
   &--running &__trigger {
-    color: $ink-secondary;
-    background: rgba($accent-warm, 0.08);
-    border-color: rgba($accent-warm, 0.18);
+    color: $accent-text;
+    background: rgba(var(--accent-rgb), 0.1);
+    border-color: rgba(var(--accent-rgb), 0.22);
   }
 
   &--warn &__trigger {
-    color: #b45309;
-    background: rgba($accent-warm, 0.1);
-    border-color: rgba($accent-warm, 0.24);
+    color: $warn-text;
+    background: $warn-soft;
+    border-color: $warn-border;
   }
 
   &--error &__trigger {
-    color: #b91c1c;
-    background: rgba(220, 38, 38, 0.06);
-    border-color: rgba(220, 38, 38, 0.16);
+    color: $danger-text;
+    background: rgba(var(--danger-rgb), 0.1);
+    border-color: rgba(var(--danger-rgb), 0.24);
   }
 
   &__trigger-icon {
@@ -143,7 +143,7 @@
     padding: 0.65rem 0.75rem;
     max-height: 22rem;
     overflow-y: auto;
-    background: rgba($bg-surface, 0.76);
+    background: rgba(var(--bg-surface-rgb), 0.82);
     border: 1px solid $border-subtle;
     border-radius: $radius-md;
     box-shadow: $shadow-xs;
@@ -182,13 +182,13 @@
 
     &--running {
       background: $accent-warm;
-      box-shadow: 0 0 0 3px rgba($accent-warm, 0.22);
+      box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.22);
       animation: activity-pulse 1.3s ease-in-out infinite;
     }
 
     &--awaiting_approval {
-      background: $accent-warm;
-      box-shadow: 0 0 0 3px rgba($accent-warm, 0.2);
+      background: $warn;
+      box-shadow: 0 0 0 3px rgba(var(--warn-rgb), 0.24);
     }
 
     &--error {
@@ -250,7 +250,7 @@
 
     &.is-open {
       color: $ink-primary;
-      background: rgba(28, 25, 23, 0.038);
+      background: $bg-hover;
     }
   }
 
@@ -275,7 +275,7 @@
     color: $ink-muted;
     text-overflow: ellipsis;
     white-space: nowrap;
-    background: rgba(28, 25, 23, 0.045);
+    background: $bg-hover;
     border-radius: 5px;
   }
 
@@ -285,13 +285,13 @@
     border-radius: $radius-full;
 
     &--error {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.08);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.12);
     }
 
     &--warn {
-      color: #b45309;
-      background: rgba($accent-warm, 0.14);
+      color: $warn-text;
+      background: $warn-soft;
     }
   }
 

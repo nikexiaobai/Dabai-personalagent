@@ -53,6 +53,7 @@ import { MemoryPage } from './pages/MemoryPage';
 import { NotFound } from './pages/NotFound';
 import { TasksPage } from './pages/TasksPage';
 import { ToolsPage } from './pages/ToolsPage';
+import { applyThemeMode, getInitialTheme, type ThemeMode } from './utils/theme';
 import './App.scss';
 
 interface ToastNotice {
@@ -80,7 +81,16 @@ export function App() {
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [toolsRefreshKey, setToolsRefreshKey] = useState(0);
   const [screenLease, setScreenLease] = useState<ScreenLeaseState | null>(null);
+  const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
   const lastSessionIdRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    applyThemeMode(theme);
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -468,6 +478,7 @@ export function App() {
         agents={agents}
         sessions={sessions}
         tasks={tasks}
+        theme={theme}
         activeId={activeId}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -495,6 +506,7 @@ export function App() {
           setSettingsModalOpen(true);
           setSidebarOpen(false);
         }}
+        onToggleTheme={handleToggleTheme}
       />
 
       <div className="app__main">

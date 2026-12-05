@@ -48,9 +48,9 @@
     margin-top: 1rem;
     padding: 0.6rem 0.9rem;
     font-size: 0.8rem;
-    color: #0f766e;
-    background: rgba(15, 118, 110, 0.08);
-    border: 1px solid rgba(15, 118, 110, 0.2);
+    color: $success-text;
+    background: $success-soft;
+    border: 1px solid $success-border;
     border-radius: $radius-md;
   }
 
@@ -58,9 +58,9 @@
     margin-top: 1rem;
     padding: 0.6rem 0.9rem;
     font-size: 0.8rem;
-    color: #991b1b;
-    background: #fef2f2;
-    border: 1px solid #fecaca;
+    color: $danger-text;
+    background: $danger-soft;
+    border: 1px solid $danger-border;
     border-radius: $radius-md;
   }
 
@@ -186,8 +186,8 @@
     }
 
     &.is-active {
-      border-color: rgba($accent-warm, 0.45);
-      box-shadow: 0 0 0 2px rgba($accent-warm, 0.12);
+      border-color: rgba(var(--accent-rgb), 0.48);
+      box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.14);
     }
   }
 
@@ -229,13 +229,13 @@
     border-radius: $radius-full;
 
     &--L0 {
-      color: #b45309;
+      color: $accent-text;
       background: $accent-warm-soft;
     }
 
     &--L1 {
-      color: #0f766e;
-      background: rgba(15, 118, 110, 0.1);
+      color: $success-text;
+      background: $success-soft;
     }
 
     &--L2 {
@@ -390,12 +390,12 @@
   }
 
   &__primary-btn {
-    color: $white;
-    background: $ink-primary;
+    color: $btn-primary-text;
+    background: $btn-primary-bg;
     border: none;
 
     &:hover:not(:disabled) {
-      opacity: 0.88;
+      background: $btn-primary-hover;
     }
 
     &:disabled {

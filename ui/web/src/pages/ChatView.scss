@@ -8,7 +8,7 @@
   min-width: 0;
   min-height: 0;
   background:
-    radial-gradient(58% 32% at 50% 0%, rgba(217, 119, 6, 0.042), transparent 72%),
+    radial-gradient(58% 32% at 50% 0%, rgba(var(--accent-rgb), 0.055), transparent 72%),
     $bg-canvas;
 
   &__dropzone {
@@ -19,7 +19,7 @@
     align-items: center;
     justify-content: center;
     padding: 1.5rem;
-    background: rgba($bg-canvas, 0.82);
+    background: rgba(var(--bg-canvas-rgb), 0.84);
     backdrop-filter: blur(8px);
     pointer-events: none;
     animation: dabai-modal-mask-in 160ms ease both;
@@ -34,8 +34,8 @@
     font-size: 0.92rem;
     font-weight: 500;
     color: $ink-primary;
-    background: rgba($bg-surface, 0.94);
-    border: 1.5px dashed rgba($accent-warm, 0.55);
+    background: rgba(var(--bg-surface-rgb), 0.94);
+    border: 1.5px dashed rgba(var(--accent-rgb), 0.55);
     border-radius: $radius-xl;
     box-shadow: $shadow-composer;
     animation: dabai-modal-in $dur-base $ease-out-expo both;
@@ -55,10 +55,10 @@
     margin-top: calc(4.25rem + env(safe-area-inset-top));
     padding: 0.45rem 1rem;
     font-size: 0.78rem;
-    color: #991b1b;
+    color: $danger-text;
     text-align: center;
-    background: #fef2f2;
-    border-bottom: 1px solid #fecaca;
+    background: $danger-soft;
+    border-bottom: 1px solid $danger-border;
   }
 
   &__stream {
@@ -88,8 +88,8 @@
     gap: 0.65rem;
     margin-bottom: 1.25rem;
     padding: 0.65rem 0.9rem;
-    background: rgba($bg-surface, 0.88);
-    border: 1px solid rgba($accent-warm, 0.28);
+    background: rgba(var(--bg-surface-rgb), 0.88);
+    border: 1px solid rgba(var(--accent-rgb), 0.28);
     border-radius: $radius-lg;
     box-shadow: $shadow-xs;
     animation: dabai-rise-in $dur-base $ease-out-expo both;
@@ -110,7 +110,7 @@
     padding: 0.14rem 0.5rem;
     font-size: 0.7rem;
     font-weight: 600;
-    color: #b45309;
+    color: $accent-text;
     background: $accent-warm-soft;
     border-radius: $radius-full;
   }
@@ -132,7 +132,7 @@
     gap: 0.75rem;
     margin-bottom: 1.5rem;
     padding: 0.75rem 1rem;
-    background: rgba($bg-surface, 0.85);
+    background: rgba(var(--bg-surface-rgb), 0.85);
     border: 1px solid $border-subtle;
     border-radius: $radius-lg;
     box-shadow: $shadow-xs;
@@ -202,13 +202,14 @@
     }
 
     &--primary {
-      color: $white;
-      background: $ink-primary;
-      border-color: $ink-primary;
+      color: $btn-primary-text;
+      background: $btn-primary-bg;
+      border-color: $btn-primary-bg;
 
       &:hover:not(:disabled) {
-        color: $white;
-        background: #292524;
+        color: $btn-primary-text;
+        background: $btn-primary-hover;
+        border-color: $btn-primary-hover;
       }
     }
   }
@@ -230,16 +231,16 @@
     padding: 0.62rem 1.2rem;
     font-size: 0.84rem;
     font-weight: 500;
-    color: $white;
-    background: $ink-primary;
+    color: $btn-primary-text;
+    background: $btn-primary-bg;
     border: none;
     border-radius: $radius-full;
     box-shadow: $shadow-sm;
-    transition: transform $ease, opacity $ease;
+    transition: transform $ease, opacity $ease, background $ease;
 
     &:hover:not(:disabled) {
       transform: translateY(-1px);
-      opacity: 0.92;
+      background: $btn-primary-hover;
     }
 
     &:disabled {
@@ -264,7 +265,7 @@
 
   &__hero-wrap {
     padding: 5px;
-    background: linear-gradient(135deg, rgba(251, 191, 36, 0.28), rgba(217, 119, 6, 0.06));
+    background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.34), rgba(var(--accent-rgb), 0.08));
     border-radius: 26px;
     animation: dabai-hero-glow 4.6s ease-in-out infinite;
   }
@@ -456,7 +457,7 @@
     max-width: 240px;
     padding: 0.38rem 0.65rem;
     text-align: left;
-    background: rgba($bg-surface, 0.9);
+    background: rgba(var(--bg-surface-rgb), 0.9);
     border: 1px solid $border-subtle;
     border-radius: 10px;
 
@@ -511,7 +512,7 @@
     font-size: 0.84rem;
     line-height: 1.55;
     color: $ink-secondary;
-    background: rgba($bg-surface, 0.78);
+    background: rgba(var(--bg-surface-rgb), 0.82);
     border: 1px dashed $border-default;
     border-radius: $radius-md;
   }
@@ -538,14 +539,14 @@
     padding: 0.28rem 0.68rem;
     font-size: 0.75rem;
     font-weight: 500;
-    color: $white;
-    background: $ink-primary;
+    color: $btn-primary-text;
+    background: $btn-primary-bg;
     border: none;
     border-radius: $radius-full;
-    transition: opacity $ease;
+    transition: background $ease;
 
     &:hover {
-      opacity: 0.88;
+      background: $btn-primary-hover;
     }
   }
 
@@ -582,8 +583,8 @@
 
   &__approval {
     padding: 0.95rem 1.05rem;
-    background: rgba($bg-surface, 0.96);
-    border: 1px solid rgba($accent-warm, 0.35);
+    background: rgba(var(--bg-surface-rgb), 0.96);
+    border: 1px solid $warn-border;
     border-radius: $radius-lg;
     box-shadow: $shadow-sm;
     animation: dabai-rise-in 260ms $ease-out-expo both;
@@ -603,7 +604,7 @@
     gap: 0.4rem;
     font-size: 0.84rem;
     font-weight: 600;
-    color: #b45309;
+    color: $warn-text;
   }
 
   &__approval-hash {
@@ -696,12 +697,12 @@
     }
 
     &--approve {
-      color: $white;
-      background: $ink-primary;
+      color: $btn-primary-text;
+      background: $btn-primary-bg;
       border: none;
 
       &:hover:not(:disabled) {
-        opacity: 0.9;
+        background: $btn-primary-hover;
       }
     }
   }
@@ -749,7 +750,7 @@
   &__footer {
     flex-shrink: 0;
     padding: 0.25rem 2rem calc(1.25rem + env(safe-area-inset-bottom));
-    background: linear-gradient(to top, $bg-canvas 78%, rgba($bg-canvas, 0));
+    background: linear-gradient(to top, $bg-canvas 78%, rgba(var(--bg-canvas-rgb), 0));
 
     @media (max-width: $bp-mobile) {
       padding: 0.25rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
@@ -813,8 +814,8 @@
 
   &__lease-card {
     padding: 0.95rem 1.05rem;
-    background: rgba($bg-surface, 0.96);
-    border: 1px solid rgba($accent-warm, 0.38);
+    background: rgba(var(--bg-surface-rgb), 0.96);
+    border: 1px solid $warn-border;
     border-radius: $radius-lg;
     box-shadow: $shadow-sm;
     animation: dabai-rise-in 260ms $ease-out-expo both;
@@ -834,7 +835,7 @@
     gap: 0.4rem;
     font-size: 0.85rem;
     font-weight: 600;
-    color: #b45309;
+    color: $warn-text;
   }
 
   &__lease-burn {
@@ -892,8 +893,8 @@
     padding: 0.45rem 0.75rem;
     font-size: 0.76rem;
     color: $ink-primary;
-    background: rgba(254, 243, 199, 0.55);
-    border: 1px solid rgba($accent-warm, 0.32);
+    background: $warn-soft;
+    border: 1px solid $warn-border;
     border-radius: 12px;
     animation: dabai-rise-in 220ms $ease-out-expo both;
   }
@@ -908,7 +909,7 @@
   &__lease-dot {
     width: 7px;
     height: 7px;
-    background: #d97706;
+    background: $warn;
     border-radius: $radius-full;
     animation: dabai-halo-amber 1.8s ease-out infinite;
   }
@@ -919,8 +920,8 @@
     gap: 0.2rem;
     padding: 0.08rem 0.42rem;
     font-size: 0.68rem;
-    color: #92400e;
-    background: rgba($bg-surface, 0.78);
+    color: $warn-text;
+    background: rgba(var(--bg-surface-rgb), 0.78);
     border-radius: $radius-full;
   }
 
@@ -932,7 +933,7 @@
     font-size: 0.73rem;
     font-weight: 500;
     color: $white;
-    background: #b45309;
+    background: $warn;
     border: none;
     border-radius: $radius-full;
     transition: opacity $ease;
@@ -1205,13 +1206,17 @@
   }
 
   &__send {
-    color: $white;
-    background: $ink-primary;
+    color: $btn-primary-text;
+    background: $btn-primary-bg;
     border: none;
+
+    &:hover:not(:disabled) {
+      background: $btn-primary-hover;
+    }
 
     &:disabled {
       color: $ink-faint;
-      background: rgba(28, 25, 23, 0.08);
+      background: $bg-hover;
       cursor: default;
     }
   }

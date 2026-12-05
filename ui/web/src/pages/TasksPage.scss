@@ -58,13 +58,13 @@
     border-radius: $radius-full;
 
     &--working {
-      color: #b45309;
+      color: $accent-text;
       background: $accent-warm-soft;
     }
 
     &--alert {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.1);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.14);
     }
   }
 
@@ -80,9 +80,9 @@
     margin-top: 1rem;
     padding: 0.6rem 0.9rem;
     font-size: 0.8rem;
-    color: #991b1b;
-    background: #fef2f2;
-    border: 1px solid #fecaca;
+    color: $danger-text;
+    background: $danger-soft;
+    border: 1px solid $danger-border;
     border-radius: $radius-md;
   }
 
@@ -177,12 +177,12 @@
   }
 
   &__primary-btn {
-    color: $white;
-    background: $ink-primary;
+    color: $btn-primary-text;
+    background: $btn-primary-bg;
     border: none;
 
     &:hover:not(:disabled) {
-      opacity: 0.88;
+      background: $btn-primary-hover;
     }
 
     &:active:not(:disabled) {
@@ -195,7 +195,12 @@
     }
 
     &--alert {
-      background: #b45309;
+      background: $warn;
+
+      &:hover:not(:disabled) {
+        background: $warn;
+        opacity: 0.9;
+      }
     }
   }
 
@@ -323,13 +328,13 @@
     }
 
     &.is-selected {
-      border-color: rgba($accent-warm, 0.5);
-      box-shadow: 0 0 0 2px rgba($accent-warm, 0.13);
+      border-color: rgba(var(--accent-rgb), 0.5);
+      box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.16);
     }
 
     &.is-attention {
-      border-color: rgba(217, 119, 6, 0.45);
-      background: rgba(254, 243, 199, 0.25);
+      border-color: $warn-border;
+      background: $warn-soft;
     }
 
     &.is-done {
@@ -358,11 +363,11 @@
     }
 
     &.is-needs-human {
-      color: #b45309;
+      color: $warn-text;
     }
 
     &.is-failed {
-      color: #dc2626;
+      color: $danger;
     }
   }
 
@@ -392,9 +397,9 @@
     }
 
     &.is-checked {
-      color: $white;
-      background: $ink-primary;
-      border-color: $ink-primary;
+      color: $btn-primary-text;
+      background: $btn-primary-bg;
+      border-color: $btn-primary-bg;
 
       svg {
         animation: dabai-check-pop 260ms $ease-spring both;
@@ -430,18 +435,18 @@
     border-radius: $radius-full;
 
     &.is-needs-human {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.12);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.14);
     }
 
     &.is-working {
-      color: #b45309;
+      color: $accent-text;
       background: $accent-warm-soft;
     }
 
     &.is-failed {
-      color: #991b1b;
-      background: rgba(220, 38, 38, 0.08);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.12);
     }
 
     &.is-todo {
@@ -450,8 +455,8 @@
     }
 
     &.is-done {
-      color: #0f766e;
-      background: rgba(15, 118, 110, 0.1);
+      color: $success-text;
+      background: $success-soft;
     }
   }
 
@@ -459,7 +464,7 @@
     margin: 0.3rem 0 0;
     font-size: 0.75rem;
     line-height: 1.45;
-    color: #9a3412;
+    color: $warn-text;
   }
 
   &__card-excerpt {
@@ -492,7 +497,7 @@
 
     &.is-high,
     &.is-today {
-      color: #b45309;
+      color: $accent-text;
       background: $accent-warm-soft;
     }
 
@@ -501,8 +506,8 @@
     }
 
     &.is-overdue {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.1);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.14);
     }
   }
 
@@ -589,9 +594,9 @@
     gap: 0.6rem;
     margin-top: 1rem;
     padding: 0.8rem 0.95rem;
-    color: #9a3412;
-    background: rgba(254, 243, 199, 0.55);
-    border: 1px solid rgba(217, 119, 6, 0.35);
+    color: $warn-text;
+    background: $warn-soft;
+    border: 1px solid $warn-border;
     border-radius: $radius-md;
     animation: dabai-rise-in 220ms $ease-out-expo both;
 
@@ -785,7 +790,7 @@
     font-size: 0.84rem;
     color: $ink-muted;
     text-align: center;
-    background: rgba($bg-surface, 0.55);
+    background: rgba(var(--bg-surface-rgb), 0.62);
     border: 1px dashed $border-default;
     border-radius: $radius-lg;
 

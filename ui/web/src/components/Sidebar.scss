@@ -191,13 +191,13 @@
     padding: 0 0.32rem;
     font-size: 0.625rem;
     font-weight: 600;
-    color: #b45309;
+    color: $accent-text;
     background: $accent-warm-soft;
     border-radius: $radius-full;
 
     &.is-alert {
       color: $white;
-      background: #dc2626;
+      background: $danger;
     }
   }
 
@@ -234,14 +234,14 @@
     padding: 0.4rem 0.48rem;
     font-size: 0.68rem;
     font-weight: 500;
-    color: #b45309;
+    color: $accent-text;
     background: $accent-warm-soft;
-    border: 1px solid rgba($accent-warm, 0.25);
+    border: 1px solid rgba(var(--accent-rgb), 0.25);
     border-radius: 8px;
     transition: opacity $ease, background $ease;
 
     &:hover:not(:disabled) {
-      background: rgba($accent-warm, 0.2);
+      background: rgba(var(--accent-rgb), 0.2);
     }
 
     &:disabled {
@@ -268,17 +268,17 @@
     }
 
     &--attention {
-      background: rgba(254, 243, 199, 0.48);
+      background: $warn-soft;
 
       &:hover {
-        background: rgba(254, 243, 199, 0.78);
+        background: rgba(var(--warn-rgb), 0.2);
       }
     }
   }
 
   &__task-fail-icon {
     flex-shrink: 0;
-    color: #dc2626;
+    color: $danger;
   }
 
   &__task-pill {
@@ -289,18 +289,18 @@
     border-radius: $radius-full;
 
     &--alert {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.12);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.14);
     }
 
     &--working {
-      color: #b45309;
+      color: $accent-text;
       background: $accent-warm-soft;
     }
 
     &--fail {
-      color: #991b1b;
-      background: rgba(220, 38, 38, 0.08);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.12);
     }
   }
 
@@ -323,9 +323,9 @@
     }
 
     &:hover {
-      color: $white;
-      background: $ink-primary;
-      border-color: $ink-primary;
+      color: $btn-primary-text;
+      background: $btn-primary-bg;
+      border-color: $btn-primary-bg;
 
       svg {
         animation: dabai-check-pop 240ms $ease-spring both;
@@ -360,13 +360,13 @@
     border-radius: $radius-full;
 
     &.is-today {
-      color: #b45309;
+      color: $accent-text;
       background: $accent-warm-soft;
     }
 
     &.is-overdue {
-      color: #b91c1c;
-      background: rgba(220, 38, 38, 0.1);
+      color: $danger-text;
+      background: rgba(var(--danger-rgb), 0.14);
     }
   }
 
@@ -477,8 +477,8 @@
     padding: 0.08rem 0.38rem;
     font-size: 0.62rem;
     font-weight: 600;
-    color: #b45309;
-    background: $accent-warm-soft;
+    color: $warn-text;
+    background: $warn-soft;
     border-radius: $radius-full;
   }
 
@@ -488,7 +488,7 @@
     height: 8px;
     margin: 0 3px;
     border-radius: $radius-full;
-    background: #d97706;
+    background: $warn;
     animation: dabai-halo-amber 1.8s ease-out infinite;
   }
 
@@ -615,7 +615,7 @@
     justify-content: space-between;
     gap: 0.5rem;
     padding: 0.5rem 0.7rem;
-    background: rgba($bg-surface, 0.72);
+    background: rgba(var(--bg-surface-rgb), 0.78);
     border: 1px solid $border-subtle;
     border-radius: $radius-md;
   }
@@ -633,11 +633,11 @@
     height: 7px;
     border-radius: $radius-full;
     background: $status-online;
-    box-shadow: 0 0 0 3px rgba($status-online, 0.16);
+    box-shadow: 0 0 0 3px rgba(var(--status-online-rgb), 0.18);
 
     &--busy {
       background: $accent-warm;
-      box-shadow: 0 0 0 3px rgba($accent-warm, 0.2);
+      box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.22);
       animation: sidebarPulse 1.4s ease-in-out infinite;
     }
   }

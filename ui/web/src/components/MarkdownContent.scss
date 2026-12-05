@@ -56,7 +56,7 @@
   h2 {
     font-size: 1.14rem;
     padding-bottom: 0.24em;
-    border-bottom: 1px solid rgba(28, 25, 23, 0.06);
+    border-bottom: 1px solid $border-subtle;
   }
 
   h3 {
@@ -118,8 +118,8 @@
     margin: 0.85em 0;
     padding: 0.5rem 0.95rem;
     color: $ink-secondary;
-    background: rgba(28, 25, 23, 0.028);
-    border-left: 3px solid rgba($accent-warm, 0.55);
+    background: var(--bg-subtle-hover);
+    border-left: 3px solid rgba(var(--accent-rgb), 0.55);
     border-radius: 0 $radius-sm $radius-sm 0;
 
     > :first-child {
@@ -140,15 +140,15 @@
 
   // 链接
   &__link {
-    color: #b45309;
+    color: $accent-text;
     text-decoration: underline;
-    text-decoration-color: rgba(180, 83, 9, 0.35);
+    text-decoration-color: rgba(var(--accent-rgb), 0.38);
     text-underline-offset: 2px;
     transition: color $ease, text-decoration-color $ease;
 
     &:hover {
-      color: #92400e;
-      text-decoration-color: rgba(146, 64, 14, 0.85);
+      color: $accent-hover;
+      text-decoration-color: rgba(var(--accent-rgb), 0.85);
     }
   }
 
@@ -158,8 +158,8 @@
     margin: 0 0.08em;
     font-family: $font-mono;
     font-size: 0.84em;
-    color: #9a3412;
-    background: rgba(28, 25, 23, 0.055);
+    color: var(--code-inline-text);
+    background: var(--code-inline-bg);
     border-radius: 6px;
   }
 
@@ -191,7 +191,7 @@
       font-weight: 600;
       font-size: 0.8rem;
       color: $ink-secondary;
-      background: #f5f3ee;
+      background: var(--table-head-bg);
       white-space: nowrap;
     }
 
@@ -200,7 +200,7 @@
     }
 
     tbody tr:hover td {
-      background: rgba(28, 25, 23, 0.022);
+      background: var(--bg-subtle-hover);
     }
   }
 
@@ -208,7 +208,8 @@
   &__codeblock {
     margin: 0.9em 0;
     overflow: hidden;
-    background: #1f1d1b;
+    background: var(--code-block-bg);
+    border: 1px solid var(--code-block-border);
     border-radius: $radius-md;
     box-shadow: $shadow-xs;
 
