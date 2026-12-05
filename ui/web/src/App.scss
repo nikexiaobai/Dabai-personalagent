@@ -44,6 +44,13 @@
     border-radius: $radius-lg;
     box-shadow: 0 12px 32px rgba(28, 25, 23, 0.14);
     backdrop-filter: blur(12px);
+    animation: dabai-toast-in 300ms $ease-out-expo both;
+    transition: transform $ease, box-shadow $ease;
+
+    &:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 16px 36px rgba(28, 25, 23, 0.17);
+    }
   }
 
   &__toast-body {
@@ -99,6 +106,7 @@
     border: 1px solid $border-subtle;
     border-radius: $radius-xl;
     box-shadow: $shadow-composer;
+    animation: dabai-modal-in 300ms $ease-out-expo both;
 
     h1 {
       margin: 0.25rem 0 0;

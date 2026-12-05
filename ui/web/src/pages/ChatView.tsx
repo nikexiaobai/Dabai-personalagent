@@ -19,7 +19,6 @@ import {
   Flame,
   Hand,
   Mic,
-  MicOff,
   Monitor,
   Paperclip,
   Play,
@@ -983,7 +982,15 @@ export function ChatView({
                 title={isRecording ? '点击结束语音输入' : '语音输入（支持中文实时转写）'}
                 aria-label={isRecording ? '结束语音输入' : '开始语音输入'}
               >
-                {isRecording ? <MicOff size={17} /> : <Mic size={17} />}
+                {isRecording ? (
+                  <span className="chat__voice-wave" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                ) : (
+                  <Mic size={17} />
+                )}
               </button>
 
               {isRunning && (

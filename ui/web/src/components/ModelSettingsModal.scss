@@ -10,6 +10,7 @@
   padding: 1rem;
   background: rgba(28, 25, 23, 0.34);
   backdrop-filter: blur(4px);
+  animation: dabai-modal-mask-in 180ms ease both;
 }
 
 .settings-modal {
@@ -23,6 +24,7 @@
   border: 1px solid $border-default;
   border-radius: $radius-xl;
   box-shadow: 0 20px 60px rgba(28, 25, 23, 0.2);
+  animation: dabai-modal-in 260ms $ease-out-expo both;
 
   &__head {
     display: flex;

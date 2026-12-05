@@ -22,6 +22,10 @@
       background: rgba(28, 25, 23, 0.058);
       border-color: $border-subtle;
     }
+
+    &:active {
+      transform: scale(0.985);
+    }
   }
 
   &.is-expanded &__trigger {
@@ -110,7 +114,30 @@
     animation: activity-spin 0.9s linear infinite;
   }
 
-  // 展开后的细时间线面板
+  // 展开后的细时间线面板（CSS grid 0fr → 1fr 丝滑手风琴展开）
+  &__drawer-wrap {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translateY(-4px);
+    pointer-events: none;
+    transition:
+      grid-template-rows $dur-base $ease-out-expo,
+      opacity 190ms ease,
+      transform $dur-base $ease-out-expo;
+
+    &.is-open {
+      grid-template-rows: 1fr;
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+  }
+
+  &__drawer-clip {
+    overflow: hidden;
+  }
+
   &__drawer {
     margin-top: 0.45rem;
     padding: 0.65rem 0.75rem;

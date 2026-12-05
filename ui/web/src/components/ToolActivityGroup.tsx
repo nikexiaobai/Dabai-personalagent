@@ -361,13 +361,15 @@ export function ToolActivityGroup({
         <ChevronRight size={13} className={`activity__chevron${expanded ? ' is-open' : ''}`} />
       </button>
 
-      {expanded && (
-        <div className="activity__drawer">
-          {steps.map((step, i) => (
-            <StepRow key={`${step.tool.id}-${i}`} step={step} isLast={i === steps.length - 1} />
-          ))}
+      <div className={`activity__drawer-wrap${expanded ? ' is-open' : ''}`} aria-hidden={!expanded}>
+        <div className="activity__drawer-clip">
+          <div className="activity__drawer">
+            {steps.map((step, i) => (
+              <StepRow key={`${step.tool.id}-${i}`} step={step} isLast={i === steps.length - 1} />
+            ))}
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }

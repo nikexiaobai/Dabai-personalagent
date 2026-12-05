@@ -126,6 +126,10 @@
       box-shadow: $shadow-sm;
       transform: translateY(-0.5px);
     }
+
+    &:active {
+      transform: scale(0.975);
+    }
   }
 
   &__section-head {
@@ -202,6 +206,7 @@
     align-items: center;
     gap: 0.3rem;
     margin-bottom: 0.35rem;
+    animation: dabai-rise-in 190ms $ease-out-expo both;
 
     input {
       flex: 1;
@@ -252,10 +257,14 @@
     padding: 0.42rem 0.55rem;
     cursor: pointer;
     border-radius: 9px;
-    transition: background $ease;
+    transition: background $ease, transform $ease;
 
     &:hover {
       background: $bg-hover;
+    }
+
+    &:active {
+      transform: scale(0.985);
     }
 
     &--attention {
@@ -317,6 +326,14 @@
       color: $white;
       background: $ink-primary;
       border-color: $ink-primary;
+
+      svg {
+        animation: dabai-check-pop 240ms $ease-spring both;
+      }
+    }
+
+    &:active {
+      transform: scale(0.88);
     }
   }
 
@@ -472,7 +489,7 @@
     margin: 0 3px;
     border-radius: $radius-full;
     background: #d97706;
-    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.22);
+    animation: dabai-halo-amber 1.8s ease-out infinite;
   }
 
   &__role-edit {
@@ -557,8 +574,7 @@
     margin: 0 3px;
     border-radius: $radius-full;
     background: $accent-warm;
-    box-shadow: 0 0 0 3px rgba($accent-warm, 0.2);
-    animation: sidebarPulse 1.4s ease-in-out infinite;
+    animation: dabai-halo-amber 1.7s ease-out infinite;
   }
 
   &__delete {

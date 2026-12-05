@@ -596,7 +596,7 @@ export function TasksPage({
                 </div>
               </div>
             ) : (
-              <>
+              <div key={selectedTask.id} className="tasks-page__detail-anim">
                 <div className="tasks-page__detail-head">
                   <div className="tasks-page__detail-title-wrap">
                     <div className="tasks-page__detail-badges">
@@ -766,7 +766,7 @@ export function TasksPage({
                     ))}
                   </div>
                 </div>
-              </>
+              </div>
             )}
           </section>
         </div>

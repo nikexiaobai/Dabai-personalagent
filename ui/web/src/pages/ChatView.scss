@@ -7,7 +7,9 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: $bg-canvas;
+  background:
+    radial-gradient(58% 32% at 50% 0%, rgba(217, 119, 6, 0.042), transparent 72%),
+    $bg-canvas;
 
   &__dropzone {
     position: absolute;
@@ -20,6 +22,7 @@
     background: rgba($bg-canvas, 0.82);
     backdrop-filter: blur(8px);
     pointer-events: none;
+    animation: dabai-modal-mask-in 160ms ease both;
   }
 
   &__dropzone-card {
@@ -35,6 +38,7 @@
     border: 1.5px dashed rgba($accent-warm, 0.55);
     border-radius: $radius-xl;
     box-shadow: $shadow-composer;
+    animation: dabai-modal-in $dur-base $ease-out-expo both;
 
     svg {
       color: $accent-warm;
@@ -72,6 +76,7 @@
     width: 100%;
     max-width: 60rem;
     margin: 0 auto;
+    animation: dabai-page-in $dur-base $ease-out-expo both;
   }
 
   // 专项角色名片条
@@ -87,6 +92,7 @@
     border: 1px solid rgba($accent-warm, 0.28);
     border-radius: $radius-lg;
     box-shadow: $shadow-xs;
+    animation: dabai-rise-in $dur-base $ease-out-expo both;
   }
 
   &__worker-banner-left {
@@ -260,6 +266,7 @@
     padding: 5px;
     background: linear-gradient(135deg, rgba(251, 191, 36, 0.28), rgba(217, 119, 6, 0.06));
     border-radius: 26px;
+    animation: dabai-hero-glow 4.6s ease-in-out infinite;
   }
 
   &__hero-avatar {
@@ -281,6 +288,7 @@
     font-size: 1.5rem;
     font-weight: 600;
     letter-spacing: -0.03em;
+    animation: dabai-rise-in 280ms $ease-out-expo both;
 
     @media (max-width: $bp-mobile) {
       margin-top: 1rem;
@@ -292,6 +300,7 @@
     margin: 0.5rem 0 0;
     font-size: 0.9rem;
     color: $ink-muted;
+    animation: dabai-rise-in 300ms $ease-out-expo 45ms both;
 
     @media (max-width: $bp-mobile) {
       font-size: 0.84rem;
@@ -321,6 +330,17 @@
     border-radius: $radius-lg;
     box-shadow: $shadow-xs;
     transition: border-color $ease, box-shadow $ease, transform $ease;
+    animation: dabai-rise-in 320ms $ease-out-expo both;
+
+    &:nth-child(1) {
+      animation-delay: 75ms;
+    }
+    &:nth-child(2) {
+      animation-delay: 130ms;
+    }
+    &:nth-child(3) {
+      animation-delay: 185ms;
+    }
 
     &:hover {
       border-color: $border-default;
@@ -329,7 +349,12 @@
 
       svg {
         color: $accent-warm;
+        transform: rotate(12deg) scale(1.08);
       }
+    }
+
+    &:active {
+      transform: scale(0.98);
     }
 
     p {
@@ -349,7 +374,7 @@
 
     svg {
       color: $ink-faint;
-      transition: color $ease;
+      transition: color $ease, transform $ease;
     }
   }
 
@@ -367,10 +392,12 @@
 
     &--user {
       justify-content: flex-end;
+      animation: dabai-rise-in 240ms $ease-out-expo both;
     }
 
     &--assistant {
       gap: 0.875rem;
+      animation: dabai-page-in 220ms $ease-out-expo both;
     }
   }
 
@@ -559,6 +586,7 @@
     border: 1px solid rgba($accent-warm, 0.35);
     border-radius: $radius-lg;
     box-shadow: $shadow-sm;
+    animation: dabai-rise-in 260ms $ease-out-expo both;
   }
 
   &__approval-head {
@@ -789,6 +817,7 @@
     border: 1px solid rgba($accent-warm, 0.38);
     border-radius: $radius-lg;
     box-shadow: $shadow-sm;
+    animation: dabai-rise-in 260ms $ease-out-expo both;
   }
 
   &__lease-card-head {
@@ -866,6 +895,7 @@
     background: rgba(254, 243, 199, 0.55);
     border: 1px solid rgba($accent-warm, 0.32);
     border-radius: 12px;
+    animation: dabai-rise-in 220ms $ease-out-expo both;
   }
 
   &__lease-strip-left {
@@ -880,7 +910,7 @@
     height: 7px;
     background: #d97706;
     border-radius: $radius-full;
-    animation: pulseMic 1.4s ease-in-out infinite;
+    animation: dabai-halo-amber 1.8s ease-out infinite;
   }
 
   &__lease-strip-burn {
@@ -942,6 +972,7 @@
     background: $bg-canvas;
     border: 1px solid $border-subtle;
     border-radius: 10px;
+    animation: dabai-pop-in 220ms $ease-spring both;
 
     svg {
       flex-shrink: 0;
@@ -1029,6 +1060,10 @@
       background: $bg-hover;
     }
 
+    &:active:not(:disabled) {
+      transform: scale(0.92);
+    }
+
     &:disabled {
       opacity: 0.35;
       cursor: default;
@@ -1038,7 +1073,35 @@
   &__mic.is-recording {
     color: #dc2626;
     background: rgba(220, 38, 38, 0.1);
-    animation: pulseMic 1.2s ease-in-out infinite;
+    animation: dabai-halo-red 1.5s ease-out infinite;
+  }
+
+  &__voice-wave {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2.5px;
+    height: 14px;
+
+    span {
+      display: block;
+      width: 2.5px;
+      height: 100%;
+      background: #dc2626;
+      border-radius: $radius-full;
+      transform-origin: center;
+      animation: dabai-voice-bar 720ms ease-in-out infinite;
+
+      &:nth-child(1) {
+        animation-delay: 0ms;
+      }
+      &:nth-child(2) {
+        animation-delay: 160ms;
+      }
+      &:nth-child(3) {
+        animation-delay: 320ms;
+      }
+    }
   }
 
   &__lightbox {
@@ -1051,6 +1114,7 @@
     padding: 1.5rem;
     background: rgba(28, 25, 23, 0.74);
     backdrop-filter: blur(6px);
+    animation: dabai-modal-mask-in 180ms ease both;
   }
 
   &__lightbox-inner {
@@ -1060,6 +1124,7 @@
     align-items: center;
     max-width: min(92vw, 960px);
     max-height: 88vh;
+    animation: dabai-modal-in $dur-base $ease-out-expo both;
   }
 
   &__lightbox-img {
@@ -1125,7 +1190,11 @@
     transition: transform $ease, background $ease;
 
     &:hover:not(:disabled) {
-      transform: scale(1.04);
+      transform: scale(1.05);
+    }
+
+    &:active:not(:disabled) {
+      transform: scale(0.93);
     }
   }
 

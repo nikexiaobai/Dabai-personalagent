@@ -14,6 +14,7 @@
   &__inner {
     max-width: 62rem;
     margin: 0 auto;
+    animation: dabai-page-in $dur-base $ease-out-expo both;
   }
 
   &__head {
