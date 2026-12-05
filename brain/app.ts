@@ -7,6 +7,7 @@ import { memoryRoutes } from './routes/memories.ts';
 import { sessionRoutes } from './routes/sessions.ts';
 import { systemRoutes } from './routes/system.ts';
 import { taskRoutes } from './routes/tasks.ts';
+import { wechatRoutes } from './routes/wechat.ts';
 
 export function createApp(): Hono {
   const app = new Hono();
@@ -20,6 +21,7 @@ export function createApp(): Hono {
   app.route('/api/memories', memoryRoutes);
   app.route('/api/sessions', sessionRoutes);
   app.route('/api/tasks', taskRoutes);
+  app.route('/api/wechat', wechatRoutes);
 
   return app;
 }

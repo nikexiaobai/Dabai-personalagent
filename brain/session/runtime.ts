@@ -263,6 +263,10 @@ class SessionRuntime {
     return this.events.subscribeGlobal(fn);
   }
 
+  emitGlobalEvent(ev: GlobalEvent): void {
+    this.events.emitGlobal(ev);
+  }
+
   abort(id: string): boolean {
     const run = this.runs.get(id);
     if (run) {

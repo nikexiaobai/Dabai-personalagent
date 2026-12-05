@@ -36,8 +36,9 @@ describe('channels 外推通知通道与密钥隔离', () => {
   it('listNotificationChannels 只返回脱敏状态，不泄露明文密钥或 URL', () => {
     const cfg = fullConfig();
     const list = listNotificationChannels(cfg);
-    assert.equal(list.length, 4);
-    assert.ok(list.every((ch) => ch.configured === true));
+    assert.equal(list.length, 5);
+    assert.ok(list.some((ch) => ch.id === 'wechat'));
+    assert.ok(list.filter((ch) => ch.id !== 'wechat').every((ch) => ch.configured === true));
     const serialized = JSON.stringify(list);
     assert.ok(!serialized.includes('sec-123'));
     assert.ok(!serialized.includes('12345:abc'));

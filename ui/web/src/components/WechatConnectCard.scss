@@ -1,0 +1,357 @@
+@use '../styles/tokens' as *;
+
+.wx-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin-top: 1.25rem;
+  padding: 1.05rem 1.15rem;
+  background: $bg-surface;
+  border: 1px solid $border-subtle;
+  border-radius: $radius-lg;
+  box-shadow: $shadow-xs;
+
+  &--ok {
+    border-color: rgba(15, 118, 110, 0.24);
+  }
+
+  &--warn {
+    border-color: rgba($accent-warm, 0.28);
+  }
+
+  &--err {
+    border-color: rgba(220, 38, 38, 0.24);
+  }
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.85rem;
+  }
+
+  &__title-group {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.72rem;
+    min-width: 0;
+    flex: 1;
+  }
+
+  &__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 2.2rem;
+    height: 2.2rem;
+    margin-top: 0.05rem;
+    color: $ink-secondary;
+    background: $bg-canvas;
+    border: 1px solid $border-subtle;
+    border-radius: 11px;
+
+    &--ok {
+      color: #0f766e;
+      background: rgba(15, 118, 110, 0.1);
+      border-color: rgba(15, 118, 110, 0.22);
+    }
+
+    &--warn {
+      color: #b45309;
+      background: rgba($accent-warm, 0.12);
+      border-color: rgba($accent-warm, 0.24);
+    }
+
+    &--err {
+      color: #b91c1c;
+      background: rgba(220, 38, 38, 0.08);
+      border-color: rgba(220, 38, 38, 0.2);
+    }
+  }
+
+  &__title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.48rem;
+
+    h3 {
+      margin: 0;
+      font-size: 0.94rem;
+      font-weight: 600;
+      color: $ink-primary;
+    }
+  }
+
+  &__badge {
+    padding: 0.1rem 0.5rem;
+    font-size: 0.68rem;
+    font-weight: 600;
+    border-radius: $radius-full;
+
+    &--ok {
+      color: #0f766e;
+      background: rgba(15, 118, 110, 0.1);
+    }
+
+    &--warn {
+      color: #b45309;
+      background: $accent-warm-soft;
+    }
+
+    &--err {
+      color: #b91c1c;
+      background: rgba(220, 38, 38, 0.1);
+    }
+
+    &--muted {
+      color: $ink-muted;
+      background: $bg-user-bubble;
+    }
+  }
+
+  &__sub {
+    margin: 0.25rem 0 0;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: $ink-muted;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    flex-shrink: 0;
+  }
+
+  &__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.34rem;
+    padding: 0.42rem 0.82rem;
+    font-size: 0.77rem;
+    font-weight: 500;
+    color: $ink-secondary;
+    background: $bg-surface;
+    border: 1px solid $border-default;
+    border-radius: $radius-full;
+    transition: background $ease, color $ease, opacity $ease, border-color $ease;
+
+    &:hover:not(:disabled) {
+      color: $ink-primary;
+      background: $bg-hover;
+    }
+
+    &:disabled {
+      opacity: 0.48;
+      cursor: default;
+    }
+
+    &--primary {
+      color: $white;
+      background: $ink-primary;
+      border-color: $ink-primary;
+
+      &:hover:not(:disabled) {
+        color: $white;
+        background: $ink-primary;
+        opacity: 0.88;
+      }
+    }
+
+    &--danger {
+      &:hover:not(:disabled) {
+        color: #b91c1c;
+        border-color: rgba(220, 38, 38, 0.25);
+        background: rgba(220, 38, 38, 0.06);
+      }
+    }
+  }
+
+  // 二维码扫码区
+  &__qr-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.25rem;
+    padding: 1rem;
+    background: $bg-canvas;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-md;
+  }
+
+  &__qr-box {
+    flex-shrink: 0;
+    padding: 0.5rem;
+    background: $white;
+    border: 1px solid $border-default;
+    border-radius: $radius-md;
+    box-shadow: $shadow-xs;
+
+    img {
+      display: block;
+      width: 11.5rem;
+      height: 11.5rem;
+    }
+  }
+
+  &__qr-guide {
+    flex: 1;
+    min-width: 15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  &__qr-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: $ink-primary;
+
+    svg {
+      color: $accent-warm;
+      flex-shrink: 0;
+    }
+  }
+
+  &__verify-form {
+    display: flex;
+    gap: 0.5rem;
+    max-width: 24rem;
+
+    input {
+      flex: 1;
+      padding: 0.48rem 0.72rem;
+      font-size: 0.84rem;
+      color: $ink-primary;
+      background: $bg-surface;
+      border: 1px solid $border-default;
+      border-radius: $radius-md;
+      outline: none;
+
+      &:focus {
+        border-color: $border-focus;
+      }
+    }
+
+    button {
+      flex-shrink: 0;
+      padding: 0.48rem 0.9rem;
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: $white;
+      background: $ink-primary;
+      border: none;
+      border-radius: $radius-md;
+
+      &:disabled {
+        opacity: 0.45;
+      }
+    }
+  }
+
+  &__steps {
+    margin: 0;
+    padding-left: 1.2rem;
+    font-size: 0.76rem;
+    line-height: 1.65;
+    color: $ink-muted;
+
+    code {
+      padding: 0.05rem 0.3rem;
+      font-family: $font-mono;
+      font-size: 0.71rem;
+      color: $ink-secondary;
+      background: $bg-user-bubble;
+      border-radius: 4px;
+    }
+  }
+
+  &__online-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.62rem 0.85rem;
+    font-size: 0.76rem;
+    color: $ink-secondary;
+    background: rgba(15, 118, 110, 0.055);
+    border: 1px solid rgba(15, 118, 110, 0.16);
+    border-radius: $radius-md;
+  }
+
+  &__meta-list {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.85rem;
+
+    span {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+
+    svg {
+      color: #0f766e;
+    }
+  }
+
+  &__commands {
+    color: $ink-muted;
+
+    code {
+      padding: 0.06rem 0.34rem;
+      font-family: $font-mono;
+      font-size: 0.71rem;
+      color: $ink-primary;
+      background: $bg-surface;
+      border: 1px solid $border-subtle;
+      border-radius: 5px;
+    }
+  }
+
+  &__notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.42rem;
+    padding: 0.55rem 0.8rem;
+    font-size: 0.77rem;
+    line-height: 1.48;
+    border-radius: $radius-md;
+
+    svg {
+      flex-shrink: 0;
+      margin-top: 0.14rem;
+    }
+
+    &--ok {
+      color: #0f766e;
+      background: rgba(15, 118, 110, 0.08);
+      border: 1px solid rgba(15, 118, 110, 0.2);
+    }
+
+    &--err {
+      color: #991b1b;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+    }
+  }
+
+  &__spin {
+    animation: wxSpin 900ms linear infinite;
+  }
+}
+
+@keyframes wxSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}

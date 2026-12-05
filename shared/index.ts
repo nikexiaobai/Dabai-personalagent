@@ -182,7 +182,7 @@ export interface AgentSchedule {
   lastTriggeredAt?: string | null;
 }
 
-export type NotificationChannelId = 'feishu' | 'telegram' | 'ntfy' | 'webhook';
+export type NotificationChannelId = 'wechat' | 'feishu' | 'telegram' | 'ntfy' | 'webhook';
 
 export interface NotificationChannelInfo {
   id: NotificationChannelId;
@@ -455,11 +455,43 @@ export const VALID_MEMORY_TIERS: readonly MemoryTier[] = ['L0', 'L1', 'L2'];
 export const VALID_SCHEDULE_REPEATS: readonly ScheduleRepeat[] = ['daily', 'weekdays', 'interval'];
 export const VALID_PROMPT_MODES: readonly PromptMode[] = ['steer', 'follow_up'];
 export const VALID_NOTIFICATION_CHANNELS: readonly NotificationChannelId[] = [
+  'wechat',
   'feishu',
   'telegram',
   'ntfy',
   'webhook',
 ];
+
+export type WechatConnectionState =
+  | 'disconnected'
+  | 'qr_ready'
+  | 'scanned'
+  | 'need_verifycode'
+  | 'connected'
+  | 'paused'
+  | 'error';
+
+export interface WechatBotStatus {
+  state: WechatConnectionState;
+  connected: boolean;
+  botId: string | null;
+  ownerUserIdMasked: string | null;
+  baseUrl: string | null;
+  /** 仅扫码登录阶段存在，本地离线生成的二维码 DataURL（PNG） */
+  qrDataUrl?: string | null;
+  qrUrl?: string | null;
+  qrExpiresAt?: string | null;
+  /** 配对码提示（仅 need_verifycode 态） */
+  verifyCodePrompt?: string | null;
+  message: string;
+  lastError?: string | null;
+  sessionId?: string | null;
+  inboundCount: number;
+  outboundCount: number;
+  lastInboundAt?: string | null;
+  lastOutboundAt?: string | null;
+  connectedAt?: string | null;
+}
 
 export interface McpServerStatus {
   id: string;
@@ -517,6 +549,7 @@ export interface SystemHealth {
   channels?: NotificationChannelInfo[];
   mcpServers?: McpServerStatus[];
   screenLease?: ScreenLeaseState;
+  wechat?: WechatBotStatus;
 }
 
 export interface SandboxExecResult {
@@ -561,5 +594,6 @@ export type GlobalEvent =
       createdAt: string;
     }
   | { type: 'screen_lease_changed'; lease: ScreenLeaseState }
+  | { type: 'wechat_status_changed'; status: WechatBotStatus }
   | { type: 'tasks_changed' }
   | { type: 'agents_changed' };

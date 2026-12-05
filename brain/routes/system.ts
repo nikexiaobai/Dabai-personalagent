@@ -6,6 +6,7 @@ import {
 } from '@dabai/shared';
 import { Hono } from 'hono';
 import { dispatchNotifications, listNotificationChannels } from '../channels/dispatcher.ts';
+import { wechatBridge } from '../channels/wechat/bridge.ts';
 import { ensureMemoryStore } from '../memory/store.ts';
 import { sessionRuntime } from '../session/runtime.ts';
 import { mcpManager } from '../skills/mcp/manager.ts';
@@ -50,6 +51,7 @@ systemRoutes.get('/health', (c) => {
     channels: listNotificationChannels(),
     mcpServers: mcpManager.listServers(),
     screenLease: sessionRuntime.getScreenLease(),
+    wechat: wechatBridge.getStatus(),
   });
 });
 

@@ -24,6 +24,7 @@ import type {
   UpdateTaskRequest,
   UpsertAgentRequest,
   UpsertMemoryRequest,
+  WechatBotStatus,
 } from '@dabai/shared';
 
 const OWNER_TOKEN_KEY = 'dabai.owner.token';
@@ -137,6 +138,7 @@ export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () =>
     'agents_changed',
     'tasks_changed',
     'screen_lease_changed',
+    'wechat_status_changed',
   ];
   types.forEach((t) => es.addEventListener(t, handle as EventListener));
   return () => {
@@ -192,6 +194,35 @@ export const deleteTask = async (id: string): Promise<void> => {
 
 export const clearCompletedTasks = async (): Promise<number> =>
   (await jsonFetch<{ cleared: number }>('/api/tasks/clear-completed', { method: 'POST' })).cleared;
+
+// ==================== 个人微信 Bot（iLink / ClawBot） ====================
+
+export const getWechatStatus = async (): Promise<WechatBotStatus> =>
+  (await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/status')).status;
+
+export const startWechatLogin = async (): Promise<WechatBotStatus> =>
+  (await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/login/start', { method: 'POST' })).status;
+
+export const submitWechatVerifyCode = async (code: string): Promise<WechatBotStatus> =>
+  (
+    await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/login/verify-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    })
+  ).status;
+
+export const cancelWechatLogin = async (): Promise<WechatBotStatus> =>
+  (await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/login/cancel', { method: 'POST' })).status;
+
+export const reconnectWechat = async (): Promise<WechatBotStatus> =>
+  (await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/reconnect', { method: 'POST' })).status;
+
+export const logoutWechat = async (): Promise<WechatBotStatus> =>
+  (await jsonFetch<{ status: WechatBotStatus }>('/api/wechat/logout', { method: 'POST' })).status;
+
+export const testWechatPush = async (): Promise<{ ok: boolean; status: WechatBotStatus }> =>
+  jsonFetch('/api/wechat/test', { method: 'POST' });
 
 export const getScreenLease = async (): Promise<ScreenLeaseState> =>
   (await jsonFetch<{ lease: ScreenLeaseState }>('/api/screen-lease')).lease;

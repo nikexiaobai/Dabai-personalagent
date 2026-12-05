@@ -29,10 +29,12 @@ import type {
 } from '@dabai/shared';
 import { getSystemHealth, reloadMcpServers, testChannel } from '../api/chat';
 import { describeToolStep } from '../components/ToolActivityGroup';
+import { WechatConnectCard } from '../components/WechatConnectCard';
 import './ToolsPage.scss';
 
 interface ToolsPageProps {
   onGoChat: () => void;
+  onOpenSession?: (sessionId: string) => void;
 }
 
 type GroupByMode = 'function' | 'security';
@@ -235,7 +237,7 @@ interface ToolGroupBucket {
   riskBreakdown: Array<{ tier: RiskTier; count: number }>;
 }
 
-export function ToolsPage({ onGoChat }: ToolsPageProps) {
+export function ToolsPage({ onGoChat, onOpenSession }: ToolsPageProps) {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -467,6 +469,25 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
                 </div>
               </div>
             </section>
+
+            {/* Personal WeChat Bot Bidirectional Channel */}
+            <WechatConnectCard
+              initialStatus={health.wechat}
+              onOpenSession={onOpenSession}
+              onStatusChange={(next) => {
+                setHealth((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        wechat: next,
+                        channels: prev.channels?.map((c) =>
+                          c.id === 'wechat' ? { ...c, configured: next.connected } : c,
+                        ),
+                      }
+                    : prev,
+                );
+              }}
+            />
 
             {/* Tool catalog header + dual-dimension controls */}
             <div className="tools-page__section-head">

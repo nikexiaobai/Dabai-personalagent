@@ -18,6 +18,17 @@ export interface NotificationPayload {
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
+export interface WechatPushAdapter {
+  isReady: () => boolean;
+  push: (title: string, body: string) => Promise<{ ok: boolean; error?: string }>;
+}
+
+let wechatPushAdapter: WechatPushAdapter | null = null;
+
+export function registerWechatPushAdapter(adapter: WechatPushAdapter | null): void {
+  wechatPushAdapter = adapter;
+}
+
 const SEND_TIMEOUT_MS = 8_000;
 
 /**
@@ -31,6 +42,12 @@ export function listNotificationChannels(
   cfg: NotificationVaultConfig = getNotificationVaultConfig(),
 ): NotificationChannelInfo[] {
   return [
+    {
+      id: 'wechat',
+      name: '个人微信 Bot',
+      configured: Boolean(wechatPushAdapter?.isReady()),
+      hint: '在上方「个人微信 Bot」面板扫码绑定后自动启用，支持提醒推送与微信远程审批',
+    },
     {
       id: 'feishu',
       name: '飞书机器人',
@@ -82,6 +99,14 @@ async function sendToChannel(
   const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
 
   try {
+    if (channelId === 'wechat') {
+      if (!wechatPushAdapter?.isReady()) {
+        return { channelId, ok: false, error: '尚未扫码绑定个人微信 Bot' };
+      }
+      const res = await wechatPushAdapter.push(payload.title, safeBody);
+      return res.ok ? { channelId, ok: true } : { channelId, ok: false, error: res.error || '微信推送失败' };
+    }
+
     if (channelId === 'feishu') {
       if (!cfg.feishuWebhookUrl) return { channelId, ok: false, error: '未配置 FEISHU_WEBHOOK_URL' };
       const url = assertHttpUrl(cfg.feishuWebhookUrl, 'FEISHU_WEBHOOK_URL');

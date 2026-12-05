@@ -624,7 +624,13 @@ export function App() {
           <Route path="/memory" element={<MemoryPage agents={agents} />} />
           <Route
             path="/tools"
-            element={<ToolsPage key={toolsRefreshKey} onGoChat={() => handleSelectTab('chat')} />}
+            element={
+              <ToolsPage
+                key={toolsRefreshKey}
+                onGoChat={() => handleSelectTab('chat')}
+                onOpenSession={(sid) => navigate(`/c/${sid}`)}
+              />
+            }
           />
           <Route path="*" element={<NotFound />} />
         </Routes>

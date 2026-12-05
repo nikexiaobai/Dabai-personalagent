@@ -4,6 +4,7 @@ import { AgentAvatar } from '../components/AgentAvatar';
 import './AgentsPage.scss';
 
 const CHANNEL_NAME: Record<NotificationChannelId, string> = {
+  wechat: '微信',
   feishu: '飞书',
   telegram: 'Telegram',
   ntfy: 'ntfy',
