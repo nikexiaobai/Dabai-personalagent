@@ -117,32 +117,39 @@ const DEFAULT_SEEDS: Array<{
   },
 ];
 
+const MEMORY_SEEDS_META_KEY = 'memory_seeds_initialized';
 let bootstrapped = false;
 
-export function ensureMemoryStore(): void {
-  if (bootstrapped) return;
+export function ensureMemoryStore(options?: { forceCheck?: boolean }): void {
+  if (bootstrapped && !options?.forceCheck) return;
   bootstrapped = true;
   mkdirSync(STORE_ROOT, { recursive: true });
 
   const existingMetas = sessionStore.listMemoryMeta();
-  const existingUris = new Set(existingMetas.map((m) => m.uri));
-  for (const seed of DEFAULT_SEEDS) {
-    const file = uriToFilePath(seed.uri);
-    const body = existsSync(file) ? readFileSync(file, 'utf8') : seed.body;
-    if (!existsSync(file)) {
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, body, 'utf8');
+  const alreadySeeded = sessionStore.getAppMeta(MEMORY_SEEDS_META_KEY) === '1';
+
+  // 默认种子记忆仅在「全新空库首次启动」时写入一次；一旦初始化完成即永久记入 SQLite，
+  // 后续用户删除任意记忆（哪怕删光全部默认记忆）重启服务也绝不再自动复活。
+  if (!alreadySeeded) {
+    if (existingMetas.length === 0) {
+      for (const seed of DEFAULT_SEEDS) {
+        const file = uriToFilePath(seed.uri);
+        const body = existsSync(file) ? readFileSync(file, 'utf8') : seed.body;
+        if (!existsSync(file)) {
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(file, body, 'utf8');
+        }
+        sessionStore.upsertMemoryMeta({
+          uri: seed.uri,
+          scope: seed.scope,
+          scene: seed.scene,
+          tier: seed.tier,
+          summary: seed.summary,
+          body,
+        });
+      }
     }
-    if (!existingUris.has(seed.uri)) {
-      sessionStore.upsertMemoryMeta({
-        uri: seed.uri,
-        scope: seed.scope,
-        scene: seed.scene,
-        tier: seed.tier,
-        summary: seed.summary,
-        body,
-      });
-    }
+    sessionStore.setAppMeta(MEMORY_SEEDS_META_KEY, '1');
   }
 
   // 若旧库刚从 unicode61 升级到 trigram 重建了 memory_fts，启动时自动回灌全文索引

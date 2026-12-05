@@ -121,10 +121,11 @@ export function MemoryScreen({ agents }: MemoryScreenProps) {
   const openNew = () => {
     const scope: MemoryScope = scopeFilter === 'all' ? 'global' : scopeFilter;
     const slug = `note-${Date.now().toString(36)}`;
-    const prefix = scope === 'global' ? 'viking://user/profile/' : `viking://${scope.replace(':', '/')}/project/`;
+    const prefix =
+      scope === 'global' ? 'dabai://profile/' : `dabai://agents/${scope.replace(/^agent:/, '')}/`;
     setDraft({
       isNew: true,
-      uri: `${prefix}${slug}.md`,
+      uri: `${prefix}${slug}`,
       scope,
       scene: 'profile',
       tier: 'L1',

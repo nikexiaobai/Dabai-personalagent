@@ -205,9 +205,13 @@ export function MemoryPage({ agents = [] }: MemoryPageProps) {
   };
 
   const handleDelete = async (uri: string) => {
+    setError(null);
+    setNotice(null);
     try {
       await deleteMemory(uri);
       setDraft(null);
+      setDetail((cur) => (cur?.meta.uri === uri ? null : cur));
+      setNotice('已彻底删除该条记忆（数据库与本地文件均已清理）。');
       await loadList();
     } catch (e) {
       setError(e instanceof Error ? e.message : '删除失败');

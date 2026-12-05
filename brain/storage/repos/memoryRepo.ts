@@ -177,4 +177,17 @@ export const memoryRepo = {
     db.prepare(`DELETE FROM memory_fts WHERE uri = ?`).run(uri);
     return Number(db.prepare(`DELETE FROM memory_meta WHERE uri = ?`).run(uri).changes) > 0;
   },
+
+  getAppMeta(key: string): string | null {
+    const row = db.prepare(`SELECT value FROM app_meta WHERE key = ?`).get(key) as { value: string } | undefined;
+    return row ? row.value : null;
+  },
+
+  setAppMeta(key: string, value: string): void {
+    db.prepare(
+      `INSERT INTO app_meta (key, value, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    ).run(key, value, nowIso());
+  },
 };

@@ -13,6 +13,7 @@ const {
   appendMemoryBullet,
   buildMemoryPrompt,
   deleteMemory,
+  ensureMemoryStore,
   governMemories,
   readMemory,
   searchMemory,
@@ -172,10 +173,17 @@ describe('memory/store CAS 原子写入、中文 Trigram 检索、角色隔离�
     assert.ok(content.includes('新待办B'));
   });
 
-  it('支持安全删除记忆条目', () => {
+  it('支持安全删除记忆条目，且删掉默认种子后重启初始化绝不复活', () => {
     const deleted = deleteMemory('dabai://projects/cas-check');
     assert.equal(deleted, true);
     assert.throws(() => readMemory('dabai://projects/cas-check'), /未找到记忆条目/);
+
+    // 删除默认种子记忆并模拟后端重启重新执行 ensureMemoryStore
+    const seedUri = 'dabai://projects/dabai/overview';
+    assert.equal(deleteMemory(seedUri), true);
+    ensureMemoryStore({ forceCheck: true });
+    assert.equal(sessionStore.getMemoryMeta(seedUri), null);
+    assert.throws(() => readMemory(seedUri), /未找到记忆条目/);
   });
 
   it('三层装配严格区分：L0 带正文、L1 只带摘要、L2 隐藏不注入', () => {
