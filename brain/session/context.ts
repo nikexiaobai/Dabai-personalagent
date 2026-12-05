@@ -5,7 +5,7 @@ import { callToolModel, type WireContentPart, type WireMessage } from './llm.ts'
 export const DEFAULT_MAX_HISTORY_CHARS = 512_000;
 export const DEFAULT_MIN_RECENT_MESSAGES = 12;
 export const DEFAULT_MAX_SINGLE_MESSAGE_CHARS = 64_000;
-export const DEFAULT_COMPACT_TRIGGER_MESSAGES = 120;
+export const DEFAULT_COMPACT_TRIGGER_MESSAGES = 500;
 export const DEFAULT_COMPACT_TRIGGER_CHARS = 480_000;
 export const DEFAULT_COMPACT_KEEP_RECENT = 24;
 
