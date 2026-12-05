@@ -263,14 +263,63 @@
     }
   }
 
+  &__hero-box {
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
   &__hero-wrap {
     padding: 5px;
     background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.34), rgba(var(--accent-rgb), 0.08));
+    border: none;
     border-radius: 26px;
     animation: dabai-hero-glow 4.6s ease-in-out infinite;
   }
 
+  &__hero-btn {
+    cursor: pointer;
+    transition: opacity $ease;
+
+    &:hover:not(:disabled) .chat__hero-media {
+      transform: scale(1.03);
+    }
+
+    &:active:not(:disabled) .chat__hero-media {
+      transform: scale(0.97);
+    }
+
+    &:disabled {
+      cursor: default;
+    }
+
+    &.is-saving {
+      opacity: 0.65;
+    }
+
+    &:hover .chat__hero-edit,
+    &:focus-visible .chat__hero-edit,
+    &.is-open .chat__hero-edit {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  &__hero-media {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    border-radius: 21px;
+    transition: transform $ease;
+
+    @media (max-width: $bp-mobile) {
+      border-radius: 18px;
+    }
+  }
+
   &__hero-avatar {
+    display: block;
     width: 4.75rem;
     height: 4.75rem;
     border-radius: 21px;
@@ -281,6 +330,75 @@
       width: 4rem;
       height: 4rem;
       border-radius: 18px;
+    }
+  }
+
+  &__hero-edit {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.22rem;
+    padding: 0.24rem 0;
+    font-size: 0.66rem;
+    font-weight: 500;
+    color: #fff;
+    background: rgba(15, 23, 42, 0.56);
+    backdrop-filter: blur(4px);
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity $ease, transform $ease;
+    pointer-events: none;
+
+    @media (hover: none) {
+      opacity: 0.88;
+      transform: translateY(0);
+    }
+  }
+
+  &__hero-menu {
+    position: absolute;
+    top: calc(100% + 0.55rem);
+    left: 50%;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 8.6rem;
+    padding: 0.3rem;
+    background: $bg-surface;
+    border: 1px solid $border-default;
+    border-radius: $radius-md;
+    box-shadow: $shadow-modal;
+    transform: translateX(-50%);
+    animation: dabai-modal-mask-in 150ms $ease-out-expo both;
+  }
+
+  &__hero-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    width: 100%;
+    padding: 0.42rem 0.6rem;
+    font-size: 0.78rem;
+    color: $ink-secondary;
+    text-align: left;
+    white-space: nowrap;
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    transition: background $ease, color $ease;
+
+    &:hover {
+      color: $ink-primary;
+      background: $bg-hover;
+    }
+
+    svg {
+      flex-shrink: 0;
+      color: $accent-warm;
     }
   }
 

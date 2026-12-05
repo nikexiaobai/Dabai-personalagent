@@ -35,6 +35,7 @@ import { MemoryPage } from './pages/MemoryPage';
 import { NotFound } from './pages/NotFound';
 import { TasksPage } from './pages/TasksPage';
 import { ToolsPage } from './pages/ToolsPage';
+import { resolveDabaiAvatarSrc } from './utils/avatar';
 import { applyThemeMode, getInitialTheme, type ThemeMode } from './utils/theme';
 import './App.scss';
 
@@ -153,6 +154,21 @@ export function App() {
     if (!editingId && saved.sessionId) navigate(`/c/${saved.sessionId}`);
   };
 
+  const handleUpdateDabaiAvatar = useCallback(
+    async (nextAvatar: string) => {
+      try {
+        setError(null);
+        await updateAgent('dabai', { avatar: nextAvatar });
+        await refreshAll();
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : '更换大白头像失败';
+        setError(msg);
+        throw e;
+      }
+    },
+    [refreshAll, setError],
+  );
+
   const handleDeleteAgent = async (id: string) => {
     const target = agents.find((a) => a.id === id);
     await deleteAgent(id);
@@ -232,10 +248,24 @@ export function App() {
   };
 
   const exists = Boolean(activeId && sessions.some((s) => s.id === activeId));
-  const activeAgent = active ? (agents.find((a) => a.id === active.agentId) ?? null) : null;
+  const dabaiAgent = agents.find((a) => a.isDefault || a.id === 'dabai') ?? null;
+  const dabaiAvatar = dabaiAgent?.avatar ?? 'dabai';
+  const activeAgent = active
+    ? active.agentId && active.agentId !== 'dabai'
+      ? (agents.find((a) => a.id === active.agentId) ?? null)
+      : dabaiAgent
+    : null;
   const activeWorkerTask = active?.id
     ? (tasks.find((t) => t.workerSessionId === active.id) ?? null)
     : null;
+
+  useEffect(() => {
+    const iconEl = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!iconEl) return;
+    const src = resolveDabaiAvatarSrc(dabaiAvatar);
+    iconEl.href = src;
+    iconEl.type = src.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
+  }, [dabaiAvatar]);
   const defaultLandingSession =
     sessions.find((s) => (!s.agentId || s.agentId === 'dabai') && !s.isWorker) ??
     sessions.find((s) => !s.isWorker) ??
@@ -287,6 +317,8 @@ export function App() {
           setSettingsModalOpen(true);
           setSidebarOpen(false);
         }}
+        dabaiAvatar={dabaiAvatar}
+        onChangeDabaiAvatar={handleUpdateDabaiAvatar}
         onChangeTheme={setTheme}
       />
 
@@ -331,6 +363,7 @@ export function App() {
                   key={active.id}
                   session={active}
                   agent={activeAgent}
+                  dabaiAvatar={dabaiAvatar}
                   workerTask={activeWorkerTask}
                   screenLease={screenLease ?? active.screenLease ?? null}
                   errorBanner={error}
@@ -338,6 +371,7 @@ export function App() {
                   onAbort={() => activeId && void abortSession(activeId)}
                   onPreemptScreen={handlePreemptScreen}
                   onResumeScreen={handleResumeScreen}
+                  onChangeDabaiAvatar={handleUpdateDabaiAvatar}
                   onOpenTasks={(taskId) =>
                     navigate(taskId ? `/tasks?task=${encodeURIComponent(taskId)}` : '/tasks')
                   }
@@ -395,6 +429,7 @@ export function App() {
                 }}
                 onTrigger={(agent) => void handleTriggerAgent(agent)}
                 onOpenChat={(agent) => void handleOpenAgentChat(agent)}
+                onChangeDabaiAvatar={handleUpdateDabaiAvatar}
               />
             }
           />

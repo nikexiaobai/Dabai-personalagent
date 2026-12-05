@@ -13,37 +13,9 @@ import {
   type UpsertAgentRequest,
 } from '@dabai/shared';
 import { getSystemHealth, listChannels } from '../api/chat';
+import { compressAvatarImage } from '../utils/avatar';
 import { AgentAvatar } from './AgentAvatar';
 import './AgentModal.scss';
-
-function compressAvatarImage(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('读取图片失败'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('无法解析该图片'));
-      img.onload = () => {
-        const size = 160;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('浏览器不支持图片处理'));
-          return;
-        }
-        const side = Math.min(img.width, img.height);
-        const sx = (img.width - side) / 2;
-        const sy = (img.height - side) / 2;
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-        resolve(canvas.toDataURL('image/jpeg', 0.84));
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 const FALLBACK_TOOLS: Array<{ name: string; title: string }> = [
   { name: 'get_current_time', title: '当前时间' },
