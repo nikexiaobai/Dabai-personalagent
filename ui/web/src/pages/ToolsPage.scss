@@ -537,10 +537,41 @@
     }
   }
 
-  &__group-grid {
+  &__tool-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
     padding: 0.85rem 1rem 1rem;
     background: rgba($bg-canvas, 0.62);
     border-top: 1px solid $border-subtle;
+
+    @media (max-width: 900px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    @media (max-width: 560px) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  &__tool-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.55rem;
+    padding: 0.6rem 0.78rem;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-md;
+    box-shadow: $shadow-xs;
+  }
+
+  &__tool-pill-left {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.2rem;
+    min-width: 0;
   }
 
   &__mcp-empty {
@@ -590,24 +621,11 @@
     gap: 0.5rem;
   }
 
-  &__card-heading {
-    display: flex;
-    flex-direction: column;
-    gap: 0.12rem;
-    min-width: 0;
-  }
-
   &__tool-title {
-    font-size: 0.86rem;
-    font-weight: 600;
-    color: $ink-primary;
-  }
-
-  &__tool-id {
     overflow: hidden;
-    font-family: $font-mono;
-    font-size: 0.71rem;
-    color: $ink-muted;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: $ink-primary;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -651,77 +669,13 @@
     overflow: hidden;
   }
 
-  &__card-foot {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    margin-top: auto;
-    padding-top: 0.25rem;
-  }
-
   &__cat-tag {
-    padding: 0.08rem 0.45rem;
-    font-size: 0.68rem;
+    padding: 0.05rem 0.38rem;
+    font-size: 0.66rem;
     color: $ink-muted;
     background: $bg-canvas;
     border: 1px solid $border-subtle;
-    border-radius: 6px;
-  }
-
-  &__param-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2rem;
-    padding: 0.16rem 0.42rem;
-    font-size: 0.71rem;
-    color: $ink-muted;
-    background: transparent;
-    border: none;
-    border-radius: 6px;
-    transition: background $ease, color $ease;
-
-    svg {
-      transition: transform $ease;
-
-      &.is-open {
-        transform: rotate(90deg);
-      }
-    }
-
-    &:hover {
-      color: $ink-primary;
-      background: $bg-hover;
-    }
-  }
-
-  &__params {
-    display: flex;
-    flex-direction: column;
-    gap: 0.32rem;
-    margin-top: 0.15rem;
-    padding-top: 0.55rem;
-    max-height: 12rem;
-    overflow-y: auto;
-    border-top: 1px solid $border-subtle;
-  }
-
-  &__param {
-    display: flex;
-    align-items: baseline;
-    gap: 0.5rem;
-    font-size: 0.73rem;
-    color: $ink-muted;
-
-    code {
-      flex-shrink: 0;
-      padding: 0.05rem 0.35rem;
-      font-family: $font-mono;
-      font-size: 0.7rem;
-      color: $ink-primary;
-      background: $bg-canvas;
-      border-radius: 5px;
-    }
+    border-radius: 5px;
   }
 
   &__primary-btn,

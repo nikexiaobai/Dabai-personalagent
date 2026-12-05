@@ -186,7 +186,9 @@ function GroupIcon({ kind }: { kind: FunctionGroupMeta['icon'] | RiskTier }) {
 }
 
 function getFriendlyToolTitle(tool: SystemToolInfo): string {
-  if (!tool.name.startsWith('mcp__') && tool.title) return tool.title;
+  if (!tool.name.startsWith('mcp__') && tool.title) {
+    return tool.title.replace(/（需审批）$/, '');
+  }
   const desc = describeToolStep({
     id: tool.name,
     name: tool.name,
@@ -197,56 +199,19 @@ function getFriendlyToolTitle(tool: SystemToolInfo): string {
   return desc.label || tool.title || tool.name;
 }
 
-function ToolCard({ tool, showCategoryTag }: { tool: SystemToolInfo; showCategoryTag?: string }) {
-  const [paramsOpen, setParamsOpen] = useState(false);
-  const props =
-    (tool.parameters?.properties as Record<string, { description?: string }> | undefined) ?? {};
-  const propEntries = Object.entries(props);
+function ToolItem({ tool, categoryTag }: { tool: SystemToolInfo; categoryTag?: string }) {
   const friendlyTitle = getFriendlyToolTitle(tool);
 
   return (
-    <article className="tools-page__card">
-      <div className="tools-page__card-top">
-        <div className="tools-page__card-heading">
-          <span className="tools-page__tool-title">{friendlyTitle}</span>
-          <code className="tools-page__tool-id">{tool.name}</code>
-        </div>
-        <span className={`tools-page__risk tools-page__risk--${tool.riskTier}`}>
-          {RISK_META[tool.riskTier]?.short ?? tool.riskTier}
-        </span>
+    <div className="tools-page__tool-pill">
+      <div className="tools-page__tool-pill-left">
+        <span className="tools-page__tool-title">{friendlyTitle}</span>
+        {categoryTag && <span className="tools-page__cat-tag">{categoryTag}</span>}
       </div>
-
-      <p className="tools-page__desc">{tool.description}</p>
-
-      <div className="tools-page__card-foot">
-        {showCategoryTag ? (
-          <span className="tools-page__cat-tag">{showCategoryTag}</span>
-        ) : (
-          <span />
-        )}
-        {propEntries.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setParamsOpen((v) => !v)}
-            className="tools-page__param-toggle"
-          >
-            <span>{paramsOpen ? '收起参数' : `参数（${propEntries.length}）`}</span>
-            <ChevronRight size={12} className={paramsOpen ? 'is-open' : ''} />
-          </button>
-        )}
-      </div>
-
-      {paramsOpen && propEntries.length > 0 && (
-        <div className="tools-page__params">
-          {propEntries.map(([k, v]) => (
-            <div key={k} className="tools-page__param">
-              <code>{k}</code>
-              <span>{v.description || '参数'}</span>
-            </div>
-          ))}
-        </div>
-      )}
-    </article>
+      <span className={`tools-page__risk tools-page__risk--${tool.riskTier}`}>
+        {RISK_META[tool.riskTier]?.short ?? tool.riskTier}
+      </span>
+    </div>
   );
 }
 
@@ -667,12 +632,12 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
                       </button>
 
                       {!collapsed && (
-                        <div className="tools-page__grid tools-page__group-grid">
+                        <div className="tools-page__tool-grid">
                           {group.tools.map((tool) => (
-                            <ToolCard
+                            <ToolItem
                               key={tool.name}
                               tool={tool}
-                              showCategoryTag={
+                              categoryTag={
                                 groupBy === 'security'
                                   ? resolveFunctionMeta(tool.category, health.mcpServers).label
                                   : undefined

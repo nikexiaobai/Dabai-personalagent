@@ -116,7 +116,10 @@ export function describeToolStep(tool: ToolCallRecord): ToolDescription {
       return { label: '按下键盘快捷键', detail: clip(keys, 24) || undefined };
     }
     if (action === 'scroll') return { label: '滚动界面', detail: clip(strArg(args, 'direction')) || undefined };
+    if (action === 'move') return { label: '移动鼠标指针' };
     if (action === 'drag') return { label: '拖拽元素' };
+    if (action === 'dock') return { label: '操作程序坞' };
+    if (action === 'space') return { label: '管理桌面空间' };
     if (action === 'menu') return { label: '操作应用菜单', detail: clip(appName) || undefined };
     if (action === 'dialog') return { label: '处理系统弹窗' };
     if (action === 'clipboard') return { label: '访问系统剪贴板' };
@@ -141,8 +144,11 @@ export function describeToolStep(tool: ToolCallRecord): ToolDescription {
     if (action === 'browser_click') {
       return { label: '点击网页元素', detail: clip(strArg(args, 'element', 'ref'), 24) || undefined };
     }
-    if (action === 'browser_type' || action === 'browser_fill_form') {
-      return { label: '填写网页内容', detail: clip(strArg(args, 'text', 'element'), 24) || undefined };
+    if (action === 'browser_type') {
+      return { label: '网页输入文字', detail: clip(strArg(args, 'text', 'element'), 24) || undefined };
+    }
+    if (action === 'browser_fill_form') {
+      return { label: '批量填写表单' };
     }
     if (action === 'browser_press_key') {
       return { label: '网页按键', detail: clip(strArg(args, 'key'), 20) || undefined };
@@ -154,9 +160,17 @@ export function describeToolStep(tool: ToolCallRecord): ToolDescription {
     if (action === 'browser_wait_for') return { label: '等待网页加载' };
     if (action === 'browser_select_option') return { label: '选择下拉选项' };
     if (action === 'browser_hover') return { label: '悬停网页元素' };
+    if (action === 'browser_drag') return { label: '拖拽网页元素' };
+    if (action === 'browser_resize') return { label: '调整浏览器尺寸' };
+    if (action === 'browser_handle_dialog') return { label: '处理网页弹窗' };
+    if (action === 'browser_console_messages') return { label: '查看网页控制台' };
+    if (action === 'browser_network_requests') return { label: '查看网络请求列表' };
+    if (action === 'browser_network_request') return { label: '查看网络请求详情' };
     if (action === 'browser_close') return { label: '关闭浏览器' };
-    if (action === 'browser_file_upload' || action === 'browser_drop') return { label: '网页上传文件' };
-    if (action === 'browser_evaluate' || action === 'browser_run_code_unsafe') return { label: '执行网页脚本' };
+    if (action === 'browser_file_upload') return { label: '网页上传文件' };
+    if (action === 'browser_drop') return { label: '拖入本地文件' };
+    if (action === 'browser_evaluate') return { label: '执行网页脚本' };
+    if (action === 'browser_run_code_unsafe') return { label: '运行浏览器脚本' };
     return { label: `浏览器操作 · ${action.replace(/^browser_/, '')}` };
   }
 
