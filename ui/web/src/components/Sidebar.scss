@@ -45,11 +45,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 1.125rem 1rem 0.75rem;
+    gap: 0.4rem;
+    padding: 0.9rem 0.75rem 0.65rem;
   }
 
   &__close {
     display: none;
+    flex-shrink: 0;
     align-items: center;
     justify-content: center;
     width: 2rem;
@@ -69,132 +71,62 @@
     }
   }
 
-  &__brand {
+  &__brand-btn {
+    flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 0.675rem;
-  }
-
-  &__logo-wrap {
-    position: relative;
-    flex-shrink: 0;
-  }
-
-  &__logo-btn {
-    position: relative;
-    display: block;
-    padding: 0;
+    padding: 0.28rem 0.35rem;
+    color: inherit;
+    text-align: left;
     background: transparent;
     border: none;
     border-radius: $radius-md;
     cursor: pointer;
-    transition: transform $ease, opacity $ease;
-
-    &:hover:not(:disabled) {
-      transform: scale(1.03);
-    }
-
-    &:active:not(:disabled) {
-      transform: scale(0.96);
-    }
-
-    &:disabled {
-      cursor: default;
-    }
-
-    &.is-saving {
-      opacity: 0.65;
-    }
-
-    &:hover .sidebar__logo-overlay,
-    &:focus-visible .sidebar__logo-overlay,
-    &.is-open .sidebar__logo-overlay {
-      opacity: 1;
-    }
-  }
-
-  &__logo {
-    display: block;
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: $radius-md;
-    object-fit: cover;
-    box-shadow: 0 0 0 1px $border-subtle, 0 2px 6px rgba(28, 25, 23, 0.08);
-  }
-
-  &__logo-overlay {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    background: rgba(15, 23, 42, 0.44);
-    border-radius: $radius-md;
-    opacity: 0;
-    transition: opacity $ease;
-    pointer-events: none;
-  }
-
-  &__avatar-menu {
-    position: absolute;
-    top: calc(100% + 0.45rem);
-    left: 0;
-    z-index: 45;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 8.2rem;
-    padding: 0.3rem;
-    background: $bg-surface;
-    border: 1px solid $border-default;
-    border-radius: $radius-md;
-    box-shadow: $shadow-modal;
-    animation: dabai-rise-in 170ms $ease-out-expo both;
-  }
-
-  &__avatar-item {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    width: 100%;
-    padding: 0.42rem 0.58rem;
-    font-size: 0.76rem;
-    color: $ink-secondary;
-    text-align: left;
-    white-space: nowrap;
-    background: transparent;
-    border: none;
-    border-radius: 8px;
-    transition: background $ease, color $ease;
+    transition: background $ease, transform $ease;
 
     &:hover {
-      color: $ink-primary;
       background: $bg-hover;
     }
 
-    svg {
-      flex-shrink: 0;
-      color: $accent-warm;
+    &:active {
+      transform: scale(0.985);
     }
   }
 
+  &__logo-avatar {
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: $radius-md;
+    box-shadow: 0 0 0 1px $border-subtle, 0 2px 6px rgba(28, 25, 23, 0.08);
+  }
+
   &__brand-text {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     line-height: 1.2;
   }
 
   &__name {
+    overflow: hidden;
     font-size: 0.9375rem;
     font-weight: 600;
+    color: $ink-primary;
     letter-spacing: -0.02em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   &__tag {
-    margin-top: 0.125rem;
+    margin-top: 0.14rem;
+    overflow: hidden;
     font-size: 0.6875rem;
     color: $ink-muted;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   &__actions {

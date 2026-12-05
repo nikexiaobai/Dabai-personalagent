@@ -318,7 +318,8 @@
     }
   }
 
-  &__hero-avatar {
+  &__hero-avatar,
+  &__hero-avatar-box {
     display: block;
     width: 4.75rem;
     height: 4.75rem;

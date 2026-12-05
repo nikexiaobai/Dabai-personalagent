@@ -23,7 +23,7 @@ import {
 } from './api/chat';
 import { AgentModal } from './components/AgentModal';
 import { AuthGate } from './components/AuthGate';
-import { ModelSettingsModal } from './components/ModelSettingsModal';
+import { ModelSettingsModal, type SettingsTabKey } from './components/ModelSettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { ToastBanner } from './components/ToastBanner';
 import { TopNav, type TopNavTab } from './components/TopNav';
@@ -45,6 +45,7 @@ export function App() {
   const [agentModalOpen, setAgentModalOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentProfile | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTabKey>('profile');
   const [toolsRefreshKey, setToolsRefreshKey] = useState(0);
   const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
   const lastSessionIdRef = useRef<string | undefined>(undefined);
@@ -154,14 +155,20 @@ export function App() {
     if (!editingId && saved.sessionId) navigate(`/c/${saved.sessionId}`);
   };
 
-  const handleUpdateDabaiAvatar = useCallback(
-    async (nextAvatar: string) => {
+  const openSettings = useCallback((tab: SettingsTabKey = 'profile') => {
+    setSettingsTab(tab);
+    setSettingsModalOpen(true);
+    setSidebarOpen(false);
+  }, []);
+
+  const handleUpdateDabaiProfile = useCallback(
+    async (payload: Partial<UpsertAgentRequest>) => {
       try {
         setError(null);
-        await updateAgent('dabai', { avatar: nextAvatar });
+        await updateAgent('dabai', payload);
         await refreshAll();
       } catch (e) {
-        const msg = e instanceof Error ? e.message : '更换大白头像失败';
+        const msg = e instanceof Error ? e.message : '更新个人助手资料失败';
         setError(msg);
         throw e;
       }
@@ -313,12 +320,8 @@ export function App() {
           setAgentModalOpen(true);
           setSidebarOpen(false);
         }}
-        onOpenSettings={() => {
-          setSettingsModalOpen(true);
-          setSidebarOpen(false);
-        }}
+        onOpenSettings={openSettings}
         dabaiAvatar={dabaiAvatar}
-        onChangeDabaiAvatar={handleUpdateDabaiAvatar}
         onChangeTheme={setTheme}
       />
 
@@ -371,7 +374,7 @@ export function App() {
                   onAbort={() => activeId && void abortSession(activeId)}
                   onPreemptScreen={handlePreemptScreen}
                   onResumeScreen={handleResumeScreen}
-                  onChangeDabaiAvatar={handleUpdateDabaiAvatar}
+                  onOpenDabaiSettings={() => openSettings('profile')}
                   onOpenTasks={(taskId) =>
                     navigate(taskId ? `/tasks?task=${encodeURIComponent(taskId)}` : '/tasks')
                   }
@@ -429,7 +432,7 @@ export function App() {
                 }}
                 onTrigger={(agent) => void handleTriggerAgent(agent)}
                 onOpenChat={(agent) => void handleOpenAgentChat(agent)}
-                onChangeDabaiAvatar={handleUpdateDabaiAvatar}
+                onOpenDabaiSettings={() => openSettings('profile')}
               />
             }
           />
@@ -462,7 +465,10 @@ export function App() {
 
       <ModelSettingsModal
         open={settingsModalOpen}
+        initialTab={settingsTab}
+        dabaiAgent={dabaiAgent}
         onClose={() => setSettingsModalOpen(false)}
+        onSaveProfile={handleUpdateDabaiProfile}
         onSaved={() => setToolsRefreshKey((k) => k + 1)}
       />
     </div>

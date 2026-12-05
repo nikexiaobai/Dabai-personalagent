@@ -223,7 +223,7 @@ export function ChatComposer({
                         : '输入排队任务，本轮完成后执行...'
                       : isRole && agent
                         ? `给「${agent.name}」发消息，或粘贴截图/文件...`
-                        : '给大白发消息，可直接粘贴截图、拖入 PDF/表格，或点击右侧语音...'
+                        : `给${agent?.name?.trim() || '大白'}发消息，可直接粘贴截图、拖入 PDF/表格，或点击右侧语音...`
               }
               className="chat__input"
             />

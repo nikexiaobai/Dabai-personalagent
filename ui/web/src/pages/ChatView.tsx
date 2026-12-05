@@ -1,27 +1,23 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {
   ArrowLeft,
   Bot,
-  Camera,
   Check,
   Clock,
   Copy,
-  ImagePlus,
   Paperclip,
   Play,
-  RotateCcw,
   Settings,
   Sparkles,
   X,
 } from 'lucide-react';
-import {
-  isCustomAvatarImage,
-  type AgentProfile,
-  type PromptAttachmentInput,
-  type PromptMode,
-  type ScreenLeaseState,
-  type SessionDetail,
-  type TaskItem,
+import type {
+  AgentProfile,
+  PromptAttachmentInput,
+  PromptMode,
+  ScreenLeaseState,
+  SessionDetail,
+  TaskItem,
 } from '@dabai/shared';
 import { AgentAvatar } from '../components/AgentAvatar';
 import { ApprovalCard } from '../components/chat/ApprovalCard';
@@ -37,7 +33,6 @@ import {
   toPromptAttachments,
   type PendingAttachment,
 } from '../utils/attachments';
-import { compressAvatarImage, resolveDabaiAvatarSrc } from '../utils/avatar';
 import { groupMessagesIntoTurns } from '../utils/groupTurns';
 import './ChatView.scss';
 
@@ -58,7 +53,7 @@ interface ChatViewProps {
   onAbort: () => void;
   onPreemptScreen?: () => Promise<void>;
   onResumeScreen?: () => Promise<void>;
-  onChangeDabaiAvatar?: (avatar: string) => Promise<void>;
+  onOpenDabaiSettings?: () => void;
   onOpenTasks?: (taskId?: string) => void;
   onEditAgent?: () => void;
   onTriggerAgent?: () => void;
@@ -88,7 +83,7 @@ export function ChatView({
   onAbort,
   onPreemptScreen,
   onResumeScreen,
-  onChangeDabaiAvatar,
+  onOpenDabaiSettings,
   onOpenTasks,
   onEditAgent,
   onTriggerAgent,
@@ -101,67 +96,12 @@ export function ChatView({
   const [localTip, setLocalTip] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
-  const [heroAvatarMenuOpen, setHeroAvatarMenuOpen] = useState(false);
-  const [avatarSaving, setAvatarSaving] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const dragDepthRef = useRef(0);
-  const heroAvatarWrapRef = useRef<HTMLDivElement>(null);
-  const heroAvatarInputRef = useRef<HTMLInputElement>(null);
 
-  const effectiveDabaiAvatar = agent?.isDefault ? agent.avatar : dabaiAvatar;
-  const hasCustomDabaiAvatar = isCustomAvatarImage(effectiveDabaiAvatar);
-  const dabaiAvatarSrc = resolveDabaiAvatarSrc(effectiveDabaiAvatar);
-
-  useEffect(() => {
-    if (!heroAvatarMenuOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (!heroAvatarWrapRef.current?.contains(e.target as Node)) {
-        setHeroAvatarMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
-  }, [heroAvatarMenuOpen]);
-
-  const handleHeroAvatarClick = () => {
-    if (!onChangeDabaiAvatar || avatarSaving) return;
-    if (hasCustomDabaiAvatar) {
-      setHeroAvatarMenuOpen((v) => !v);
-    } else {
-      heroAvatarInputRef.current?.click();
-    }
-  };
-
-  const handleHeroAvatarFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !onChangeDabaiAvatar) return;
-    setHeroAvatarMenuOpen(false);
-    setAvatarSaving(true);
-    try {
-      const dataUrl = await compressAvatarImage(file);
-      await onChangeDabaiAvatar(dataUrl);
-      showTip('已更新大白头像');
-    } catch (err) {
-      showTip(err instanceof Error ? err.message : '更换头像失败');
-    } finally {
-      setAvatarSaving(false);
-    }
-  };
-
-  const handleResetDabaiAvatar = async () => {
-    if (!onChangeDabaiAvatar || avatarSaving) return;
-    setHeroAvatarMenuOpen(false);
-    setAvatarSaving(true);
-    try {
-      await onChangeDabaiAvatar('dabai');
-      showTip('已恢复大白默认头像');
-    } catch (err) {
-      showTip(err instanceof Error ? err.message : '恢复默认头像失败');
-    } finally {
-      setAvatarSaving(false);
-    }
-  };
+  const dabaiName = agent?.isDefault ? agent.name?.trim() || '大白' : '大白';
+  const dabaiTagline = agent?.isDefault ? agent.tagline?.trim() || '你的主力个人助手' : '你的主力个人助手';
+  const effectiveDabaiAvatar = agent?.isDefault ? agent.avatar : dabaiAvatar ?? 'dabai';
 
   const isRole = Boolean(agent && !agent.isDefault);
   const isRunning = session.status === 'running';
@@ -385,62 +325,35 @@ export function ChatView({
                 </>
               ) : (
                 <>
-                  <div className="chat__hero-box" ref={heroAvatarWrapRef}>
+                  <div className="chat__hero-box">
                     <button
                       type="button"
-                      onClick={handleHeroAvatarClick}
-                      disabled={!onChangeDabaiAvatar || avatarSaving}
-                      className={`chat__hero-wrap chat__hero-btn${heroAvatarMenuOpen ? ' is-open' : ''}${avatarSaving ? ' is-saving' : ''}`}
-                      title={hasCustomDabaiAvatar ? '点击更换或恢复大白头像' : '点击更换大白头像'}
-                      aria-label="更换大白头像"
-                      aria-haspopup={hasCustomDabaiAvatar ? 'menu' : undefined}
-                      aria-expanded={hasCustomDabaiAvatar ? heroAvatarMenuOpen : undefined}
+                      onClick={() => onOpenDabaiSettings?.()}
+                      disabled={!onOpenDabaiSettings}
+                      className="chat__hero-wrap chat__hero-btn"
+                      title="在设置中修改个人助手头像与资料"
+                      aria-label="在设置中修改个人助手头像与资料"
                     >
                       <span className="chat__hero-media">
-                        <img src={dabaiAvatarSrc} alt="Dabai" className="chat__hero-avatar" />
-                        {onChangeDabaiAvatar && (
+                        <AgentAvatar
+                          avatar={effectiveDabaiAvatar}
+                          name={dabaiName}
+                          size="xl"
+                          className="chat__hero-avatar-box"
+                        />
+                        {onOpenDabaiSettings && (
                           <span className="chat__hero-edit" aria-hidden="true">
-                            <Camera size={12} />
-                            <span>换头像</span>
+                            <Settings size={11} />
+                            <span>编辑资料</span>
                           </span>
                         )}
                       </span>
                     </button>
-                    {heroAvatarMenuOpen && (
-                      <div className="chat__hero-menu" role="menu">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="chat__hero-menu-item"
-                          onClick={() => {
-                            setHeroAvatarMenuOpen(false);
-                            heroAvatarInputRef.current?.click();
-                          }}
-                        >
-                          <ImagePlus size={13} />
-                          <span>更换新头像</span>
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="chat__hero-menu-item"
-                          onClick={() => void handleResetDabaiAvatar()}
-                        >
-                          <RotateCcw size={13} />
-                          <span>恢复默认头像</span>
-                        </button>
-                      </div>
-                    )}
-                    <input
-                      ref={heroAvatarInputRef}
-                      type="file"
-                      accept="image/*"
-                      hidden
-                      onChange={(e) => void handleHeroAvatarFileChange(e)}
-                    />
                   </div>
                   <h1 className="chat__greeting">你好，今天想处理点什么？</h1>
-                  <p className="chat__subtitle">我是大白，你的主力个人助手，随时直接发消息。</p>
+                  <p className="chat__subtitle">
+                    我是{dabaiName}，{dabaiTagline}，随时直接发消息。
+                  </p>
                   <div className="chat__prompts">
                     {QUICK_PROMPTS.map((item) => (
                       <button key={item.title} type="button" onClick={() => submit(item.prompt)} className="chat__prompt">

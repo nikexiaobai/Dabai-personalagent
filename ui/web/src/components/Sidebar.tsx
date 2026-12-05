@@ -1,14 +1,11 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
-  Camera,
   Check,
   ChevronRight,
-  ImagePlus,
   MessageSquare,
   Palette,
   Plus,
-  RotateCcw,
   Settings,
   Sparkles,
   SquarePen,
@@ -16,15 +13,14 @@ import {
   X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import {
-  isCustomAvatarImage,
-  type AgentProfile,
-  type SessionSummary,
-  type TaskItem,
+import type {
+  AgentProfile,
+  SessionSummary,
+  TaskItem,
 } from "@dabai/shared";
-import { compressAvatarImage, resolveDabaiAvatarSrc } from "../utils/avatar";
 import { THEME_OPTIONS, type ThemeMode } from "../utils/theme";
 import { AgentAvatar } from "./AgentAvatar";
+import type { SettingsTabKey } from "./ModelSettingsModal";
 import "./Sidebar.scss";
 
 interface SidebarProps {
@@ -41,9 +37,8 @@ interface SidebarProps {
   onQuickAddTask: (title: string, dispatchNow?: boolean) => Promise<void>;
   onOpenNewAgent: () => void;
   onEditAgent: (agent: AgentProfile) => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: SettingsTabKey) => void;
   dabaiAvatar?: string;
-  onChangeDabaiAvatar?: (avatar: string) => Promise<void>;
   onChangeTheme: (mode: ThemeMode) => void;
 }
 
@@ -84,7 +79,6 @@ export function Sidebar({
   onEditAgent,
   onOpenSettings,
   dabaiAvatar,
-  onChangeDabaiAvatar,
   onChangeTheme,
 }: SidebarProps) {
   const navigate = useNavigate();
@@ -92,14 +86,12 @@ export function Sidebar({
   const [quickTaskTitle, setQuickTaskTitle] = useState("");
   const [submittingTask, setSubmittingTask] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
-  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
-  const [avatarSaving, setAvatarSaving] = useState(false);
   const themeWrapRef = useRef<HTMLDivElement>(null);
-  const avatarWrapRef = useRef<HTMLDivElement>(null);
-  const avatarInputRef = useRef<HTMLInputElement>(null);
 
-  const hasCustomDabaiAvatar = isCustomAvatarImage(dabaiAvatar);
-  const dabaiAvatarSrc = resolveDabaiAvatarSrc(dabaiAvatar);
+  const dabaiAgent = agents.find((a) => a.isDefault || a.id === "dabai") ?? null;
+  const dabaiName = dabaiAgent?.name?.trim() || "大白";
+  const dabaiTagline = dabaiAgent?.tagline?.trim() || "个人助手";
+  const effectiveDabaiAvatar = dabaiAgent?.avatar ?? dabaiAvatar ?? "dabai";
 
   useEffect(() => {
     if (!themeMenuOpen) return;
@@ -112,54 +104,6 @@ export function Sidebar({
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [themeMenuOpen]);
 
-  useEffect(() => {
-    if (!avatarMenuOpen) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (!avatarWrapRef.current?.contains(e.target as Node)) {
-        setAvatarMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
-  }, [avatarMenuOpen]);
-
-  const handleAvatarButtonClick = () => {
-    if (!onChangeDabaiAvatar || avatarSaving) return;
-    if (hasCustomDabaiAvatar) {
-      setAvatarMenuOpen((v) => !v);
-    } else {
-      avatarInputRef.current?.click();
-    }
-  };
-
-  const handleAvatarFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file || !onChangeDabaiAvatar) return;
-    setAvatarMenuOpen(false);
-    setAvatarSaving(true);
-    try {
-      const dataUrl = await compressAvatarImage(file);
-      await onChangeDabaiAvatar(dataUrl);
-    } catch {
-      // 错误提示由上层统一展示
-    } finally {
-      setAvatarSaving(false);
-    }
-  };
-
-  const handleResetDabaiAvatar = async () => {
-    if (!onChangeDabaiAvatar || avatarSaving) return;
-    setAvatarMenuOpen(false);
-    setAvatarSaving(true);
-    try {
-      await onChangeDabaiAvatar("dabai");
-    } catch {
-      // 错误提示由上层统一展示
-    } finally {
-      setAvatarSaving(false);
-    }
-  };
   const customAgents = agents.filter((a) => !a.isDefault);
   // Super-Agent 三问优先级：未完成的全部活跃任务（需我拍板 -> 执行中 -> 异常 -> 待办）
   const activeTasks = tasks.filter((t) => t.status !== "done");
@@ -232,63 +176,26 @@ export function Sidebar({
 
       <aside className={`sidebar${open ? " sidebar--open" : ""}`}>
         <div className="sidebar__header">
-          <div className="sidebar__brand">
-            <div className="sidebar__logo-wrap" ref={avatarWrapRef}>
-              <button
-                type="button"
-                onClick={handleAvatarButtonClick}
-                disabled={!onChangeDabaiAvatar || avatarSaving}
-                className={`sidebar__logo-btn${avatarMenuOpen ? " is-open" : ""}${avatarSaving ? " is-saving" : ""}`}
-                title={hasCustomDabaiAvatar ? "点击更换或恢复大白头像" : "点击更换大白头像"}
-                aria-label="更换大白头像"
-                aria-haspopup={hasCustomDabaiAvatar ? "menu" : undefined}
-                aria-expanded={hasCustomDabaiAvatar ? avatarMenuOpen : undefined}
-              >
-                <img src={dabaiAvatarSrc} alt="Dabai" className="sidebar__logo" />
-                {onChangeDabaiAvatar && (
-                  <span className="sidebar__logo-overlay" aria-hidden="true">
-                    <Camera size={13} />
-                  </span>
-                )}
-              </button>
-              {avatarMenuOpen && (
-                <div className="sidebar__avatar-menu" role="menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="sidebar__avatar-item"
-                    onClick={() => {
-                      setAvatarMenuOpen(false);
-                      avatarInputRef.current?.click();
-                    }}
-                  >
-                    <ImagePlus size={13} />
-                    <span>更换新头像</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="sidebar__avatar-item"
-                    onClick={() => void handleResetDabaiAvatar()}
-                  >
-                    <RotateCcw size={13} />
-                    <span>恢复默认头像</span>
-                  </button>
-                </div>
-              )}
-              <input
-                ref={avatarInputRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(e) => void handleAvatarFileChange(e)}
-              />
-            </div>
+          <button
+            type="button"
+            className="sidebar__brand-btn"
+            onClick={() => {
+              onOpenSettings("profile");
+              onClose();
+            }}
+            title="打开设置，修改个人助手头像与资料"
+          >
+            <AgentAvatar
+              avatar={effectiveDabaiAvatar}
+              name={dabaiName}
+              size="md"
+              className="sidebar__logo-avatar"
+            />
             <div className="sidebar__brand-text">
-              <span className="sidebar__name">Dabai</span>
-              <span className="sidebar__tag">个人助手</span>
+              <span className="sidebar__name">{dabaiName}</span>
+              <span className="sidebar__tag">{dabaiTagline}</span>
             </div>
-          </div>
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -302,7 +209,7 @@ export function Sidebar({
         <div className="sidebar__actions">
           <button type="button" onClick={onCreate} className="sidebar__new">
             <SquarePen size={15} />
-            <span>和大白新聊</span>
+            <span>和{dabaiName}新聊</span>
           </button>
         </div>
 
@@ -533,9 +440,9 @@ export function Sidebar({
             </div>
           )}
 
-          {/* 主力大白对话分区 */}
+          {/* 主力个人助手对话分区 */}
           <div className="sidebar__section-head sidebar__section-head--spaced">
-            <span>大白对话</span>
+            <span>{dabaiName}对话</span>
           </div>
 
           <div className="sidebar__group">
@@ -598,10 +505,10 @@ export function Sidebar({
                   : leasePausedCount > 0
                     ? "桌面操控已暂停待归还"
                     : workingTasksCount > 0
-                      ? `${workingTasksCount} 个后台 Worker 运行中`
+                      ? `${workingTasksCount} 项后台任务执行中`
                       : runningCount > 0
                         ? `正在处理 ${runningCount} 个任务`
-                        : "Dabai 已就绪"}
+                        : `${dabaiName} 已就绪`}
               </span>
             </div>
             <div className="sidebar__status-right">
@@ -646,12 +553,12 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={() => {
-                  onOpenSettings();
+                  onOpenSettings("profile");
                   onClose();
                 }}
                 className="sidebar__settings-btn"
-                title="模型与接口设置"
-                aria-label="模型与接口设置"
+                title="设置（个人助手资料与模型）"
+                aria-label="设置（个人助手资料与模型）"
               >
                 <Settings size={14} />
               </button>

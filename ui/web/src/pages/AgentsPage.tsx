@@ -1,8 +1,6 @@
-import { useRef, useState, type ChangeEvent } from 'react';
-import { Bell, Camera, Clock, MessageSquare, Play, Plus, RotateCcw, Settings2 } from 'lucide-react';
-import { isCustomAvatarImage, type AgentProfile, type NotificationChannelId } from '@dabai/shared';
+import { Bell, Clock, MessageSquare, Play, Plus, Settings2 } from 'lucide-react';
+import type { AgentProfile, NotificationChannelId } from '@dabai/shared';
 import { AgentAvatar } from '../components/AgentAvatar';
-import { compressAvatarImage } from '../utils/avatar';
 import './AgentsPage.scss';
 
 const CHANNEL_NAME: Record<NotificationChannelId, string> = {
@@ -21,7 +19,7 @@ interface AgentsPageProps {
   onEdit: (agent: AgentProfile) => void;
   onTrigger: (agent: AgentProfile) => void;
   onOpenChat: (agent: AgentProfile) => void;
-  onChangeDabaiAvatar?: (avatar: string) => Promise<void>;
+  onOpenDabaiSettings?: () => void;
 }
 
 function formatSchedule(agent: AgentProfile): string | null {
@@ -40,47 +38,10 @@ export function AgentsPage({
   onEdit,
   onTrigger,
   onOpenChat,
-  onChangeDabaiAvatar,
+  onOpenDabaiSettings,
 }: AgentsPageProps) {
-  const dabaiAvatarInputRef = useRef<HTMLInputElement>(null);
-  const [avatarSaving, setAvatarSaving] = useState(false);
-
-  const handleDabaiAvatarFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file || !onChangeDabaiAvatar) return;
-    setAvatarSaving(true);
-    try {
-      const dataUrl = await compressAvatarImage(file);
-      await onChangeDabaiAvatar(dataUrl);
-    } catch {
-      // 错误由上层统一展示
-    } finally {
-      setAvatarSaving(false);
-    }
-  };
-
-  const handleResetDabaiAvatar = async () => {
-    if (!onChangeDabaiAvatar || avatarSaving) return;
-    setAvatarSaving(true);
-    try {
-      await onChangeDabaiAvatar('dabai');
-    } catch {
-      // 错误由上层统一展示
-    } finally {
-      setAvatarSaving(false);
-    }
-  };
-
   return (
     <main className="agents-page">
-      <input
-        ref={dabaiAvatarInputRef}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={(e) => void handleDabaiAvatarFile(e)}
-      />
       <div className="agents-page__inner">
         <div className="agents-page__head">
           <div>
@@ -149,30 +110,17 @@ export function AgentsPage({
                     <span>进入对话</span>
                   </button>
 
-                  {agent.isDefault && onChangeDabaiAvatar ? (
+                  {agent.isDefault && onOpenDabaiSettings ? (
                     <div className="agents-page__foot-right">
                       <button
                         type="button"
-                        disabled={avatarSaving}
-                        onClick={() => dabaiAvatarInputRef.current?.click()}
+                        onClick={onOpenDabaiSettings}
                         className="agents-page__ghost-btn"
-                        title="上传本地图片替换大白头像"
+                        title="在设置中修改个人助手头像、昵称与性格"
                       >
-                        <Camera size={13} />
-                        <span>{avatarSaving ? '更新中...' : '换头像'}</span>
+                        <Settings2 size={13} />
+                        <span>资料设置</span>
                       </button>
-                      {isCustomAvatarImage(agent.avatar) && (
-                        <button
-                          type="button"
-                          disabled={avatarSaving}
-                          onClick={() => void handleResetDabaiAvatar()}
-                          className="agents-page__ghost-btn"
-                          title="恢复内置默认头像"
-                        >
-                          <RotateCcw size={13} />
-                          <span>恢复默认</span>
-                        </button>
-                      )}
                     </div>
                   ) : (
                     !agent.isDefault && (
