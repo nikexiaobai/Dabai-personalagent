@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   AGENT_AVATAR_PRESETS,
+  DABAI_BUILTIN_AVATARS,
   type AgentProfile,
   type ModelConnectionTestResult,
   type ModelSettingsView,
@@ -408,28 +409,20 @@ export function ModelSettingsModal({
                 <div className="settings-modal__avatar-presets">
                   <span className="settings-modal__avatar-presets-label">或选择内置形象：</span>
                   <div className="settings-modal__avatar-grid">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileAvatar('dabai');
-                        setProfileNotice(null);
-                      }}
-                      className={`settings-modal__avatar-option${profileAvatar === 'dabai' ? ' is-active' : ''}`}
-                      title="圣诞大白（默认）"
-                    >
-                      <AgentAvatar avatar="dabai" name="圣诞大白" size="sm" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileAvatar('dabai-classic');
-                        setProfileNotice(null);
-                      }}
-                      className={`settings-modal__avatar-option${profileAvatar === 'dabai-classic' ? ' is-active' : ''}`}
-                      title="经典大白（初版）"
-                    >
-                      <AgentAvatar avatar="dabai-classic" name="经典大白" size="sm" />
-                    </button>
+                    {DABAI_BUILTIN_AVATARS.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setProfileAvatar(item.id);
+                          setProfileNotice(null);
+                        }}
+                        className={`settings-modal__avatar-option${profileAvatar === item.id ? ' is-active' : ''}`}
+                        title={item.label}
+                      >
+                        <AgentAvatar avatar={item.id} name={item.label} size="sm" />
+                      </button>
+                    ))}
                     {AGENT_AVATAR_PRESETS.map((preset) => (
                       <button
                         key={preset.id}

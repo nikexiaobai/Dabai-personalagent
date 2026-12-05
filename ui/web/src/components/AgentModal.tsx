@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Bell, ImagePlus, Play, Trash2, X } from 'lucide-react';
 import {
   AGENT_AVATAR_PRESETS,
+  DABAI_BUILTIN_AVATARS,
   DEFAULT_AGENT_AVATAR,
   isCustomAvatarImage,
   normalizeAgentAvatar,
@@ -133,7 +134,7 @@ export function AgentModal({
     if (editing) {
       setName(editing.name);
       setTagline(editing.tagline);
-      setAvatar(editing.avatar === 'dabai' ? DEFAULT_AGENT_AVATAR : normalizeAgentAvatar(editing.avatar));
+      setAvatar(normalizeAgentAvatar(editing.avatar));
       setSystemPrompt(editing.systemPrompt);
       setAllowedTools(editing.allowedTools);
       setNotifyChannels(editing.notifyChannels ?? []);
@@ -253,6 +254,19 @@ export function AgentModal({
           <div className="agent-modal__field">
             <label>助手头像</label>
             <div className="agent-modal__avatars">
+              {DABAI_BUILTIN_AVATARS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  aria-label={item.label}
+                  onClick={() => setAvatar(item.id)}
+                  className={`agent-modal__avatar-btn${avatar === item.id ? ' is-active' : ''}`}
+                >
+                  <AgentAvatar avatar={item.id} name={item.label} size="md" />
+                </button>
+              ))}
+
               {AGENT_AVATAR_PRESETS.map((preset) => (
                 <button
                   key={preset.id}

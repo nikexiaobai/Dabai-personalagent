@@ -56,6 +56,11 @@ export interface AgentAvatarPreset {
 
 export const DEFAULT_AGENT_AVATAR: AgentAvatarPresetId = 'assistant-amber';
 
+export const DABAI_BUILTIN_AVATARS = [
+  { id: 'dabai', label: '圣诞大白' },
+  { id: 'dabai-classic', label: '经典大白（初版）' },
+] as const;
+
 export const AGENT_AVATAR_PRESETS: readonly AgentAvatarPreset[] = [
   {
     id: 'assistant-amber',

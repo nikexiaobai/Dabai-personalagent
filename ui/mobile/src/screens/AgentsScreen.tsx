@@ -24,6 +24,7 @@ import {
 } from 'lucide-react-native';
 import {
   AGENT_AVATAR_PRESETS,
+  DABAI_BUILTIN_AVATARS,
   DEFAULT_AGENT_AVATAR,
   VALID_NOTIFICATION_CHANNELS,
   type AgentProfile,
@@ -313,6 +314,18 @@ export function AgentsScreen({ agents, onRefresh, onOpenSession }: AgentsScreenP
             <ScrollView contentContainerStyle={styles.formScroll}>
               <Text style={styles.fieldLabel}>头像风格</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.avatarRow}>
+                {DABAI_BUILTIN_AVATARS.map((item) => {
+                  const selected = draft.avatar === item.id;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      onPress={() => setDraft((p) => ({ ...p, avatar: item.id }))}
+                      style={[styles.avatarChoice, selected && styles.avatarChoiceActive]}
+                    >
+                      <AgentAvatar avatar={item.id} size={36} />
+                    </Pressable>
+                  );
+                })}
                 {AGENT_AVATAR_PRESETS.map((preset) => {
                   const selected = draft.avatar === preset.id;
                   return (

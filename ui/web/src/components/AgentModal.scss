@@ -160,8 +160,10 @@
     }
 
     &.is-active {
-      border-color: $ink-primary;
-      transform: scale(1.05);
+      background: $accent-warm-soft;
+      border-color: $accent-warm;
+      box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.16);
+      transform: scale(1.04);
     }
   }
 
