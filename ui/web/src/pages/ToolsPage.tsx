@@ -1,12 +1,41 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, Bell, Box, Cpu, Plug, RefreshCw, Send, ShieldCheck, Wrench } from 'lucide-react';
-import type { NotificationChannelId, SystemHealth } from '@dabai/shared';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Bell,
+  Box,
+  Brain,
+  ChevronRight,
+  Chrome,
+  Clock,
+  Cpu,
+  FolderOpen,
+  Globe,
+  Monitor,
+  Plug,
+  RefreshCw,
+  Search,
+  Send,
+  ShieldAlert,
+  ShieldCheck,
+  Wrench,
+} from 'lucide-react';
+import type {
+  McpServerStatus,
+  NotificationChannelId,
+  RiskTier,
+  SystemHealth,
+  SystemToolInfo,
+} from '@dabai/shared';
 import { getSystemHealth, reloadMcpServers, testChannel } from '../api/chat';
+import { describeToolStep } from '../components/ToolActivityGroup';
 import './ToolsPage.scss';
 
 interface ToolsPageProps {
   onGoChat: () => void;
 }
+
+type GroupByMode = 'function' | 'security';
+type RiskFilter = 'all' | RiskTier;
 
 const SANDBOX_LABEL: Record<SystemHealth['sandbox'], string> = {
   e2b: 'E2B 云沙箱（零密钥隔离）',
@@ -14,12 +43,222 @@ const SANDBOX_LABEL: Record<SystemHealth['sandbox'], string> = {
   off: '已关闭',
 };
 
-const RISK_LABEL: Record<string, string> = {
-  L0: 'L0 只读安全',
-  L1: 'L1 本地幂等',
-  L2: 'L2 受控操作',
-  L3: 'L3 高危审批',
+const RISK_META: Record<
+  RiskTier,
+  { short: string; label: string; desc: string; order: number }
+> = {
+  L3: {
+    short: 'L3 高危审批',
+    label: 'L3 高危审批',
+    desc: '涉及写入项目文件、读写剪贴板、网页上传文件或执行脚本，每次调用必须经你确认批准后才会执行。',
+    order: 0,
+  },
+  L2: {
+    short: 'L2 受控操作',
+    label: 'L2 受控操作',
+    desc: '操控本机桌面软件、Chrome 浏览器或云端隔离沙箱；受角色白名单限制，执行期间可随时点击停止。',
+    order: 1,
+  },
+  L1: {
+    short: 'L1 本地写入',
+    label: 'L1 本地写入',
+    desc: '仅写入本地长期记忆或上传文件到隔离沙箱，范围受限且可回溯，不会修改项目源码或对外发消息。',
+    order: 2,
+  },
+  L0: {
+    short: 'L0 只读安全',
+    label: 'L0 只读安全',
+    desc: '纯读取与感知操作（查时间、看屏幕、读网页、搜记忆、列目录），不产生任何修改副作用，默认自动放行。',
+    order: 3,
+  },
 };
+
+const RISK_ORDER: RiskTier[] = ['L3', 'L2', 'L1', 'L0'];
+
+interface FunctionGroupMeta {
+  id: string;
+  label: string;
+  desc: string;
+  order: number;
+  icon: 'desktop' | 'browser' | 'web' | 'sandbox' | 'workspace' | 'memory' | 'system' | 'mcp';
+}
+
+const BUILTIN_CATEGORY_META: Record<string, FunctionGroupMeta> = {
+  'mcp:mac_desktop': {
+    id: 'mcp:mac_desktop',
+    label: 'Mac 本机桌面操控',
+    desc: '截屏、读取窗口与无障碍元素、启动或切换应用、模拟点击与键盘输入。',
+    order: 1,
+    icon: 'desktop',
+  },
+  'mcp:local_browser': {
+    id: 'mcp:local_browser',
+    label: '本机 Chrome 浏览器',
+    desc: '驱动本地 Chrome 打开网页、读取页面结构快照、点击填表与网页截图。',
+    order: 2,
+    icon: 'browser',
+  },
+  web: {
+    id: 'web',
+    label: '联网搜索与阅读',
+    desc: '内置免浏览器检索与防注入网页正文读取（含 SSRF 防护）。',
+    order: 3,
+    icon: 'web',
+  },
+  sandbox: {
+    id: 'sandbox',
+    label: '零密钥执行沙箱',
+    desc: '在独立云端或 Docker 隔离环境中运行代码并与沙箱互传文件。',
+    order: 4,
+    icon: 'sandbox',
+  },
+  workspace: {
+    id: 'workspace',
+    label: '项目文件读写',
+    desc: '访问当前工作区目录与文件（严禁接触 .env、数据库与越界路径）。',
+    order: 5,
+    icon: 'workspace',
+  },
+  memory: {
+    id: 'memory',
+    label: '长期记忆管理',
+    desc: '中文全文检索、按需读取与主动记录三层角色隔离长期记忆。',
+    order: 6,
+    icon: 'memory',
+  },
+  system: {
+    id: 'system',
+    label: '基础系统工具',
+    desc: '提供时间等基础上下文只读查询能力。',
+    order: 7,
+    icon: 'system',
+  },
+};
+
+function resolveFunctionMeta(category: string | undefined, mcpServers?: McpServerStatus[]): FunctionGroupMeta {
+  const key = category || 'system';
+  if (BUILTIN_CATEGORY_META[key]) return BUILTIN_CATEGORY_META[key];
+  if (key.startsWith('mcp:')) {
+    const serverId = key.slice(4);
+    const srv = mcpServers?.find((s) => s.id === serverId);
+    return {
+      id: key,
+      label: srv?.name || `外部扩展 · ${serverId}`,
+      desc: `来自外部 MCP 服务（${serverId}）动态加载的工具能力。`,
+      order: 20,
+      icon: 'mcp',
+    };
+  }
+  return {
+    id: key,
+    label: key,
+    desc: '其他已装配工具能力。',
+    order: 99,
+    icon: 'mcp',
+  };
+}
+
+function GroupIcon({ kind }: { kind: FunctionGroupMeta['icon'] | RiskTier }) {
+  switch (kind) {
+    case 'desktop':
+      return <Monitor size={15} />;
+    case 'browser':
+      return <Chrome size={15} />;
+    case 'web':
+      return <Globe size={15} />;
+    case 'sandbox':
+      return <Box size={15} />;
+    case 'workspace':
+      return <FolderOpen size={15} />;
+    case 'memory':
+      return <Brain size={15} />;
+    case 'system':
+      return <Clock size={15} />;
+    case 'L3':
+      return <ShieldAlert size={15} />;
+    case 'L2':
+    case 'L1':
+    case 'L0':
+      return <ShieldCheck size={15} />;
+    default:
+      return <Plug size={15} />;
+  }
+}
+
+function getFriendlyToolTitle(tool: SystemToolInfo): string {
+  if (!tool.name.startsWith('mcp__') && tool.title) return tool.title;
+  const desc = describeToolStep({
+    id: tool.name,
+    name: tool.name,
+    riskTier: tool.riskTier,
+    args: {},
+    status: 'success',
+  });
+  return desc.label || tool.title || tool.name;
+}
+
+function ToolCard({ tool, showCategoryTag }: { tool: SystemToolInfo; showCategoryTag?: string }) {
+  const [paramsOpen, setParamsOpen] = useState(false);
+  const props =
+    (tool.parameters?.properties as Record<string, { description?: string }> | undefined) ?? {};
+  const propEntries = Object.entries(props);
+  const friendlyTitle = getFriendlyToolTitle(tool);
+
+  return (
+    <article className="tools-page__card">
+      <div className="tools-page__card-top">
+        <div className="tools-page__card-heading">
+          <span className="tools-page__tool-title">{friendlyTitle}</span>
+          <code className="tools-page__tool-id">{tool.name}</code>
+        </div>
+        <span className={`tools-page__risk tools-page__risk--${tool.riskTier}`}>
+          {RISK_META[tool.riskTier]?.short ?? tool.riskTier}
+        </span>
+      </div>
+
+      <p className="tools-page__desc">{tool.description}</p>
+
+      <div className="tools-page__card-foot">
+        {showCategoryTag ? (
+          <span className="tools-page__cat-tag">{showCategoryTag}</span>
+        ) : (
+          <span />
+        )}
+        {propEntries.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setParamsOpen((v) => !v)}
+            className="tools-page__param-toggle"
+          >
+            <span>{paramsOpen ? '收起参数' : `参数（${propEntries.length}）`}</span>
+            <ChevronRight size={12} className={paramsOpen ? 'is-open' : ''} />
+          </button>
+        )}
+      </div>
+
+      {paramsOpen && propEntries.length > 0 && (
+        <div className="tools-page__params">
+          {propEntries.map(([k, v]) => (
+            <div key={k} className="tools-page__param">
+              <code>{k}</code>
+              <span>{v.description || '参数'}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}
+
+interface ToolGroupBucket {
+  id: string;
+  label: string;
+  desc: string;
+  icon: FunctionGroupMeta['icon'] | RiskTier;
+  accentRisk?: RiskTier;
+  tools: SystemToolInfo[];
+  riskBreakdown: Array<{ tier: RiskTier; count: number }>;
+}
 
 export function ToolsPage({ onGoChat }: ToolsPageProps) {
   const [health, setHealth] = useState<SystemHealth | null>(null);
@@ -28,6 +267,30 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
   const [notice, setNotice] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<NotificationChannelId | null>(null);
   const [reloadingMcp, setReloadingMcp] = useState(false);
+
+  // 分组视角与双维度筛选
+  const [groupBy, setGroupBy] = useState<GroupByMode>('function');
+  const [riskFilter, setRiskFilter] = useState<RiskFilter>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [query, setQuery] = useState('');
+  const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const data = await getSystemHealth();
+      setHealth(data);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '无法获取运行态信息');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
 
   const handleReloadMcp = async () => {
     setReloadingMcp(true);
@@ -59,22 +322,112 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
     }
   };
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const data = await getSystemHealth();
-      setHealth(data);
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '无法获取运行态信息');
-    } finally {
-      setLoading(false);
+  // 全量各安全等级统计
+  const riskCounts = useMemo(() => {
+    const counts: Record<RiskTier, number> = { L0: 0, L1: 0, L2: 0, L3: 0 };
+    for (const t of health?.tools ?? []) {
+      if (t.riskTier in counts) counts[t.riskTier] += 1;
     }
+    return counts;
+  }, [health?.tools]);
+
+  // 全量功能领域列表（用于功能胶囊筛选）
+  const categoryOptions = useMemo(() => {
+    const map = new Map<string, { meta: FunctionGroupMeta; count: number }>();
+    for (const t of health?.tools ?? []) {
+      const meta = resolveFunctionMeta(t.category, health?.mcpServers);
+      const prev = map.get(meta.id);
+      if (prev) prev.count += 1;
+      else map.set(meta.id, { meta, count: 1 });
+    }
+    return [...map.values()].sort((a, b) => a.meta.order - b.meta.order);
+  }, [health?.tools, health?.mcpServers]);
+
+  // 交叉过滤后的工具列表
+  const filteredTools = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (health?.tools ?? []).filter((t) => {
+      if (riskFilter !== 'all' && t.riskTier !== riskFilter) return false;
+      const catId = resolveFunctionMeta(t.category, health?.mcpServers).id;
+      if (categoryFilter !== 'all' && catId !== categoryFilter) return false;
+      if (!q) return true;
+      const friendly = getFriendlyToolTitle(t).toLowerCase();
+      return (
+        t.name.toLowerCase().includes(q) ||
+        friendly.includes(q) ||
+        (t.title || '').toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q)
+      );
+    });
+  }, [health?.tools, health?.mcpServers, riskFilter, categoryFilter, query]);
+
+  // 按当前视角构造分组桶
+  const groups = useMemo<ToolGroupBucket[]>(() => {
+    const makeBreakdown = (list: SystemToolInfo[]) =>
+      RISK_ORDER.map((tier) => ({
+        tier,
+        count: list.filter((x) => x.riskTier === tier).length,
+      })).filter((x) => x.count > 0);
+
+    if (groupBy === 'security') {
+      return RISK_ORDER.map((tier) => {
+        const list = filteredTools.filter((t) => t.riskTier === tier);
+        const meta = RISK_META[tier];
+        return {
+          id: `risk:${tier}`,
+          label: meta.label,
+          desc: meta.desc,
+          icon: tier,
+          accentRisk: tier,
+          tools: list,
+          riskBreakdown: [],
+        };
+      }).filter((g) => g.tools.length > 0);
+    }
+
+    const bucketMap = new Map<string, { meta: FunctionGroupMeta; tools: SystemToolInfo[] }>();
+    for (const t of filteredTools) {
+      const meta = resolveFunctionMeta(t.category, health?.mcpServers);
+      const existing = bucketMap.get(meta.id);
+      if (existing) existing.tools.push(t);
+      else bucketMap.set(meta.id, { meta, tools: [t] });
+    }
+
+    return [...bucketMap.values()]
+      .sort((a, b) => a.meta.order - b.meta.order)
+      .map(({ meta, tools: list }) => ({
+        id: `fn:${meta.id}`,
+        label: meta.label,
+        desc: meta.desc,
+        icon: meta.icon,
+        // 组内按安全风险从高到低排，高危工具优先一眼看到
+        tools: [...list].sort((a, b) => RISK_META[a.riskTier].order - RISK_META[b.riskTier].order),
+        riskBreakdown: makeBreakdown(list),
+      }));
+  }, [filteredTools, groupBy, health?.mcpServers]);
+
+  const isFiltering = riskFilter !== 'all' || categoryFilter !== 'all' || query.trim().length > 0;
+
+  const isGroupCollapsed = (group: ToolGroupBucket): boolean => {
+    if (isFiltering) return false;
+    if (group.id in collapsedMap) return collapsedMap[group.id];
+    // 默认收起超过 8 项的大分组，保持页面一眼尽览全貌；小分组与安全视角 L3 默认展开
+    if (group.accentRisk === 'L3') return false;
+    return group.tools.length > 8;
   };
 
-  useEffect(() => {
-    void load();
-  }, []);
+  const toggleGroup = (group: ToolGroupBucket) => {
+    const current = isGroupCollapsed(group);
+    setCollapsedMap((prev) => ({ ...prev, [group.id]: !current }));
+  };
+
+  const setAllCollapsed = (collapsed: boolean) => {
+    const next: Record<string, boolean> = {};
+    for (const g of groups) next[g.id] = collapsed;
+    setCollapsedMap(next);
+  };
+
+  const allExpanded = groups.length > 0 && groups.every((g) => !isGroupCollapsed(g));
 
   return (
     <main className="tools-page">
@@ -82,7 +435,7 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
         <div className="tools-page__head">
           <div>
             <h1>工具与沙箱</h1>
-            <p>查看当前模型引擎、零密钥隔离沙箱状态以及已装配的全部工具能力。</p>
+            <p>按功能领域与安全等级查看全部已装配能力，高危操作均由 L3 审批门禁保护。</p>
           </div>
           <div className="tools-page__head-actions">
             <button type="button" onClick={() => void load()} className="tools-page__ghost-btn">
@@ -140,76 +493,198 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
               </div>
             </section>
 
-            {/* Tool catalog */}
-            <h2 className="tools-page__section-title">已装配工具清单</h2>
-            <section className="tools-page__grid">
-              {health.tools.map((tool) => {
-                const props =
-                  (tool.parameters?.properties as Record<string, { description?: string }> | undefined) ??
-                  {};
-                const propEntries = Object.entries(props);
+            {/* Tool catalog header + dual-dimension controls */}
+            <div className="tools-page__section-head">
+              <div className="tools-page__catalog-title">
+                <h2 className="tools-page__section-title">已装配工具清单</h2>
+                <span className="tools-page__catalog-count">
+                  {filteredTools.length === health.tools.length
+                    ? `共 ${health.tools.length} 项`
+                    : `已筛选 ${filteredTools.length} / ${health.tools.length} 项`}
+                </span>
+              </div>
 
-                return (
-                  <article key={tool.name} className="tools-page__card">
-                    <div className="tools-page__card-top">
-                      <div>
-                        {tool.title && <span className="tools-page__tool-title">{tool.title} </span>}
-                        <code>{tool.name}</code>
-                      </div>
-                      <span className={`tools-page__risk tools-page__risk--${tool.riskTier}`}>
-                        {RISK_LABEL[tool.riskTier] ?? tool.riskTier}
-                      </span>
-                    </div>
-                    <p className="tools-page__desc">{tool.description}</p>
-                    {propEntries.length > 0 && (
-                      <div className="tools-page__params">
-                        {propEntries.map(([k, v]) => (
-                          <div key={k} className="tools-page__param">
-                            <code>{k}</code>
-                            <span>{v.description || '参数'}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
+              <div className="tools-page__catalog-actions">
+                <div className="tools-page__segmented" role="tablist" aria-label="分组方式">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={groupBy === 'function'}
+                    onClick={() => setGroupBy('function')}
+                    className={groupBy === 'function' ? 'is-active' : ''}
+                  >
+                    按功能分组
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={groupBy === 'security'}
+                    onClick={() => setGroupBy('security')}
+                    className={groupBy === 'security' ? 'is-active' : ''}
+                  >
+                    按安全等级
+                  </button>
+                </div>
+
+                {!isFiltering && groups.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setAllCollapsed(allExpanded)}
+                    className="tools-page__text-btn"
+                  >
+                    {allExpanded ? '全部收起' : '全部展开'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 双维度筛选栏：安全等级 + 功能领域 + 搜索 */}
+            <section className="tools-page__toolbar">
+              <div className="tools-page__filter-row">
+                <span className="tools-page__filter-label">安全性</span>
+                <div className="tools-page__chips">
+                  <button
+                    type="button"
+                    onClick={() => setRiskFilter('all')}
+                    className={`tools-page__chip${riskFilter === 'all' ? ' is-active' : ''}`}
+                  >
+                    全部 <span>{health.tools.length}</span>
+                  </button>
+                  {RISK_ORDER.map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => setRiskFilter((prev) => (prev === tier ? 'all' : tier))}
+                      className={`tools-page__chip tools-page__chip--${tier}${riskFilter === tier ? ' is-active' : ''}`}
+                    >
+                      {RISK_META[tier].short} <span>{riskCounts[tier]}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="tools-page__filter-row">
+                <span className="tools-page__filter-label">功能域</span>
+                <div className="tools-page__chips">
+                  <button
+                    type="button"
+                    onClick={() => setCategoryFilter('all')}
+                    className={`tools-page__chip${categoryFilter === 'all' ? ' is-active' : ''}`}
+                  >
+                    全部领域
+                  </button>
+                  {categoryOptions.map(({ meta, count }) => (
+                    <button
+                      key={meta.id}
+                      type="button"
+                      onClick={() => setCategoryFilter((prev) => (prev === meta.id ? 'all' : meta.id))}
+                      className={`tools-page__chip${categoryFilter === meta.id ? ' is-active' : ''}`}
+                    >
+                      {meta.label} <span>{count}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="tools-page__search-wrap">
+                <Search size={14} className="tools-page__search-icon" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜索工具名称、中文功能或用途（如：截屏、剪贴板、网页、沙箱）..."
+                  className="tools-page__search"
+                />
+                {isFiltering && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRiskFilter('all');
+                      setCategoryFilter('all');
+                      setQuery('');
+                    }}
+                    className="tools-page__reset-btn"
+                  >
+                    重置筛选
+                  </button>
+                )}
+              </div>
             </section>
 
-            {/* External Notification Channels */}
-            {health.channels && health.channels.length > 0 && (
-              <>
-                <h2 className="tools-page__section-title">外推通知通道（brain/vault 密钥隔离）</h2>
-                <section className="tools-page__grid">
-                  {health.channels.map((ch) => (
-                    <article key={ch.id} className="tools-page__card">
-                      <div className="tools-page__card-top">
-                        <span className="tools-page__ch-name">
-                          <Bell size={14} /> {ch.name}
-                        </span>
-                        <span
-                          className={`tools-page__risk ${ch.configured ? 'tools-page__risk--L0' : 'tools-page__risk--L1'}`}
-                        >
-                          {ch.configured ? '已配置' : '未配置'}
-                        </span>
-                      </div>
-                      <p className="tools-page__desc">{ch.hint}</p>
-                      <div className="tools-page__ch-foot">
-                        <code>{ch.id}</code>
-                        <button
-                          type="button"
-                          disabled={!ch.configured || testingId !== null}
-                          onClick={() => void handleTestChannel(ch.id, ch.name)}
-                          className="tools-page__ghost-btn tools-page__ghost-btn--sm"
-                        >
-                          <Send size={12} />
-                          <span>{testingId === ch.id ? '发送中...' : '发送测试'}</span>
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </section>
-              </>
+            {/* 分组工具列表 */}
+            {groups.length === 0 ? (
+              <div className="tools-page__empty-filter">
+                没有匹配当前筛选条件的工具，点击「重置筛选」查看全部 {health.tools.length} 项能力。
+              </div>
+            ) : (
+              <div className="tools-page__groups">
+                {groups.map((group) => {
+                  const collapsed = isGroupCollapsed(group);
+                  return (
+                    <section
+                      key={group.id}
+                      className={`tools-page__group${group.accentRisk ? ` tools-page__group--${group.accentRisk}` : ''}`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(group)}
+                        className="tools-page__group-head"
+                        aria-expanded={!collapsed}
+                      >
+                        <div className="tools-page__group-left">
+                          <span
+                            className={`tools-page__group-icon${group.accentRisk ? ` tools-page__group-icon--${group.accentRisk}` : ''}`}
+                          >
+                            <GroupIcon kind={group.icon} />
+                          </span>
+                          <div className="tools-page__group-info">
+                            <div className="tools-page__group-title-row">
+                              <span className="tools-page__group-title">{group.label}</span>
+                              <span className="tools-page__group-count">{group.tools.length} 项</span>
+                            </div>
+                            <p className="tools-page__group-desc">{group.desc}</p>
+                          </div>
+                        </div>
+
+                        <div className="tools-page__group-right">
+                          {group.riskBreakdown.length > 0 && (
+                            <div className="tools-page__mini-risks">
+                              {group.riskBreakdown.map((item) => (
+                                <span
+                                  key={item.tier}
+                                  className={`tools-page__mini-risk tools-page__mini-risk--${item.tier}`}
+                                >
+                                  {item.tier} · {item.count}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <ChevronRight
+                            size={16}
+                            className={`tools-page__group-chevron${collapsed ? '' : ' is-open'}`}
+                          />
+                        </div>
+                      </button>
+
+                      {!collapsed && (
+                        <div className="tools-page__grid tools-page__group-grid">
+                          {group.tools.map((tool) => (
+                            <ToolCard
+                              key={tool.name}
+                              tool={tool}
+                              showCategoryTag={
+                                groupBy === 'security'
+                                  ? resolveFunctionMeta(tool.category, health.mcpServers).label
+                                  : undefined
+                              }
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
             )}
 
             {/* MCP External Servers */}
@@ -263,6 +738,42 @@ export function ToolsPage({ onGoChat }: ToolsPageProps) {
                 <code>brain/mcp.config.json</code> 并启用服务后，点击右上角「重载 MCP」即可热加载
                 Obsidian、GitHub、日历等标准工具生态。
               </div>
+            )}
+
+            {/* External Notification Channels */}
+            {health.channels && health.channels.length > 0 && (
+              <>
+                <h2 className="tools-page__section-title">外推通知通道（brain/vault 密钥隔离）</h2>
+                <section className="tools-page__grid">
+                  {health.channels.map((ch) => (
+                    <article key={ch.id} className="tools-page__card">
+                      <div className="tools-page__card-top">
+                        <span className="tools-page__ch-name">
+                          <Bell size={14} /> {ch.name}
+                        </span>
+                        <span
+                          className={`tools-page__risk ${ch.configured ? 'tools-page__risk--L0' : 'tools-page__risk--L1'}`}
+                        >
+                          {ch.configured ? '已配置' : '未配置'}
+                        </span>
+                      </div>
+                      <p className="tools-page__desc">{ch.hint}</p>
+                      <div className="tools-page__ch-foot">
+                        <code>{ch.id}</code>
+                        <button
+                          type="button"
+                          disabled={!ch.configured || testingId !== null}
+                          onClick={() => void handleTestChannel(ch.id, ch.name)}
+                          className="tools-page__ghost-btn tools-page__ghost-btn--sm"
+                        >
+                          <Send size={12} />
+                          <span>{testingId === ch.id ? '发送中...' : '发送测试'}</span>
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </section>
+              </>
             )}
           </>
         )}
