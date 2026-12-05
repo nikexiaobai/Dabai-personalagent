@@ -34,6 +34,7 @@ import {
 } from './api/chat';
 import { AgentAvatar } from './components/AgentAvatar';
 import { AgentModal } from './components/AgentModal';
+import { ModelSettingsModal } from './components/ModelSettingsModal';
 import { Sidebar } from './components/Sidebar';
 import { TopNav, type TopNavTab } from './components/TopNav';
 import { AgentsPage } from './pages/AgentsPage';
@@ -71,6 +72,8 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [agentModalOpen, setAgentModalOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentProfile | null>(null);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [toolsRefreshKey, setToolsRefreshKey] = useState(0);
   const [screenLease, setScreenLease] = useState<ScreenLeaseState | null>(null);
   const lastSessionIdRef = useRef<string | undefined>(undefined);
   const navigate = useNavigate();
@@ -386,6 +389,10 @@ export function App() {
           setAgentModalOpen(true);
           setSidebarOpen(false);
         }}
+        onOpenSettings={() => {
+          setSettingsModalOpen(true);
+          setSidebarOpen(false);
+        }}
       />
 
       <div className="app__main">
@@ -494,7 +501,10 @@ export function App() {
             }
           />
           <Route path="/memory" element={<MemoryPage agents={agents} />} />
-          <Route path="/tools" element={<ToolsPage onGoChat={() => handleSelectTab('chat')} />} />
+          <Route
+            path="/tools"
+            element={<ToolsPage key={toolsRefreshKey} onGoChat={() => handleSelectTab('chat')} />}
+          />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </div>
@@ -509,6 +519,12 @@ export function App() {
           const target = agents.find((a) => a.id === id);
           if (target) await handleTriggerAgent(target);
         }}
+      />
+
+      <ModelSettingsModal
+        open={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+        onSaved={() => setToolsRefreshKey((k) => k + 1)}
       />
     </div>
   );

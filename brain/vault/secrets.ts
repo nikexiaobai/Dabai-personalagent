@@ -1,8 +1,77 @@
-import type { SandboxProviderType } from '@dabai/shared';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import type {
+  ModelSettingsView,
+  SandboxProviderType,
+  UpdateModelSettingsRequest,
+} from '@dabai/shared';
 
 /**
- * brain/vault 密钥边界（红线：全仓库只有这里允许读取明文 API Key，严禁透传进 runner 沙箱内部）
+ * brain/vault 密钥边界（红线：全仓库只有这里允许读取与落盘明文 API Key，严禁透传进 runner 沙箱或接口响应）
  */
+const DEFAULT_LLM_SETTINGS_PATH = resolve(import.meta.dirname, 'llm.settings.json');
+
+interface PersistedLLMSettings {
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+  toolModel?: string;
+  updatedAt?: string;
+}
+
+function getLLMSettingsPath(): string {
+  return process.env.DABAI_LLM_SETTINGS_PATH?.trim() || DEFAULT_LLM_SETTINGS_PATH;
+}
+
+function readPersistedLLMSettings(): PersistedLLMSettings | null {
+  const filePath = getLLMSettingsPath();
+  if (!existsSync(filePath)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as PersistedLLMSettings;
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedLLMSettings(next: PersistedLLMSettings): void {
+  const filePath = getLLMSettingsPath();
+  mkdirSync(dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(tmpPath, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  renameSync(tmpPath, filePath);
+}
+
+export function normalizeBaseUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('API 地址格式无效，请填写完整的 http:// 或 https:// 地址');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('API 地址仅支持 http:// 或 https:// 协议');
+  }
+  return trimmed;
+}
+
+function sanitizeModelId(raw: string, fieldLabel: string): string {
+  const cleaned = raw.trim();
+  if (!cleaned) throw new Error(`${fieldLabel}不能为空`);
+  if (/[\r\n]/.test(cleaned) || cleaned.length > 160) {
+    throw new Error(`${fieldLabel}格式不合法`);
+  }
+  return cleaned;
+}
+
+export function maskApiKey(raw: string): string {
+  const clean = raw.trim();
+  if (!clean) return '';
+  if (clean.length <= 8) return '••••';
+  return `${clean.slice(0, 4)}••••${clean.slice(-4)}`;
+}
 export interface LLMConfig {
   apiKey: string;
   baseUrl: string;
@@ -41,10 +110,82 @@ export function getNotificationVaultConfig(): NotificationVaultConfig {
 }
 
 export function getLLMConfig(): LLMConfig {
-  const apiKey = process.env.LLM_API_KEY?.trim() || '';
-  const baseUrl = (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
-  const model = process.env.LLM_MODEL?.trim() || 'deepseek-v4.1-flash';
-  const toolModel = process.env.TOOL_LLM_MODEL?.trim() || model;
+  const persisted = readPersistedLLMSettings();
+  const envApiKey = process.env.LLM_API_KEY?.trim() || '';
+  const envBaseUrl = (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const envModel = process.env.LLM_MODEL?.trim() || 'deepseek-v4.1-flash';
+  const envToolModel = process.env.TOOL_LLM_MODEL?.trim() || '';
+
+  const apiKey = persisted?.apiKey?.trim() || envApiKey;
+  const baseUrl = (persisted?.baseUrl?.trim() || envBaseUrl).replace(/\/+$/, '');
+  const model = persisted?.model?.trim() || envModel;
+  const toolModel = persisted?.toolModel?.trim() || (persisted?.model?.trim() ? model : envToolModel || model);
+  return { apiKey, baseUrl, model, toolModel };
+}
+
+export function getModelSettingsView(): ModelSettingsView {
+  const persisted = readPersistedLLMSettings();
+  const effective = getLLMConfig();
+  return {
+    baseUrl: effective.baseUrl,
+    model: effective.model,
+    toolModel: effective.toolModel,
+    hasApiKey: Boolean(effective.apiKey),
+    apiKeyMasked: maskApiKey(effective.apiKey),
+    source: persisted ? 'custom' : 'env',
+    updatedAt: persisted?.updatedAt ?? null,
+  };
+}
+
+export function saveModelSettings(input: UpdateModelSettingsRequest): ModelSettingsView {
+  const prev = readPersistedLLMSettings() ?? {};
+  const next: PersistedLLMSettings = { ...prev };
+
+  if (input.baseUrl !== undefined) {
+    next.baseUrl = normalizeBaseUrl(input.baseUrl);
+  }
+  if (input.model !== undefined) {
+    next.model = sanitizeModelId(input.model, '主对话模型');
+  }
+  if (input.toolModel !== undefined) {
+    const trimmed = input.toolModel.trim();
+    if (!trimmed) {
+      delete next.toolModel;
+    } else {
+      next.toolModel = sanitizeModelId(trimmed, '工具调度模型');
+    }
+  }
+  if (input.clearApiKey) {
+    delete next.apiKey;
+  } else if (typeof input.apiKey === 'string' && input.apiKey.trim()) {
+    const cleanKey = input.apiKey.trim();
+    if (/[\r\n]/.test(cleanKey)) throw new Error('API Key 不能包含换行符');
+    next.apiKey = cleanKey;
+  }
+
+  next.updatedAt = new Date().toISOString();
+  writePersistedLLMSettings(next);
+  return getModelSettingsView();
+}
+
+export function resetModelSettings(): ModelSettingsView {
+  const filePath = getLLMSettingsPath();
+  if (existsSync(filePath)) {
+    rmSync(filePath, { force: true });
+  }
+  return getModelSettingsView();
+}
+
+export function resolveTestLLMConfig(draft?: UpdateModelSettingsRequest): LLMConfig {
+  const current = getLLMConfig();
+  const baseUrl = draft?.baseUrl?.trim() ? normalizeBaseUrl(draft.baseUrl) : current.baseUrl;
+  const model = draft?.model?.trim() ? sanitizeModelId(draft.model, '主对话模型') : current.model;
+  const toolModel = draft?.toolModel?.trim()
+    ? sanitizeModelId(draft.toolModel, '工具调度模型')
+    : current.toolModel;
+  const apiKey = draft?.clearApiKey
+    ? process.env.LLM_API_KEY?.trim() || ''
+    : draft?.apiKey?.trim() || current.apiKey;
   return { apiKey, baseUrl, model, toolModel };
 }
 

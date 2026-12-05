@@ -22,6 +22,7 @@ interface SidebarProps {
   onDelete: (id: string) => void;
   onOpenNewAgent: () => void;
   onEditAgent: (agent: AgentProfile) => void;
+  onOpenSettings: () => void;
 }
 
 function formatScheduleTag(agent: AgentProfile): string | null {
@@ -41,6 +42,7 @@ export function Sidebar({
   onDelete,
   onOpenNewAgent,
   onEditAgent,
+  onOpenSettings,
 }: SidebarProps) {
   const navigate = useNavigate();
   const customAgents = agents.filter((a) => !a.isDefault);
@@ -264,9 +266,23 @@ export function Sidebar({
                       : "Dabai 已就绪"}
               </span>
             </div>
-            <span className="sidebar__status-count">
-              {customAgents.length} 角色
-            </span>
+            <div className="sidebar__status-right">
+              <span className="sidebar__status-count">
+                {customAgents.length} 角色
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSettings();
+                  onClose();
+                }}
+                className="sidebar__settings-btn"
+                title="模型与接口设置"
+                aria-label="模型与接口设置"
+              >
+                <Settings size={14} />
+              </button>
+            </div>
           </div>
         </div>
       </aside>

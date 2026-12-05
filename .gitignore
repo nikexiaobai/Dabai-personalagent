@@ -20,6 +20,7 @@ dist/
 *.sqlite3
 brain/memory/store/
 brain/mcp.config.json
+brain/vault/*.json
 .playwright-mcp/
 
 # OS & Editor

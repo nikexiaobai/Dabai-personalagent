@@ -8,6 +8,8 @@ import type {
   MemoryGovernanceResult,
   MemoryMeta,
   MemoryScope,
+  ModelConnectionTestResult,
+  ModelSettingsView,
   NotificationChannelId,
   NotificationChannelInfo,
   NotificationDispatchResult,
@@ -16,6 +18,7 @@ import type {
   SendPromptRequest,
   SessionSummary,
   SystemHealth,
+  UpdateModelSettingsRequest,
   UpsertAgentRequest,
   UpsertMemoryRequest,
 } from '@dabai/shared';
@@ -237,6 +240,52 @@ export const resolveApproval = (
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+
+export const getModelSettings = async (): Promise<ModelSettingsView> =>
+  (await jsonFetch<{ settings: ModelSettingsView }>('/api/settings/model')).settings;
+
+export const updateModelSettings = async (
+  body: UpdateModelSettingsRequest,
+): Promise<ModelSettingsView> =>
+  (
+    await jsonFetch<{ settings: ModelSettingsView }>('/api/settings/model', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).settings;
+
+export const resetModelSettings = async (): Promise<ModelSettingsView> =>
+  (
+    await jsonFetch<{ settings: ModelSettingsView }>('/api/settings/model', {
+      method: 'DELETE',
+    })
+  ).settings;
+
+export const testModelSettings = async (
+  body: UpdateModelSettingsRequest,
+): Promise<ModelConnectionTestResult> => {
+  const res = await fetch('/api/settings/model/test', {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) {
+    throw new UnauthorizedError('访问令牌无效或未配置，请重新输入');
+  }
+  const data = (await res.json().catch(() => ({}))) as {
+    result?: ModelConnectionTestResult;
+    error?: string;
+  };
+  if (data.result) return data.result;
+  return {
+    ok: false,
+    model: body.model || '',
+    baseUrl: body.baseUrl || '',
+    latencyMs: 0,
+    error: data.error || `请求失败 (${res.status})`,
+  };
+};
 
 export function subscribeSession(id: string, onEvent: (ev: AgentEvent) => void): () => void {
   const es = new EventSource(withSseToken(`/api/sessions/${encodeURIComponent(id)}/events`));
