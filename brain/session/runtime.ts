@@ -5,6 +5,8 @@ import type {
   ApprovalRequest,
   DeliveryMode,
   GlobalEvent,
+  MessageAttachment,
+  PromptAttachmentInput,
   PromptMode,
   SessionDetail,
   UpsertAgentRequest,
@@ -13,9 +15,11 @@ import { ensureMemoryStore } from '../memory/store.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { executeAgentLoop } from './agentLoop.ts';
 import { abortPendingApproval, resolveApprovalAction } from './approvalRunner.ts';
+import { buildDefaultPromptForAttachments, parsePromptAttachments } from './attachments.ts';
 import { SessionEventBus } from './eventBus.ts';
 import { PromptQueueStore } from './promptQueue.ts';
 import { SandboxReaper } from './sandboxReaper.ts';
+import { screenLease } from './screenLease.ts';
 import { SANDBOX_IDLE_PAUSE_MS, type ActiveRun, type AgentLoopDeps } from './types.ts';
 
 /**
@@ -38,6 +42,13 @@ class SessionRuntime {
     const recovered = sessionStore.recoverOnStartup();
     if (recovered > 0) console.log(`[dabai-brain] 启动恢复了 ${recovered} 个中断会话`);
     sessionStore.ensureDefault();
+
+    screenLease.onChange((lease) => {
+      this.events.emitGlobal({ type: 'screen_lease_changed', lease });
+      if (lease.holderSessionId) {
+        this.pushSession(lease.holderSessionId);
+      }
+    });
   }
 
   // ---------- 角色管理 ----------
@@ -107,12 +118,14 @@ class SessionRuntime {
 
   getDetail(id: string): SessionDetail | null {
     const detail = sessionStore.getDetail(id, this.queues.list(id));
+    if (!detail) return null;
     const active = this.runs.get(id);
-    if (detail && active) {
+    if (active) {
       detail.messages = detail.messages.map((m) =>
         active.liveText.has(m.id) ? { ...m, content: active.liveText.get(m.id)! } : m,
       );
     }
+    detail.screenLease = screenLease.getState();
     return detail;
   }
 
@@ -130,13 +143,77 @@ class SessionRuntime {
   abort(id: string): boolean {
     const run = this.runs.get(id);
     if (run) {
+      screenLease.release(id);
       run.abort.abort();
+      return true;
+    }
+    const detail = sessionStore.getDetail(id);
+    if (detail?.status === 'waiting_screen_lease' || screenLease.isPreemptedFor(id)) {
+      screenLease.release(id);
+      sessionStore.releaseLock(id, detail?.fencingToken ?? 0, 'idle');
+      this.pushSession(id);
+      this.events.emitGlobal({ type: 'agents_changed' });
       return true;
     }
     return abortPendingApproval(id, {
       pushSession: (sid) => this.pushSession(sid),
       emitGlobal: (ev) => this.events.emitGlobal(ev),
     });
+  }
+
+  // ---------- 屏幕租约（Screen Lease） ----------
+  getScreenLease = () => screenLease.getState();
+
+  preemptScreenLease(reason?: string) {
+    return screenLease.preempt(reason || '你手动点击了接管，已立即原子暂停电脑操控');
+  }
+
+  resumeScreenLease(sessionId?: string) {
+    const { resumedSessionId } = screenLease.resume(sessionId);
+    const targetId = resumedSessionId || sessionId || null;
+    if (!targetId) {
+      return { resumed: false, sessionId: null, lease: screenLease.getState() };
+    }
+    const detail = sessionStore.getDetail(targetId);
+    if (!detail || this.runs.has(targetId)) {
+      return { resumed: false, sessionId: targetId, lease: screenLease.getState() };
+    }
+
+    const token = sessionStore.acquireLock(targetId, this.owner);
+    if (token === null) {
+      throw new Error('当前会话正忙，无法立即归还屏幕续跑');
+    }
+
+    const agent = sessionStore.getAgent(detail.agentId || 'dabai');
+    const runId = `lease-res-${randomUUID().slice(0, 8)}`;
+    sessionStore.checkpoint(targetId, runId, 'running', token, '用户归还屏幕控制权，从断点原位续跑', {
+      kind: 'screen_lease_resumed',
+    });
+
+    const active: ActiveRun = { runId, token, abort: new AbortController(), liveText: new Map() };
+    this.runs.set(targetId, active);
+    this.sandboxReaper.markActive(detail.sandboxId);
+    this.pushSession(targetId);
+    this.events.emitGlobal({ type: 'agents_changed' });
+
+    const resumePrompt =
+      '[系统提示] 用户已归还屏幕控制权，请先快速核对当前界面状态，然后从上次暂停处继续完成剩余任务。';
+    void executeAgentLoop(
+      {
+        sessionId: targetId,
+        runId,
+        token,
+        active,
+        initialUserText: resumePrompt,
+        isFirstTurn: false,
+        agent,
+        notifyOnFinish: false,
+        ephemeralContinuation: resumePrompt,
+      },
+      this.loopDeps(),
+    );
+
+    return { resumed: true, sessionId: targetId, lease: screenLease.getState() };
   }
 
   // ---------- L3 高危审批 ----------
@@ -157,28 +234,40 @@ class SessionRuntime {
   }
 
   // ---------- 对话触发与插话入队 ----------
-  prompt(id: string, rawContent: string, mode?: PromptMode, requestId?: string) {
-    const content = rawContent.trim();
-    if (!content) throw new Error('消息不能为空');
-    if (sessionStore.getPendingApprovalForSession(id)) {
-      throw new Error('当前有待审批的高危操作，请先在对话中批准或拒绝后再发送新消息');
-    }
-
+  async prompt(
+    id: string,
+    rawContent: string,
+    mode?: PromptMode,
+    requestId?: string,
+    rawAttachments?: PromptAttachmentInput[],
+  ) {
     if (requestId) {
       const cached = sessionStore.getIdempotent<{ accepted: boolean; delivery: string; deduplicated?: boolean }>(requestId);
       if (cached) return { ...cached, deduplicated: true };
     }
 
+    const attachments = await parsePromptAttachments(rawAttachments);
+    const content = rawContent.trim() || buildDefaultPromptForAttachments(attachments);
+    if (!content) throw new Error('消息和附件不能同时为空');
+    if (sessionStore.getPendingApprovalForSession(id)) {
+      throw new Error('当前有待审批的高危操作，请先在对话中批准或拒绝后再发送新消息');
+    }
+
+    // 若会话正处于屏幕租约暂停态，用户直接发新消息即视为接管后改口/继续，平滑释放暂停态
+    if (screenLease.isPreemptedFor(id)) {
+      screenLease.resume(id);
+    }
+
     if (this.runs.has(id)) {
       const delivery: PromptMode = mode ?? 'steer';
-      this.queues.enqueue(id, delivery, content);
+      this.queues.enqueue(id, delivery, content, attachments);
       this.pushSession(id);
       const res = { accepted: true, delivery };
       if (requestId) sessionStore.saveIdempotent(requestId, id, res);
       return res;
     }
 
-    const res = this.startRun(id, content, 'prompt', false, requestId);
+    const res = this.startRun(id, content, 'prompt', false, requestId, attachments);
     if (requestId) sessionStore.saveIdempotent(requestId, id, res);
     return res;
   }
@@ -190,6 +279,7 @@ class SessionRuntime {
 
   async shutdown(): Promise<void> {
     for (const [id, run] of this.runs.entries()) {
+      screenLease.release(id);
       run.abort.abort();
       for (const [msgId, partial] of run.liveText.entries()) {
         sessionStore.updateMessage(msgId, partial || '（服务正在重启，已安全中止）', 'aborted');
@@ -209,6 +299,7 @@ class SessionRuntime {
     deliveryMode: DeliveryMode,
     notifyOnFinish: boolean,
     requestId?: string,
+    attachments?: MessageAttachment[],
   ) {
     const token = sessionStore.acquireLock(id, this.owner);
     if (token === null) throw new Error('当前会话正忙，请稍后再试');
@@ -222,7 +313,13 @@ class SessionRuntime {
       sessionStore.setTitle(id, content.slice(0, 18));
     }
 
-    sessionStore.addMessage(id, { id: `m-${randomUUID().slice(0, 8)}`, role: 'user', content, deliveryMode });
+    sessionStore.addMessage(id, {
+      id: `m-${randomUUID().slice(0, 8)}`,
+      role: 'user',
+      content,
+      deliveryMode,
+      attachments: attachments && attachments.length > 0 ? attachments : undefined,
+    });
     const runId = `run-${randomUUID().slice(0, 8)}`;
     sessionStore.checkpoint(id, runId, 'running', token, deliveryMode === 'scheduled' ? '定时主动触发执行' : '启动 Pi Agent Loop', {
       requestId,

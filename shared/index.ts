@@ -1,4 +1,11 @@
-export type SessionStatus = 'idle' | 'running' | 'awaiting_approval' | 'completed' | 'error';
+export type SessionStatus =
+  | 'idle'
+  | 'running'
+  | 'awaiting_approval'
+  | 'waiting_screen_lease'
+  | 'completed'
+  | 'error';
+export type AttachmentKind = 'image' | 'pdf' | 'spreadsheet' | 'document';
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 export type PromptMode = 'steer' | 'follow_up';
 export type DeliveryMode = 'prompt' | PromptMode | 'scheduled';
@@ -253,6 +260,39 @@ export interface ResolveApprovalRequest {
   note?: string;
 }
 
+export interface MessageAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  kind: AttachmentKind;
+  /** 图片类附件：压缩后的 data:image/... URL（用于前端缩略图展示与视觉透传） */
+  dataUrl?: string;
+  /** 文档/PDF/表格类附件：后端解析出的文本内容 */
+  extractedText?: string;
+  /** 简短附加信息（如 "3 页 PDF"、"42 行表格"） */
+  meta?: string;
+}
+
+export interface PromptAttachmentInput {
+  name: string;
+  mimeType: string;
+  /** 纯 base64 或 data:...;base64,... */
+  base64: string;
+  size?: number;
+}
+
+export interface ScreenLeaseState {
+  active: boolean;
+  holderSessionId: string | null;
+  holderAgentName: string | null;
+  pausedByHuman: boolean;
+  pauseReason: string | null;
+  acquiredAt: string | null;
+  expiresAt: string | null;
+  burnedScreenshots: number;
+}
+
 export interface Message {
   id: string;
   parentId?: string | null;
@@ -261,6 +301,7 @@ export interface Message {
   status?: 'streaming' | 'done' | 'aborted' | 'error';
   deliveryMode?: DeliveryMode;
   toolCalls?: ToolCallRecord[];
+  attachments?: MessageAttachment[];
   createdAt?: string;
 }
 
@@ -268,6 +309,7 @@ export interface QueuedPrompt {
   id: string;
   mode: PromptMode;
   content: string;
+  attachments?: MessageAttachment[];
 }
 
 export interface SessionSummary {
@@ -284,14 +326,16 @@ export interface SessionDetail extends SessionSummary {
   compactionSummary?: string | null;
   compactedUntilMsgId?: string | null;
   pendingApproval?: ApprovalRequest | null;
+  screenLease?: ScreenLeaseState;
   messages: Message[];
   queue: QueuedPrompt[];
 }
 
 export interface SendPromptRequest {
   requestId?: string;
-  content: string;
+  content?: string;
   mode?: PromptMode;
+  attachments?: PromptAttachmentInput[];
 }
 
 export interface MemoryMeta {
@@ -358,6 +402,36 @@ export interface McpServerStatus {
   error?: string | null;
 }
 
+export interface ModelSettingsView {
+  baseUrl: string;
+  model: string;
+  toolModel: string;
+  hasApiKey: boolean;
+  /** 仅返回脱敏掩码（如 sk-••••9a2f），严禁向前端回传明文密钥 */
+  apiKeyMasked: string;
+  source: 'custom' | 'env';
+  updatedAt?: string | null;
+}
+
+export interface UpdateModelSettingsRequest {
+  baseUrl?: string;
+  model?: string;
+  toolModel?: string;
+  /** 不传或留空表示沿用已有 API Key；传新值则覆盖保存 */
+  apiKey?: string;
+  /** 设为 true 时清空已保存的自定义 API Key（回退 .env） */
+  clearApiKey?: boolean;
+}
+
+export interface ModelConnectionTestResult {
+  ok: boolean;
+  model: string;
+  baseUrl: string;
+  latencyMs: number;
+  reply?: string;
+  error?: string;
+}
+
 export interface SystemHealth {
   ok: boolean;
   service: string;
@@ -372,6 +446,7 @@ export interface SystemHealth {
   tools: SystemToolInfo[];
   channels?: NotificationChannelInfo[];
   mcpServers?: McpServerStatus[];
+  screenLease?: ScreenLeaseState;
 }
 
 export interface SandboxExecResult {
@@ -415,4 +490,5 @@ export type GlobalEvent =
       summary: string;
       createdAt: string;
     }
+  | { type: 'screen_lease_changed'; lease: ScreenLeaseState }
   | { type: 'agents_changed' };

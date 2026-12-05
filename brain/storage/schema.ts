@@ -121,6 +121,7 @@ export function initSchema(db: DatabaseSync): void {
   ensureColumn(db, 'sessions', 'compaction_summary', 'TEXT');
   ensureColumn(db, 'sessions', 'compacted_until_msg_id', 'TEXT');
   ensureColumn(db, 'messages', 'parent_id', 'TEXT');
+  ensureColumn(db, 'messages', 'attachments_json', 'TEXT');
   ensureColumn(db, 'memory_meta', 'scope', "TEXT NOT NULL DEFAULT 'global'");
 
   // 若旧库 memory_fts 尚未启用中文 trigram 分词或缺少 scope 列，则平滑重建（由 ensureMemoryStore 自动回灌索引）

@@ -33,21 +33,30 @@ export function buildVisionUserMessage(
 }
 
 /**
- * 折叠较早轮次的临时视觉截图，防止多步电脑操控时请求体与视觉 Token 滚雪球膨胀
+ * 截图单轮「用后即焚」：
+ * 大模型消费完本轮临时桌面/浏览器截图后立即销毁内存中的 base64 画面，绝不滞留内存或落盘 SQLite
  */
-export function compactOlderVisionMessages(wire: WireMessage[]): number {
-  let compacted = 0;
+export function burnEphemeralVisionMessages(wire: WireMessage[]): number {
+  let burnedImages = 0;
   for (let i = 0; i < wire.length; i += 1) {
     const m = wire[i];
     if (m.role === 'user' && m.ephemeralVision && Array.isArray(m.content)) {
+      const imgCount = m.content.filter((p) => p.type === 'image_url').length;
+      burnedImages += imgCount;
       wire[i] = {
         role: 'user',
-        content: '[历史视觉画面已省略，请以最新轮次的画面和工具结果为准]',
+        content: `[本轮桌面视觉截图（${imgCount} 张）已按 Screen Lease 策略用后即焚，历史视觉画面已省略]`,
       };
-      compacted += 1;
     }
   }
-  return compacted;
+  return burnedImages;
+}
+
+/**
+ * 折叠较早轮次的临时视觉截图，防止多步电脑操控时请求体与视觉 Token 滚雪球膨胀
+ */
+export function compactOlderVisionMessages(wire: WireMessage[]): number {
+  return burnEphemeralVisionMessages(wire);
 }
 
 /**

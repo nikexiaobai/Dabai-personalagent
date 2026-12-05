@@ -12,6 +12,7 @@ import type {
   NotificationChannelInfo,
   NotificationDispatchResult,
   ResolveApprovalRequest,
+  ScreenLeaseState,
   SendPromptRequest,
   SessionSummary,
   SystemHealth,
@@ -124,7 +125,12 @@ export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () =>
       // ignore
     }
   };
-  const types: GlobalEvent['type'][] = ['agent_notification', 'approval_requested', 'agents_changed'];
+  const types: GlobalEvent['type'][] = [
+    'agent_notification',
+    'approval_requested',
+    'agents_changed',
+    'screen_lease_changed',
+  ];
   types.forEach((t) => es.addEventListener(t, handle as EventListener));
   return () => {
     types.forEach((t) => es.removeEventListener(t, handle as EventListener));
@@ -135,6 +141,27 @@ export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () =>
 // ==================== 系统与记忆 ====================
 
 export const getSystemHealth = (): Promise<SystemHealth> => jsonFetch<SystemHealth>('/api/health');
+
+export const getScreenLease = async (): Promise<ScreenLeaseState> =>
+  (await jsonFetch<{ lease: ScreenLeaseState }>('/api/screen-lease')).lease;
+
+export const preemptScreenLease = async (reason?: string): Promise<ScreenLeaseState> =>
+  (
+    await jsonFetch<{ lease: ScreenLeaseState }>('/api/screen-lease/preempt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reason ? { reason } : {}),
+    })
+  ).lease;
+
+export const resumeScreenLease = async (
+  sessionId?: string,
+): Promise<{ resumed: boolean; sessionId: string | null; lease: ScreenLeaseState }> =>
+  jsonFetch('/api/screen-lease/resume', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(sessionId ? { sessionId } : {}),
+  });
 
 export const listChannels = async (): Promise<NotificationChannelInfo[]> =>
   (await jsonFetch<{ channels: NotificationChannelInfo[] }>('/api/channels')).channels;

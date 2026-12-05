@@ -1,6 +1,6 @@
-import type { Message, ToolCallRecord } from '@dabai/shared';
+import type { Message, MessageAttachment, ToolCallRecord } from '@dabai/shared';
 import { sessionStore } from '../storage/sessionStore.ts';
-import { callToolModel, type WireMessage } from './llm.ts';
+import { callToolModel, type WireContentPart, type WireMessage } from './llm.ts';
 
 export const DEFAULT_MAX_HISTORY_CHARS = 20_000;
 export const DEFAULT_MIN_RECENT_MESSAGES = 6;
@@ -35,14 +35,64 @@ export function formatToolDigest(toolCalls: ToolCallRecord[], maxResultChars = 3
     .join('\n');
 }
 
+const MAX_HISTORY_IMAGE_MESSAGES = 2;
+const MAX_HISTORY_IMAGES_TOTAL = 4;
+
+export function formatAttachmentsForText(
+  attachments?: MessageAttachment[],
+  includeImagePlaceholders = true,
+): string {
+  if (!attachments || attachments.length === 0) return '';
+  const blocks: string[] = [];
+  for (const a of attachments) {
+    if (a.kind === 'image') {
+      if (includeImagePlaceholders) {
+        blocks.push(`[用户附带图片：${a.name}${a.meta ? ` (${a.meta})` : ''}]`);
+      }
+      continue;
+    }
+    const header = `[附件 · ${a.name}${a.meta ? ` (${a.meta})` : ''}]`;
+    blocks.push(a.extractedText ? `${header}\n${a.extractedText}` : header);
+  }
+  return blocks.join('\n\n');
+}
+
+export function buildMultimodalUserWireMessage(
+  content: string,
+  attachments?: MessageAttachment[],
+  maxImages = MAX_HISTORY_IMAGES_TOTAL,
+): WireMessage {
+  const imageAttachments = (attachments ?? [])
+    .filter((a) => a.kind === 'image' && Boolean(a.dataUrl))
+    .slice(0, maxImages);
+  const docText = formatAttachmentsForText(attachments, imageAttachments.length === 0);
+  const combinedText = [content.trim(), docText].filter(Boolean).join('\n\n');
+
+  if (imageAttachments.length === 0) {
+    return { role: 'user', content: combinedText };
+  }
+
+  const parts: WireContentPart[] = [
+    { type: 'text', text: combinedText || '请结合我附带的图片帮我分析处理' },
+  ];
+  for (const img of imageAttachments) {
+    parts.push({ type: 'image_url', image_url: { url: img.dataUrl! } });
+  }
+  return { role: 'user', content: parts };
+}
+
 /**
- * 将历史消息转为发给模型的文本，保留历史工具调用关键摘要防止跨轮失忆
+ * 将历史消息转为发给模型的文本，保留历史工具调用关键摘要与文档附件解析正文防止跨轮失忆
  */
 export function formatMessageForWire(msg: Message, maxToolResultChars = 320): string {
   const body = msg.content?.trim() ?? '';
   if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
     const digest = formatToolDigest(msg.toolCalls, maxToolResultChars);
     return body ? `${digest}\n\n${body}` : digest;
+  }
+  if (msg.role === 'user' && msg.attachments && msg.attachments.length > 0) {
+    const attText = formatAttachmentsForText(msg.attachments, true);
+    return [body, attText].filter(Boolean).join('\n\n');
   }
   return body;
 }
@@ -81,7 +131,11 @@ export function assembleContextMessages(params: AssembleContextParams): Assemble
   const maxSingleChars = params.maxSingleMessageChars ?? DEFAULT_MAX_SINGLE_MESSAGE_CHARS;
 
   const activeSource = sliceAfterCompacted(params.messages, params.compactedUntilMsgId);
-  const formatted: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  const formatted: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    attachments?: MessageAttachment[];
+  }> = [];
 
   for (let i = 0; i < activeSource.length; i += 1) {
     const msg = activeSource[i];
@@ -89,10 +143,18 @@ export function assembleContextMessages(params: AssembleContextParams): Assemble
     if (!raw) continue;
     const isLatest = i === activeSource.length - 1;
     const cap = isLatest ? maxHistoryChars : maxSingleChars;
-    formatted.push({ role: msg.role, content: clipText(raw, cap) });
+    formatted.push({
+      role: msg.role,
+      content: clipText(raw, cap),
+      attachments: msg.role === 'user' ? msg.attachments : undefined,
+    });
   }
 
-  const keptReversed: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  const keptReversed: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    attachments?: MessageAttachment[];
+  }> = [];
   let activeChars = 0;
   const hardCeiling = Math.floor(maxHistoryChars * 1.25);
 
@@ -112,6 +174,21 @@ export function assembleContextMessages(params: AssembleContextParams): Assemble
   const kept = keptReversed.reverse();
   const droppedCount = formatted.length - kept.length;
 
+  // 仅对最近若干条含图片的用户消息透传真实 image_url，较早轮次自动降级为文本占位，控制多模态上下文开销
+  const visualIndices = new Set<number>();
+  let totalVisualImages = 0;
+  for (let i = kept.length - 1; i >= 0; i -= 1) {
+    const item = kept[i];
+    if (item.role !== 'user' || !item.attachments?.length) continue;
+    const imgs = item.attachments.filter((a) => a.kind === 'image' && Boolean(a.dataUrl));
+    if (imgs.length === 0) continue;
+    if (visualIndices.size >= MAX_HISTORY_IMAGE_MESSAGES || totalVisualImages >= MAX_HISTORY_IMAGES_TOTAL) {
+      break;
+    }
+    visualIndices.add(i);
+    totalVisualImages += imgs.length;
+  }
+
   const systemSections = [params.rolePrompt.trim(), params.memoryPrompt.trim()].filter(Boolean);
   if (params.compactionSummary?.trim()) {
     systemSections.push(`## 历史对话压缩摘要（更早轮次已折叠）\n${params.compactionSummary.trim()}`);
@@ -122,9 +199,25 @@ export function assembleContextMessages(params: AssembleContextParams): Assemble
     );
   }
 
+  let remainingImageBudget = MAX_HISTORY_IMAGES_TOTAL;
+  const wireMessages: WireMessage[] = kept.map((m, idx) => {
+    if (m.role === 'user' && visualIndices.has(idx) && m.attachments?.length && remainingImageBudget > 0) {
+      const imgs = m.attachments
+        .filter((a) => a.kind === 'image' && Boolean(a.dataUrl))
+        .slice(0, remainingImageBudget);
+      remainingImageBudget -= imgs.length;
+      const parts: WireContentPart[] = [{ type: 'text', text: m.content }];
+      for (const img of imgs) {
+        parts.push({ type: 'image_url', image_url: { url: img.dataUrl! } });
+      }
+      return { role: 'user', content: parts };
+    }
+    return { role: m.role, content: m.content };
+  });
+
   const wire: WireMessage[] = [
     { role: 'system', content: systemSections.join('\n\n') },
-    ...kept.map((m) => ({ role: m.role, content: m.content })),
+    ...wireMessages,
   ];
 
   return {

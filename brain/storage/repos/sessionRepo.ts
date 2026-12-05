@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type {
   Message,
+  MessageAttachment,
   QueuedPrompt,
   RiskTier,
   SessionDetail,
@@ -55,6 +56,11 @@ export const sessionRepo = {
         ambiguousSideEffect ? '恢复检测到未闭合高危工具意图' : '启动崩溃恢复',
       );
     }
+    // 若重启前存在挂起的屏幕租约暂停状态，回收为 idle 避免永久卡死
+    db.prepare(
+      `UPDATE sessions SET status = 'idle', lock_owner = NULL, lock_expires_at = NULL, updated_at = ? WHERE status = 'waiting_screen_lease'`,
+    ).run(ts);
+
     return stale.length;
   },
 
@@ -117,6 +123,7 @@ export const sessionRepo = {
       status: Message['status'];
       delivery_mode: Message['deliveryMode'] | null;
       tool_calls_json: string | null;
+      attachments_json: string | null;
       created_at: string;
     }>;
 
@@ -144,6 +151,7 @@ export const sessionRepo = {
         status: m.status,
         deliveryMode: m.delivery_mode ?? undefined,
         toolCalls: m.tool_calls_json ? (JSON.parse(m.tool_calls_json) as ToolCallRecord[]) : undefined,
+        attachments: m.attachments_json ? (JSON.parse(m.attachments_json) as MessageAttachment[]) : undefined,
         createdAt: m.created_at,
       })),
     };

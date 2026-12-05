@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { PromptMode, QueuedPrompt } from '@dabai/shared';
+import type { MessageAttachment, PromptMode, QueuedPrompt } from '@dabai/shared';
 
 export class PromptQueueStore {
   private readonly queues = new Map<string, QueuedPrompt[]>();
@@ -8,8 +8,18 @@ export class PromptQueueStore {
     return [...(this.queues.get(sessionId) ?? [])];
   }
 
-  enqueue(sessionId: string, mode: PromptMode, content: string): QueuedPrompt {
-    const item: QueuedPrompt = { id: `q-${randomUUID().slice(0, 8)}`, mode, content };
+  enqueue(
+    sessionId: string,
+    mode: PromptMode,
+    content: string,
+    attachments?: MessageAttachment[],
+  ): QueuedPrompt {
+    const item: QueuedPrompt = {
+      id: `q-${randomUUID().slice(0, 8)}`,
+      mode,
+      content,
+      ...(attachments && attachments.length > 0 ? { attachments } : {}),
+    };
     this.queues.set(sessionId, [...(this.queues.get(sessionId) ?? []), item]);
     return item;
   }

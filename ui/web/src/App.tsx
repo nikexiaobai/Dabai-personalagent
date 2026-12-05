@@ -3,7 +3,9 @@ import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'rea
 import { Bot, Brain, MessageSquare, Wrench, X } from 'lucide-react';
 import type {
   AgentProfile,
+  PromptAttachmentInput,
   PromptMode,
+  ScreenLeaseState,
   SessionDetail,
   SessionSummary,
   UpsertAgentRequest,
@@ -16,10 +18,13 @@ import {
   deleteAgent,
   deleteSession,
   getOwnerToken,
+  getScreenLease,
   listAgents,
   listSessions,
   markAgentRead,
+  preemptScreenLease,
   resolveApproval,
+  resumeScreenLease,
   sendPrompt,
   setOwnerToken,
   subscribeGlobalEvents,
@@ -66,6 +71,7 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [agentModalOpen, setAgentModalOpen] = useState(false);
   const [editingAgent, setEditingAgent] = useState<AgentProfile | null>(null);
+  const [screenLease, setScreenLease] = useState<ScreenLeaseState | null>(null);
   const lastSessionIdRef = useRef<string | undefined>(undefined);
   const navigate = useNavigate();
   const location = useLocation();
@@ -83,10 +89,15 @@ export function App() {
           : 'chat';
 
   const refreshAll = useCallback(async () => {
-    const [agentList, sessionList] = await Promise.all([listAgents(), listSessions()]);
+    const [agentList, sessionList, lease] = await Promise.all([
+      listAgents(),
+      listSessions(),
+      getScreenLease().catch(() => null),
+    ]);
     const nextSessions = sessionList.length ? sessionList : [await createSession()];
     setAgents(agentList);
     setSessions(nextSessions);
+    if (lease) setScreenLease(lease);
     return { agents: agentList, sessions: nextSessions };
   }, []);
 
@@ -125,6 +136,10 @@ export function App() {
   useEffect(() => {
     if (authRequired) return;
     return subscribeGlobalEvents((ev) => {
+      if (ev.type === 'screen_lease_changed') {
+        setScreenLease(ev.lease);
+        return;
+      }
       void refreshAll().catch(() => {});
       if (ev.type === 'agent_notification') {
         const id = `${ev.agentId}-${ev.createdAt}`;
@@ -175,6 +190,7 @@ export function App() {
     return subscribeSession(activeId, (ev) => {
       if (ev.type === 'session') {
         setActive(ev.session);
+        if (ev.session.screenLease) setScreenLease(ev.session.screenLease);
         setSessions((prev) =>
           prev.map((s) =>
             s.id === ev.session.id
@@ -278,13 +294,33 @@ export function App() {
     if (id === activeId) navigate(`/c/${rest[0].id}`, { replace: true });
   };
 
-  const handleSend = async (text: string, mode?: PromptMode) => {
-    if (!activeId || !text.trim()) return;
+  const handleSend = async (text: string, mode?: PromptMode, attachments?: PromptAttachmentInput[]) => {
+    if (!activeId || (!text.trim() && (!attachments || attachments.length === 0))) return;
     try {
       setError(null);
-      await sendPrompt(activeId, { content: text, mode });
+      await sendPrompt(activeId, { content: text, mode, attachments });
     } catch (e) {
       setError(e instanceof Error ? e.message : '发送失败');
+    }
+  };
+
+  const handlePreemptScreen = async () => {
+    try {
+      setError(null);
+      const lease = await preemptScreenLease();
+      setScreenLease(lease);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '接管屏幕失败');
+    }
+  };
+
+  const handleResumeScreen = async () => {
+    try {
+      setError(null);
+      const res = await resumeScreenLease(activeId);
+      setScreenLease(res.lease);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '归还屏幕续跑失败');
     }
   };
 
@@ -409,9 +445,12 @@ export function App() {
                   key={active.id}
                   session={active}
                   agent={activeAgent}
+                  screenLease={screenLease ?? active.screenLease ?? null}
                   errorBanner={error}
-                  onSend={(t, m) => void handleSend(t, m)}
+                  onSend={(t, m, atts) => void handleSend(t, m, atts)}
                   onAbort={() => activeId && void abortSession(activeId)}
+                  onPreemptScreen={handlePreemptScreen}
+                  onResumeScreen={handleResumeScreen}
                   onEditAgent={
                     activeAgent && !activeAgent.isDefault
                       ? () => {

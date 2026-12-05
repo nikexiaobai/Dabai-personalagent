@@ -1,9 +1,25 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type KeyboardEvent,
+} from 'react';
 import {
   ArrowUp,
   Check,
   Clock,
   Copy,
+  FileSpreadsheet,
+  FileText,
+  Flame,
+  Hand,
+  Mic,
+  MicOff,
+  Monitor,
+  Paperclip,
   Play,
   Settings,
   ShieldAlert,
@@ -11,10 +27,27 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import type { AgentProfile, ApprovalRequest, Message, PromptMode, SessionDetail } from '@dabai/shared';
+import type {
+  AgentProfile,
+  ApprovalRequest,
+  Message,
+  MessageAttachment,
+  PromptAttachmentInput,
+  PromptMode,
+  ScreenLeaseState,
+  SessionDetail,
+} from '@dabai/shared';
 import { AgentAvatar } from '../components/AgentAvatar';
 import { MarkdownContent } from '../components/MarkdownContent';
 import { ToolActivityGroup, type ActivityStep } from '../components/ToolActivityGroup';
+import {
+  ACCEPT_FILE_TYPES,
+  MAX_PENDING_FILES,
+  formatFileSize,
+  prepareFileAttachment,
+  toPromptAttachments,
+  type PendingAttachment,
+} from '../utils/attachments';
 import './ChatView.scss';
 
 const QUICK_PROMPTS = [
@@ -23,12 +56,55 @@ const QUICK_PROMPTS = [
   { title: '查看项目结构', desc: '调用只读工具扫描当前目录', prompt: '帮我看看这个项目根目录下有哪些文件和文件夹' },
 ];
 
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
 interface ChatViewProps {
   session: SessionDetail;
   agent?: AgentProfile | null;
+  screenLease?: ScreenLeaseState | null;
   errorBanner?: string | null;
-  onSend: (text: string, mode?: PromptMode) => void;
+  onSend: (text: string, mode?: PromptMode, attachments?: PromptAttachmentInput[]) => void;
   onAbort: () => void;
+  onPreemptScreen?: () => Promise<void>;
+  onResumeScreen?: () => Promise<void>;
   onEditAgent?: () => void;
   onTriggerAgent?: () => void;
   onResolveApproval?: (approvalId: string, decision: 'approve' | 'reject') => Promise<void>;
@@ -168,6 +244,104 @@ function ApprovalCard({
   );
 }
 
+function ScreenLeasePauseCard({
+  lease,
+  onResume,
+  onCancel,
+}: {
+  lease: ScreenLeaseState | null;
+  onResume: () => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [resuming, setResuming] = useState(false);
+
+  const handleResume = async () => {
+    if (resuming) return;
+    setResuming(true);
+    try {
+      await onResume();
+    } finally {
+      setResuming(false);
+    }
+  };
+
+  return (
+    <div className="chat__lease-card">
+      <div className="chat__lease-card-head">
+        <div className="chat__lease-card-title">
+          <Hand size={15} />
+          <span>电脑操控已原子暂停</span>
+        </div>
+        {lease && lease.burnedScreenshots > 0 && (
+          <span className="chat__lease-burn" title="每轮桌面截图在模型读取后即刻从内存销毁，不写数据库">
+            <Flame size={12} /> 已用后即焚 {lease.burnedScreenshots} 张截图
+          </span>
+        )}
+      </div>
+      <p className="chat__lease-card-desc">
+        {lease?.pauseReason || '检测到你接管了鼠标或键盘，大白已立即让出控制权，不会与你争抢焦点。'}
+      </p>
+      <div className="chat__lease-card-foot">
+        <span className="chat__lease-card-note">
+          你操作完后点击右侧按钮归还屏幕，或直接在下方输入新指令改口
+        </span>
+        <div className="chat__lease-card-actions">
+          <button
+            type="button"
+            disabled={resuming}
+            onClick={onCancel}
+            className="chat__approval-btn chat__approval-btn--reject"
+          >
+            <X size={13} /> 结束任务
+          </button>
+          <button
+            type="button"
+            disabled={resuming}
+            onClick={() => void handleResume()}
+            className="chat__approval-btn chat__approval-btn--approve"
+          >
+            <Play size={13} /> {resuming ? '续跑中...' : '归还屏幕 · 继续执行'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MessageAttachments({
+  attachments,
+  onOpenImage,
+}: {
+  attachments: MessageAttachment[];
+  onOpenImage: (url: string, name: string) => void;
+}) {
+  return (
+    <div className="chat__msg-atts">
+      {attachments.map((att) =>
+        att.kind === 'image' && att.dataUrl ? (
+          <button
+            key={att.id}
+            type="button"
+            className="chat__msg-img-btn"
+            onClick={() => onOpenImage(att.dataUrl!, att.name)}
+            title={`查看大图：${att.name}`}
+          >
+            <img src={att.dataUrl} alt={att.name} className="chat__msg-img" />
+          </button>
+        ) : (
+          <div key={att.id} className="chat__msg-file">
+            {att.kind === 'spreadsheet' ? <FileSpreadsheet size={14} /> : <FileText size={14} />}
+            <div className="chat__msg-file-info">
+              <span className="chat__msg-file-name">{att.name}</span>
+              {att.meta && <span className="chat__msg-file-meta">{att.meta}</span>}
+            </div>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
 function AssistantAvatar({ agent }: { agent?: AgentProfile | null }) {
   return (
     <AgentAvatar
@@ -183,9 +357,12 @@ function AssistantAvatar({ agent }: { agent?: AgentProfile | null }) {
 export function ChatView({
   session,
   agent,
+  screenLease,
   errorBanner,
   onSend,
   onAbort,
+  onPreemptScreen,
+  onResumeScreen,
   onEditAgent,
   onTriggerAgent,
   onResolveApproval,
@@ -193,17 +370,44 @@ export function ChatView({
   const [input, setInput] = useState('');
   const [mode, setMode] = useState<PromptMode>('steer');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<PendingAttachment[]>([]);
+  const [localTip, setLocalTip] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceBaseRef = useRef('');
 
   const isRole = Boolean(agent && !agent.isDefault);
   const isRunning = session.status === 'running';
   const pendingApproval = session.pendingApproval ?? null;
+  const isLeasePausedHere =
+    session.status === 'waiting_screen_lease' ||
+    Boolean(screenLease?.pausedByHuman && screenLease.holderSessionId === session.id);
+  const isLeaseActiveHere = Boolean(
+    screenLease?.active && !screenLease.pausedByHuman && screenLease.holderSessionId === session.id,
+  );
   const lastMsg = session.messages[session.messages.length - 1];
+
+  const showTip = (msg: string) => {
+    setLocalTip(msg);
+    setTimeout(() => setLocalTip((cur) => (cur === msg ? null : cur)), 4000);
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [session.messages.length, lastMsg?.content, lastMsg?.toolCalls?.length, isRunning, pendingApproval?.id]);
+  }, [
+    session.messages.length,
+    lastMsg?.content,
+    lastMsg?.toolCalls?.length,
+    isRunning,
+    pendingApproval?.id,
+    isLeasePausedHere,
+  ]);
 
   useEffect(() => {
     const el = inputRef.current;
@@ -212,10 +416,160 @@ export function ChatView({
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [input]);
 
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+      recognitionRef.current = null;
+    };
+  }, []);
+
+  const stopVoice = () => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+    setIsRecording(false);
+  };
+
+  const toggleVoice = () => {
+    if (isRecording) {
+      stopVoice();
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      showTip('当前浏览器暂不支持语音输入，建议使用 Chrome、Edge 或 Safari');
+      return;
+    }
+
+    try {
+      const rec = new Ctor();
+      rec.lang = 'zh-CN';
+      rec.continuous = true;
+      rec.interimResults = true;
+      voiceBaseRef.current = input;
+      let committed = '';
+
+      rec.onresult = (ev) => {
+        let interim = '';
+        for (let i = ev.resultIndex; i < ev.results.length; i += 1) {
+          const res = ev.results[i];
+          const text = res[0]?.transcript ?? '';
+          if (res.isFinal) committed += text;
+          else interim += text;
+        }
+        const prefix = voiceBaseRef.current.trimEnd();
+        const spoken = `${committed}${interim}`.trim();
+        setInput(prefix && spoken ? `${prefix} ${spoken}` : prefix || spoken);
+      };
+
+      rec.onerror = (ev) => {
+        if (ev.error === 'not-allowed') {
+          showTip('未获得麦克风权限，请在浏览器地址栏允许麦克风访问');
+        } else if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
+          showTip(`语音识别中断（${ev.error || '未知错误'}）`);
+        }
+        setIsRecording(false);
+        recognitionRef.current = null;
+      };
+
+      rec.onend = () => {
+        setIsRecording(false);
+        recognitionRef.current = null;
+      };
+
+      recognitionRef.current = rec;
+      rec.start();
+      setIsRecording(true);
+    } catch {
+      showTip('无法启动麦克风语音输入');
+      setIsRecording(false);
+    }
+  };
+
+  const addFiles = async (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+
+    const remaining = MAX_PENDING_FILES - pendingFiles.length;
+    if (remaining <= 0) {
+      showTip(`单条消息最多附带 ${MAX_PENDING_FILES} 个文件`);
+      return;
+    }
+
+    const picked = incoming.slice(0, remaining);
+    if (incoming.length > remaining) {
+      showTip(`超出上限，已自动添加前 ${remaining} 个文件`);
+    }
+
+    const prepared: PendingAttachment[] = [];
+    for (const f of picked) {
+      try {
+        prepared.push(await prepareFileAttachment(f));
+      } catch (e) {
+        showTip(e instanceof Error ? e.message : `无法添加「${f.name}」`);
+      }
+    }
+    if (prepared.length > 0) {
+      setPendingFiles((prev) => [...prev, ...prepared].slice(0, MAX_PENDING_FILES));
+    }
+  };
+
+  const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const files: File[] = [];
+    for (const item of items) {
+      if (item.kind === 'file') {
+        const f = item.getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    if (files.length > 0) {
+      const hasPlainText = Boolean(e.clipboardData?.getData('text/plain')?.trim());
+      if (!hasPlainText) e.preventDefault();
+      void addFiles(files);
+    }
+  };
+
+  const handleDragEnter = (e: DragEvent<HTMLElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragging(true);
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setIsDragging(false);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDragging(false);
+    if (e.dataTransfer.files?.length) {
+      void addFiles(e.dataTransfer.files);
+    }
+  };
+
   const submit = (text: string) => {
-    if (!text.trim() || pendingApproval) return;
-    onSend(text, isRunning ? mode : undefined);
+    if ((!text.trim() && pendingFiles.length === 0) || pendingApproval) return;
+    if (isRecording) stopVoice();
+    const atts = pendingFiles.length > 0 ? toPromptAttachments(pendingFiles) : undefined;
+    onSend(text, isRunning ? mode : undefined, atts);
     setInput('');
+    setPendingFiles([]);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -248,8 +602,24 @@ export function ChatView({
   const showThinking = isRunning && !hasActiveLatestTurn;
 
   return (
-    <main className="chat">
-      {errorBanner && <div className="chat__error">{errorBanner}</div>}
+    <main
+      className={`chat ${isDragging ? 'is-dragging' : ''}`}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {isDragging && (
+        <div className="chat__dropzone">
+          <div className="chat__dropzone-card">
+            <Paperclip size={22} />
+            <div>松开即可添加截图、PDF、表格或文档</div>
+            <span>单条最多 {MAX_PENDING_FILES} 个文件，单文件上限 8MB</span>
+          </div>
+        </div>
+      )}
+
+      {(errorBanner || localTip) && <div className="chat__error">{localTip || errorBanner}</div>}
 
       <div className="chat__stream">
         <div className="chat__inner">
@@ -350,6 +720,12 @@ export function ChatView({
                     <div key={msg.id} className="chat__row chat__row--user">
                       <div className="chat__user-bubble">
                         {tagNode && <span className="chat__tag">{tagNode}</span>}
+                        {msg.attachments && msg.attachments.length > 0 && (
+                          <MessageAttachments
+                            attachments={msg.attachments}
+                            onOpenImage={(url, name) => setLightbox({ url, name })}
+                          />
+                        )}
                         {msg.content}
                       </div>
                     </div>
@@ -417,6 +793,14 @@ export function ChatView({
                 <ApprovalCard approval={pendingApproval} onResolve={onResolveApproval} />
               )}
 
+              {isLeasePausedHere && onResumeScreen && (
+                <ScreenLeasePauseCard
+                  lease={screenLease ?? null}
+                  onResume={onResumeScreen}
+                  onCancel={onAbort}
+                />
+              )}
+
               {showThinking && (
                 <div className="chat__row chat__row--assistant">
                   <AssistantAvatar agent={agent} />
@@ -442,6 +826,28 @@ export function ChatView({
             </div>
           )}
 
+          {isLeaseActiveHere && onPreemptScreen && (
+            <div className="chat__lease-strip">
+              <div className="chat__lease-strip-left">
+                <span className="chat__lease-dot" />
+                <Monitor size={13} />
+                <span>大白正在操控桌面 · 动鼠标/键盘将自动原子暂停</span>
+                {screenLease && screenLease.burnedScreenshots > 0 && (
+                  <span className="chat__lease-strip-burn">
+                    <Flame size={11} /> 即焚 {screenLease.burnedScreenshots} 张
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => void onPreemptScreen()}
+                className="chat__lease-strip-btn"
+              >
+                <Hand size={12} /> 立即接管
+              </button>
+            </div>
+          )}
+
           {isRunning && (
             <div className="chat__running">
               <span>运行中可随时插话：</span>
@@ -456,45 +862,138 @@ export function ChatView({
             </div>
           )}
 
-          <div className="chat__composer">
-            <textarea
-              ref={inputRef}
-              rows={1}
-              disabled={Boolean(pendingApproval)}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder={
-                pendingApproval
-                  ? '请先确认上方待审批的高危操作...'
-                  : isRunning
-                    ? mode === 'steer'
-                      ? '输入纠偏指令，本步后立刻生效...'
-                      : '输入排队任务，本轮完成后执行...'
-                    : isRole && agent
-                      ? `给「${agent.name}」发消息...`
-                      : '给大白发消息...'
-              }
-              className="chat__input"
-            />
-            {isRunning && (
-              <button type="button" onClick={onAbort} className="chat__stop" title="停止生成">
-                <Square size={13} fill="currentColor" />
-              </button>
+          <div className="chat__composer-shell">
+            {pendingFiles.length > 0 && (
+              <div className="chat__pending-atts">
+                {pendingFiles.map((file) => (
+                  <div
+                    key={file.id}
+                    className={`chat__pending-item ${file.isImage ? 'chat__pending-item--img' : ''}`}
+                  >
+                    {file.isImage && file.previewUrl ? (
+                      <img src={file.previewUrl} alt={file.name} className="chat__pending-thumb" />
+                    ) : (
+                      <>
+                        {/\.(xlsx|xls|csv|tsv)$/i.test(file.name) ? (
+                          <FileSpreadsheet size={14} />
+                        ) : (
+                          <FileText size={14} />
+                        )}
+                        <div className="chat__pending-meta">
+                          <span className="chat__pending-name">{file.name}</span>
+                          <span className="chat__pending-size">{formatFileSize(file.size)}</span>
+                        </div>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPendingFiles((prev) => prev.filter((p) => p.id !== file.id))}
+                      className="chat__pending-remove"
+                      aria-label={`移除 ${file.name}`}
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                ))}
+              </div>
             )}
-            <button
-              type="button"
-              disabled={!input.trim() || Boolean(pendingApproval)}
-              onClick={() => submit(input)}
-              className="chat__send"
-              title="发送"
-            >
-              <ArrowUp size={17} strokeWidth={2.25} />
-            </button>
+
+            <div className="chat__composer">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept={ACCEPT_FILE_TYPES}
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  if (e.target.files?.length) void addFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                disabled={Boolean(pendingApproval) || pendingFiles.length >= MAX_PENDING_FILES}
+                onClick={() => fileInputRef.current?.click()}
+                className="chat__icon-btn"
+                title="上传截图、PDF、表格或文档（也支持直接粘贴/拖入）"
+                aria-label="添加附件"
+              >
+                <Paperclip size={17} />
+              </button>
+
+              <textarea
+                ref={inputRef}
+                rows={1}
+                disabled={Boolean(pendingApproval)}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onPaste={handlePaste}
+                onKeyDown={onKeyDown}
+                placeholder={
+                  pendingApproval
+                    ? '请先确认上方待审批的高危操作...'
+                    : isRecording
+                      ? '正在聆听语音，说完可再次点击麦克风或直接发送...'
+                      : isRunning
+                        ? mode === 'steer'
+                          ? '输入纠偏指令，本步后立刻生效...'
+                          : '输入排队任务，本轮完成后执行...'
+                        : isRole && agent
+                          ? `给「${agent.name}」发消息，或粘贴截图/文件...`
+                          : '给大白发消息，可直接粘贴截图、拖入 PDF/表格，或点击右侧语音...'
+                }
+                className="chat__input"
+              />
+
+              <button
+                type="button"
+                disabled={Boolean(pendingApproval)}
+                onClick={toggleVoice}
+                className={`chat__icon-btn chat__mic ${isRecording ? 'is-recording' : ''}`}
+                title={isRecording ? '点击结束语音输入' : '语音输入（支持中文实时转写）'}
+                aria-label={isRecording ? '结束语音输入' : '开始语音输入'}
+              >
+                {isRecording ? <MicOff size={17} /> : <Mic size={17} />}
+              </button>
+
+              {isRunning && (
+                <button type="button" onClick={onAbort} className="chat__stop" title="停止生成">
+                  <Square size={13} fill="currentColor" />
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={(!input.trim() && pendingFiles.length === 0) || Boolean(pendingApproval)}
+                onClick={() => submit(input)}
+                className="chat__send"
+                title="发送"
+              >
+                <ArrowUp size={17} strokeWidth={2.25} />
+              </button>
+            </div>
           </div>
-          <div className="chat__hint">Enter 发送 · Shift + Enter 换行</div>
+          <div className="chat__hint">
+            Enter 发送 · Shift + Enter 换行 · 支持粘贴/拖入截图、PDF、Excel/CSV 与语音输入
+          </div>
         </div>
       </div>
+
+      {lightbox && (
+        <div className="chat__lightbox" onClick={() => setLightbox(null)}>
+          <div className="chat__lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="chat__lightbox-close"
+              onClick={() => setLightbox(null)}
+              aria-label="关闭大图"
+            >
+              <X size={18} />
+            </button>
+            <img src={lightbox.url} alt={lightbox.name} className="chat__lightbox-img" />
+            <div className="chat__lightbox-caption">{lightbox.name}</div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

@@ -6,15 +6,16 @@ import { toolMap, tools } from '../skills/registry.ts';
 import { normalizeToolOutput, type AgentTool, type ToolImageAttachment } from '../skills/types.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { DEFAULT_APPROVAL_TTL_MS, formatApprovalSummary, hashToolArgs } from '../vault/approval.ts';
-import { assembleContextMessages } from './context.ts';
+import { assembleContextMessages, buildMultimodalUserWireMessage } from './context.ts';
 import {
   buildVisionUserMessage,
-  compactOlderVisionMessages,
+  burnEphemeralVisionMessages,
   streamLLM,
   type ParsedToolCall,
   type WireMessage,
 } from './llm.ts';
 import { notifyScheduledFinish, runPostTurnTasks } from './postRun.ts';
+import { isScreenControlTool, screenLease, ScreenLeasePreemptedError } from './screenLease.ts';
 import {
   LOCK_HEARTBEAT_MS,
   MAX_TURNS,
@@ -43,6 +44,7 @@ function buildLocalControlGuidance(roleTools: AgentTool[]): string {
     );
   }
   lines.push(
+    '- 屏幕租约保护已开启：用户移动鼠标/敲击键盘或点击接管时，系统会立即原子暂停操控并焚毁本轮临时截图；收到系统提示「用户已归还屏幕控制权」后再从断点继续。',
     '- 严禁未经用户明确要求就执行删除重要文件、发送对外消息/邮件、支付转账或修改系统敏感设置等不可逆高风险动作。',
   );
   return lines.join('\n');
@@ -169,11 +171,22 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
   const injectQueued = (items: QueuedPrompt[]) => {
     for (const q of items) {
       lastUserText = q.content;
-      sessionStore.addMessage(id, { id: `m-${randomUUID().slice(0, 8)}`, role: 'user', content: q.content, deliveryMode: q.mode });
-      wire.push({ role: 'user', content: q.content });
+      sessionStore.addMessage(id, {
+        id: `m-${randomUUID().slice(0, 8)}`,
+        role: 'user',
+        content: q.content,
+        deliveryMode: q.mode,
+        attachments: q.attachments,
+      });
+      wire.push(buildMultimodalUserWireMessage(q.content, q.attachments));
       sessionStore.checkpoint(id, runId, 'running', token, `注入 ${q.mode} 指令`);
     }
     deps.pushSession(id);
+  };
+
+  const burnTurnScreenshots = () => {
+    const burned = burnEphemeralVisionMessages(wire);
+    if (burned > 0) screenLease.recordBurnedScreenshots(burned);
   };
 
   const heartbeat = setInterval(() => {
@@ -197,17 +210,23 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
         deps.pushSession(id);
 
         let text = '';
-        const llm = await streamLLM({
-          messages: wire,
-          tools: roleTools,
-          sessionId: id,
-          signal: active.abort.signal,
-          onDelta: (chunk) => {
-            text += chunk;
-            active.liveText.set(msgId, text);
-            deps.emit(id, { type: 'delta', sessionId: id, messageId: msgId, text: chunk });
-          },
-        });
+        let llm: Awaited<ReturnType<typeof streamLLM>>;
+        try {
+          llm = await streamLLM({
+            messages: wire,
+            tools: roleTools,
+            sessionId: id,
+            signal: active.abort.signal,
+            onDelta: (chunk) => {
+              text += chunk;
+              active.liveText.set(msgId, text);
+              deps.emit(id, { type: 'delta', sessionId: id, messageId: msgId, text: chunk });
+            },
+          });
+        } finally {
+          // 屏幕租约「用后即焚」：大模型本轮读取完临时桌面/浏览器截图后立即销毁内存中的 base64
+          burnTurnScreenshots();
+        }
 
         if (llm.toolCalls.length === 0) {
           // 若此前已调用工具但本轮模型返回空文本，不把空消息落盘为最终答复，留给收尾汇报兜底
@@ -285,6 +304,7 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
           deps.pushSession(id);
 
           const t0 = Date.now();
+          const usesScreen = Boolean(def && permitted && isScreenControlTool(tc.name));
           try {
             if (!def) {
               rec.result = `未知工具：${tc.name}`;
@@ -292,6 +312,23 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
             } else if (!permitted) {
               rec.result = `当前角色无权调用工具：${tc.name}`;
               rec.status = 'error';
+            } else if (usesScreen) {
+              screenLease.acquire(id, agent?.name ?? '大白', () => {
+                active.abort.abort();
+              });
+              screenLease.beginAgentAction(id);
+              try {
+                const out = normalizeToolOutput(
+                  await def.execute(tc.args, { sessionId: id, agentId: agent?.id ?? 'dabai' }),
+                );
+                rec.result = out.text;
+                if (out.images.length > 0) {
+                  turnImages.push(...out.images);
+                }
+                rec.status = 'success';
+              } finally {
+                screenLease.endAgentAction(id);
+              }
             } else {
               const out = normalizeToolOutput(
                 await def.execute(tc.args, { sessionId: id, agentId: agent?.id ?? 'dabai' }),
@@ -303,10 +340,22 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
               rec.status = 'success';
             }
           } catch (e) {
+            if (e instanceof ScreenLeasePreemptedError) {
+              rec.status = 'error';
+              rec.result = e.message;
+              rec.durationMs = Date.now() - t0;
+              sessionStore.updateMessage(msgId, text, 'done', records);
+              throw e;
+            }
             rec.status = 'error';
             rec.result = e instanceof Error ? e.message : '工具执行失败';
           }
           rec.durationMs = Date.now() - t0;
+
+          if (screenLease.isPreemptedFor(id)) {
+            sessionStore.updateMessage(msgId, text, 'done', records);
+            throw new ScreenLeasePreemptedError(screenLease.getState().pauseReason || undefined);
+          }
 
           sessionStore.updateMessage(msgId, text, 'streaming', records);
           wire.push({ role: 'tool', tool_call_id: tc.id, content: rec.result });
@@ -331,7 +380,7 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
         }
 
         if (!interruptedBySteer && turnImages.length > 0) {
-          compactOlderVisionMessages(wire);
+          burnTurnScreenshots();
           wire.push(buildVisionUserMessage(turnImages.slice(-MAX_TURN_VISION_IMAGES)));
         }
 
@@ -361,17 +410,21 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
       deps.pushSession(id);
 
       let wrapText = '';
-      await streamLLM({
-        messages: wire,
-        tools: [],
-        sessionId: id,
-        signal: active.abort.signal,
-        onDelta: (chunk) => {
-          wrapText += chunk;
-          active.liveText.set(wrapMsgId, wrapText);
-          deps.emit(id, { type: 'delta', sessionId: id, messageId: wrapMsgId, text: chunk });
-        },
-      });
+      try {
+        await streamLLM({
+          messages: wire,
+          tools: [],
+          sessionId: id,
+          signal: active.abort.signal,
+          onDelta: (chunk) => {
+            wrapText += chunk;
+            active.liveText.set(wrapMsgId, wrapText);
+            deps.emit(id, { type: 'delta', sessionId: id, messageId: wrapMsgId, text: chunk });
+          },
+        });
+      } finally {
+        burnTurnScreenshots();
+      }
       lastAssistantText =
         wrapText.trim() || `本轮已执行满 ${MAX_TURNS} 步并暂停，回复「继续」我可以接着完成剩余操作。`;
       active.liveText.delete(wrapMsgId);
@@ -407,6 +460,31 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
       pushSession: deps.pushSession,
     });
   } catch (err) {
+    burnTurnScreenshots();
+    const preemptedByHuman = err instanceof ScreenLeasePreemptedError || screenLease.isPreemptedFor(id);
+    if (preemptedByHuman) {
+      const reason =
+        screenLease.getState().pauseReason ||
+        (err instanceof Error ? err.message : '检测到你接管了鼠标/键盘，已立即原子暂停电脑操控');
+      for (const [msgId, partial] of active.liveText.entries()) {
+        sessionStore.updateMessage(
+          msgId,
+          partial.trim() || '检测到你正在操作电脑，已立即暂停执行并销毁本轮临时截图。',
+          'aborted',
+        );
+      }
+      sessionStore.checkpoint(id, runId, 'waiting_screen_lease', token, `屏幕租约原子暂停：${reason.slice(0, 60)}`, {
+        kind: 'screen_lease_preempted',
+        reason,
+      });
+      sessionStore.releaseLock(id, token, 'waiting_screen_lease');
+      deps.clearActiveRun(id);
+      screenLease.release(id, { preserveIfPaused: true });
+      deps.pushSession(id);
+      deps.emitGlobal({ type: 'agents_changed' });
+      return;
+    }
+
     const aborted = active.abort.signal.aborted;
     const errMsg = err instanceof Error ? err.message : '执行失败';
 
@@ -426,6 +504,8 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
     deps.pushSession(id);
     deps.emitGlobal({ type: 'agents_changed' });
   } finally {
+    burnTurnScreenshots();
+    screenLease.release(id, { preserveIfPaused: true });
     clearInterval(heartbeat);
   }
 }

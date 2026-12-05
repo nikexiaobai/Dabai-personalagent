@@ -1,9 +1,16 @@
-import { useEffect } from 'react';
-import { MessageSquare, Plus, Settings, SquarePen, Trash2, X } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import type { AgentProfile, SessionSummary } from '@dabai/shared';
-import { AgentAvatar } from './AgentAvatar';
-import './Sidebar.scss';
+import { useEffect } from "react";
+import {
+  MessageSquare,
+  Plus,
+  Settings,
+  SquarePen,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import type { AgentProfile, SessionSummary } from "@dabai/shared";
+import { AgentAvatar } from "./AgentAvatar";
+import "./Sidebar.scss";
 
 interface SidebarProps {
   agents: AgentProfile[];
@@ -20,8 +27,8 @@ interface SidebarProps {
 function formatScheduleTag(agent: AgentProfile): string | null {
   const s = agent.schedule;
   if (!s?.enabled) return null;
-  if (s.repeat === 'interval') return `每 ${s.intervalMinutes || 60} 分钟`;
-  return `${s.repeat === 'weekdays' ? '工作日' : '每天'} ${s.time}`;
+  if (s.repeat === "interval") return `每 ${s.intervalMinutes || 60} 分钟`;
+  return `${s.repeat === "weekdays" ? "工作日" : "每天"} ${s.time}`;
 }
 
 export function Sidebar({
@@ -37,18 +44,25 @@ export function Sidebar({
 }: SidebarProps) {
   const navigate = useNavigate();
   const customAgents = agents.filter((a) => !a.isDefault);
-  const dabaiSessions = sessions.filter((s) => !s.agentId || s.agentId === 'dabai');
+  const dabaiSessions = sessions.filter(
+    (s) => !s.agentId || s.agentId === "dabai",
+  );
   const sessionStatusMap = new Map(sessions.map((s) => [s.id, s.status]));
-  const runningCount = sessions.filter((s) => s.status === 'running').length;
-  const approvalCount = sessions.filter((s) => s.status === 'awaiting_approval').length;
+  const runningCount = sessions.filter((s) => s.status === "running").length;
+  const approvalCount = sessions.filter(
+    (s) => s.status === "awaiting_approval",
+  ).length;
+  const leasePausedCount = sessions.filter(
+    (s) => s.status === "waiting_screen_lease",
+  ).length;
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === "Escape") onClose();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
   const handleSelect = (id: string) => {
@@ -58,15 +72,21 @@ export function Sidebar({
 
   return (
     <>
-      {open && <div className="sidebar-backdrop" onClick={onClose} aria-hidden="true" />}
+      {open && (
+        <div
+          className="sidebar-backdrop"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+      )}
 
-      <aside className={`sidebar${open ? ' sidebar--open' : ''}`}>
+      <aside className={`sidebar${open ? " sidebar--open" : ""}`}>
         <div className="sidebar__header">
           <div className="sidebar__brand">
             <img src="/avatar.jpg" alt="Dabai" className="sidebar__logo" />
             <div className="sidebar__brand-text">
               <span className="sidebar__name">Dabai</span>
-              <span className="sidebar__tag">主力个人助手</span>
+              <span className="sidebar__tag">个人助手</span>
             </div>
           </div>
           <button
@@ -102,7 +122,11 @@ export function Sidebar({
           </div>
 
           {customAgents.length === 0 ? (
-            <button type="button" onClick={onOpenNewAgent} className="sidebar__empty-role">
+            <button
+              type="button"
+              onClick={onOpenNewAgent}
+              className="sidebar__empty-role"
+            >
               + 添加一个专项助手（如早 9 点提醒）
             </button>
           ) : (
@@ -111,17 +135,21 @@ export function Sidebar({
                 const sid = agent.sessionId;
                 const active = Boolean(sid && sid === activeId);
                 const roleStatus = sid ? sessionStatusMap.get(sid) : undefined;
-                const isRunning = roleStatus === 'running';
-                const awaitingApproval = roleStatus === 'awaiting_approval';
+                const isRunning = roleStatus === "running";
+                const awaitingApproval = roleStatus === "awaiting_approval";
                 const scheduleText = formatScheduleTag(agent);
 
                 return (
                   <div
                     key={agent.id}
                     onClick={() => sid && handleSelect(sid)}
-                    className={`sidebar__role${active ? ' sidebar__role--active' : ''}`}
+                    className={`sidebar__role${active ? " sidebar__role--active" : ""}`}
                   >
-                    <AgentAvatar avatar={agent.avatar} name={agent.name} size="sm" />
+                    <AgentAvatar
+                      avatar={agent.avatar}
+                      name={agent.name}
+                      size="sm"
+                    />
                     <div className="sidebar__role-info">
                       <div className="sidebar__role-name">{agent.name}</div>
                       {scheduleText ? (
@@ -132,11 +160,21 @@ export function Sidebar({
                     </div>
                     <div className="sidebar__role-right">
                       {isRunning ? (
-                        <span className="sidebar__running-dot" title="后台运行中" />
+                        <span
+                          className="sidebar__running-dot"
+                          title="后台运行中"
+                        />
                       ) : awaitingApproval ? (
-                        <span className="sidebar__approval-badge" title="有待审批的高危操作">待审</span>
+                        <span
+                          className="sidebar__approval-badge"
+                          title="有待审批的高危操作"
+                        >
+                          待审
+                        </span>
                       ) : agent.unreadCount > 0 ? (
-                        <span className="sidebar__unread">{agent.unreadCount}</span>
+                        <span className="sidebar__unread">
+                          {agent.unreadCount}
+                        </span>
                       ) : null}
                       <button
                         type="button"
@@ -165,19 +203,26 @@ export function Sidebar({
           <div className="sidebar__group">
             {dabaiSessions.map((session) => {
               const active = session.id === activeId;
-              const isRunning = session.status === 'running';
-              const awaitingApproval = session.status === 'awaiting_approval';
+              const isRunning = session.status === "running";
+              const awaitingApproval = session.status === "awaiting_approval";
+              const leasePaused = session.status === "waiting_screen_lease";
               return (
                 <div
                   key={session.id}
                   onClick={() => handleSelect(session.id)}
-                  className={`sidebar__item${active ? ' sidebar__item--active' : ''}`}
+                  className={`sidebar__item${active ? " sidebar__item--active" : ""}`}
                 >
                   <div className="sidebar__label">
                     {isRunning ? (
-                      <span className="sidebar__running-dot" title="后台运行中" />
-                    ) : awaitingApproval ? (
-                      <span className="sidebar__approval-dot" title="有待审批操作" />
+                      <span
+                        className="sidebar__running-dot"
+                        title="后台运行中"
+                      />
+                    ) : awaitingApproval || leasePaused ? (
+                      <span
+                        className="sidebar__approval-dot"
+                        title={leasePaused ? "屏幕操控已暂停" : "有待审批操作"}
+                      />
                     ) : (
                       <MessageSquare size={14} className="sidebar__item-icon" />
                     )}
@@ -207,17 +252,21 @@ export function Sidebar({
           <div className="sidebar__status-card">
             <div className="sidebar__status-left">
               <span
-                className={`sidebar__status-dot${runningCount > 0 || approvalCount > 0 ? ' sidebar__status-dot--busy' : ''}`}
+                className={`sidebar__status-dot${runningCount > 0 || approvalCount > 0 || leasePausedCount > 0 ? " sidebar__status-dot--busy" : ""}`}
               />
               <span className="sidebar__status-text">
                 {approvalCount > 0
                   ? `${approvalCount} 项高危操作待审批`
-                  : runningCount > 0
-                    ? `正在处理 ${runningCount} 个任务`
-                    : 'Dabai 已就绪'}
+                  : leasePausedCount > 0
+                    ? "桌面操控已暂停待归还"
+                    : runningCount > 0
+                      ? `正在处理 ${runningCount} 个任务`
+                      : "Dabai 已就绪"}
               </span>
             </div>
-            <span className="sidebar__status-count">{customAgents.length} 角色</span>
+            <span className="sidebar__status-count">
+              {customAgents.length} 角色
+            </span>
           </div>
         </div>
       </aside>

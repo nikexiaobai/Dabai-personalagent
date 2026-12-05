@@ -13,7 +13,9 @@
     "@dabai/runner": "workspace:*",
     "@dabai/shared": "workspace:*",
     "@hono/node-server": "^1.14.1",
-    "hono": "^4.7.7"
+    "hono": "^4.7.7",
+    "unpdf": "^2.2.3",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/node": "^22.15.3",

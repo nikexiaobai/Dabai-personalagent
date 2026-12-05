@@ -1,4 +1,9 @@
-import { VALID_NOTIFICATION_CHANNELS, type NotificationChannelId } from '@dabai/shared';
+import {
+  VALID_NOTIFICATION_CHANNELS,
+  type ModelConnectionTestResult,
+  type NotificationChannelId,
+  type UpdateModelSettingsRequest,
+} from '@dabai/shared';
 import { Hono } from 'hono';
 import { dispatchNotifications, listNotificationChannels } from '../channels/dispatcher.ts';
 import { ensureMemoryStore } from '../memory/store.ts';
@@ -6,7 +11,15 @@ import { sessionRuntime } from '../session/runtime.ts';
 import { mcpManager } from '../skills/mcp/manager.ts';
 import { tools } from '../skills/registry.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
-import { getLLMConfig, getOwnerToken, getSandboxVaultConfig } from '../vault/secrets.ts';
+import {
+  getLLMConfig,
+  getModelSettingsView,
+  getOwnerToken,
+  getSandboxVaultConfig,
+  resetModelSettings,
+  resolveTestLLMConfig,
+  saveModelSettings,
+} from '../vault/secrets.ts';
 
 export const systemRoutes = new Hono();
 
@@ -35,7 +48,24 @@ systemRoutes.get('/health', (c) => {
     })),
     channels: listNotificationChannels(),
     mcpServers: mcpManager.listServers(),
+    screenLease: sessionRuntime.getScreenLease(),
   });
+});
+
+systemRoutes.get('/screen-lease', (c) => c.json({ lease: sessionRuntime.getScreenLease() }));
+
+systemRoutes.post('/screen-lease/preempt', async (c) => {
+  const body = await c.req.json<{ reason?: string }>().catch(() => ({} as { reason?: string }));
+  return c.json({ lease: sessionRuntime.preemptScreenLease(body?.reason) });
+});
+
+systemRoutes.post('/screen-lease/resume', async (c) => {
+  const body = await c.req.json<{ sessionId?: string }>().catch(() => ({} as { sessionId?: string }));
+  try {
+    return c.json(sessionRuntime.resumeScreenLease(body?.sessionId));
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : '恢复屏幕租约失败' }, 409);
+  }
 });
 
 systemRoutes.get('/mcp/servers', (c) => c.json({ servers: mcpManager.listServers() }));
@@ -46,6 +76,104 @@ systemRoutes.post('/mcp/reload', async (c) => {
 });
 
 systemRoutes.get('/channels', (c) => c.json({ channels: listNotificationChannels() }));
+
+systemRoutes.get('/settings/model', (c) => c.json({ settings: getModelSettingsView() }));
+
+systemRoutes.put('/settings/model', async (c) => {
+  const body = await c.req.json<UpdateModelSettingsRequest>().catch(() => null);
+  if (!body || typeof body !== 'object') {
+    return c.json({ error: '请提供有效的模型设置参数' }, 400);
+  }
+  try {
+    const settings = saveModelSettings(body);
+    return c.json({ settings });
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : '保存模型设置失败' }, 400);
+  }
+});
+
+systemRoutes.delete('/settings/model', (c) => {
+  const settings = resetModelSettings();
+  return c.json({ settings });
+});
+
+systemRoutes.post('/settings/model/test', async (c) => {
+  const body = await c.req.json<UpdateModelSettingsRequest>().catch(() => ({} as UpdateModelSettingsRequest));
+  let target: ReturnType<typeof resolveTestLLMConfig>;
+  try {
+    target = resolveTestLLMConfig(body);
+  } catch (e) {
+    return c.json({ error: e instanceof Error ? e.message : '配置参数无效' }, 400);
+  }
+
+  if (!target.apiKey) {
+    const result: ModelConnectionTestResult = {
+      ok: false,
+      model: target.model,
+      baseUrl: target.baseUrl,
+      latencyMs: 0,
+      error: '尚未填写 API Key，请先输入 API Key 后再测试连接',
+    };
+    return c.json({ result }, 400);
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${target.apiKey}`,
+    'User-Agent': 'dabai-brain/0.4',
+  };
+  if (target.baseUrl.includes('opencode.ai')) {
+    headers['x-opencode-session'] = 'dabai-model-test';
+  }
+
+  const t0 = Date.now();
+  try {
+    const res = await fetch(`${target.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      signal: AbortSignal.timeout(15_000),
+      body: JSON.stringify({
+        model: target.model,
+        stream: false,
+        max_tokens: 16,
+        messages: [{ role: 'user', content: '请仅回复 OK' }],
+      }),
+    });
+    const latencyMs = Date.now() - t0;
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 180);
+      const result: ModelConnectionTestResult = {
+        ok: false,
+        model: target.model,
+        baseUrl: target.baseUrl,
+        latencyMs,
+        error: `上游接口返回 HTTP ${res.status}${detail ? `：${detail}` : ''}`,
+      };
+      return c.json({ result }, 502);
+    }
+    const data = (await res.json().catch(() => ({}))) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const reply = data.choices?.[0]?.message?.content?.trim() || 'OK';
+    const result: ModelConnectionTestResult = {
+      ok: true,
+      model: target.model,
+      baseUrl: target.baseUrl,
+      latencyMs,
+      reply: reply.slice(0, 80),
+    };
+    return c.json({ result });
+  } catch (e) {
+    const result: ModelConnectionTestResult = {
+      ok: false,
+      model: target.model,
+      baseUrl: target.baseUrl,
+      latencyMs: Date.now() - t0,
+      error: e instanceof Error ? e.message : '无法连接模型接口',
+    };
+    return c.json({ result }, 502);
+  }
+});
 
 systemRoutes.post('/channels/:id/test', async (c) => {
   const id = c.req.param('id') as NotificationChannelId;

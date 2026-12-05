@@ -24,15 +24,28 @@ sessionRoutes.delete('/:id', (c) => c.json({ deleted: sessionRuntime.remove(c.re
 
 sessionRoutes.post('/:id/prompt', async (c) => {
   const body = await c.req.json<Partial<SendPromptRequest>>().catch(() => null);
-  if (!body?.content?.trim()) return c.json({ error: 'content 不能为空' }, 400);
-  if (body.content.length > 50_000) return c.json({ error: '单条消息不能超过 50,000 字符' }, 400);
-  if (body.mode !== undefined && !VALID_PROMPT_MODES.includes(body.mode)) {
+  const content = typeof body?.content === 'string' ? body.content : '';
+  const attachments = Array.isArray(body?.attachments) ? body.attachments : undefined;
+  if (!content.trim() && (!attachments || attachments.length === 0)) {
+    return c.json({ error: '消息内容和附件不能同时为空' }, 400);
+  }
+  if (content.length > 50_000) return c.json({ error: '单条消息不能超过 50,000 字符' }, 400);
+  if (body?.mode !== undefined && !VALID_PROMPT_MODES.includes(body.mode)) {
     return c.json({ error: `mode 仅支持 ${VALID_PROMPT_MODES.join(' / ')}` }, 400);
   }
   try {
-    return c.json(sessionRuntime.prompt(c.req.param('id'), body.content, body.mode, body.requestId), 202);
+    const res = await sessionRuntime.prompt(
+      c.req.param('id'),
+      content,
+      body?.mode,
+      body?.requestId,
+      attachments,
+    );
+    return c.json(res, 202);
   } catch (e) {
-    return c.json({ error: e instanceof Error ? e.message : '提交失败' }, 409);
+    const msg = e instanceof Error ? e.message : '提交失败';
+    const isValidation = /(暂不支持|超过|为空|解析失败|解码失败|最多附带)/.test(msg);
+    return c.json({ error: msg }, isValidation ? 400 : 409);
   }
 });
 

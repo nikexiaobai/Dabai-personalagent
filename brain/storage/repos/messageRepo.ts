@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { Message, SessionStatus, ToolCallRecord } from '@dabai/shared';
+import type { Message, MessageAttachment, SessionStatus, ToolCallRecord } from '@dabai/shared';
 import { db, nowIso, shortHash } from '../db.ts';
 
 export const messageRepo = {
@@ -29,8 +29,8 @@ export const messageRepo = {
     const ts = nowIso();
     const parentId = msg.parentId !== undefined ? msg.parentId : messageRepo.getLastMessageId(sessionId);
     db.prepare(
-      `INSERT INTO messages (id, parent_id, session_id, role, content, status, delivery_mode, tool_calls_json, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages (id, parent_id, session_id, role, content, status, delivery_mode, tool_calls_json, attachments_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       msg.id,
       parentId,
@@ -40,6 +40,7 @@ export const messageRepo = {
       msg.status ?? 'done',
       msg.deliveryMode ?? null,
       msg.toolCalls ? JSON.stringify(msg.toolCalls) : null,
+      msg.attachments && msg.attachments.length > 0 ? JSON.stringify(msg.attachments) : null,
       ts,
     );
     db.prepare(`UPDATE sessions SET updated_at = ? WHERE id = ?`).run(ts, sessionId);
@@ -56,6 +57,7 @@ export const messageRepo = {
           status: Message['status'];
           delivery_mode: Message['deliveryMode'] | null;
           tool_calls_json: string | null;
+          attachments_json: string | null;
           created_at: string;
         }
       | undefined;
@@ -68,6 +70,7 @@ export const messageRepo = {
       status: m.status,
       deliveryMode: m.delivery_mode ?? undefined,
       toolCalls: m.tool_calls_json ? (JSON.parse(m.tool_calls_json) as ToolCallRecord[]) : undefined,
+      attachments: m.attachments_json ? (JSON.parse(m.attachments_json) as MessageAttachment[]) : undefined,
       createdAt: m.created_at,
     };
   },
