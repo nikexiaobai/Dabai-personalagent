@@ -271,7 +271,7 @@ export function App() {
     if (!iconEl) return;
     const src = resolveDabaiAvatarSrc(dabaiAvatar);
     iconEl.href = src;
-    iconEl.type = src.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
+    iconEl.type = src.startsWith('data:image/png') || src.endsWith('.png') ? 'image/png' : 'image/jpeg';
   }, [dabaiAvatar]);
   const defaultLandingSession =
     sessions.find((s) => (!s.agentId || s.agentId === 'dabai') && !s.isWorker) ??

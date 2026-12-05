@@ -8,8 +8,11 @@ import {
 } from '@dabai/shared';
 import { colors } from '../theme';
 
-const dabaiSource = require('../../assets/avatar.jpg');
-const dabaiClassicSource = require('../../assets/avatar-classic.jpg');
+const DABAI_SOURCES: Record<string, ReturnType<typeof require>> = {
+  dabai: require('../../assets/avatar.jpg'),
+  'dabai-classic': require('../../assets/avatar-classic.jpg'),
+  'dabai-stare': require('../../assets/avatar-stare.png'),
+};
 const PRESET_MAP = new Map<string, AgentAvatarPreset>(AGENT_AVATAR_PRESETS.map((p) => [p.id, p]));
 
 interface AgentAvatarProps {
@@ -22,10 +25,10 @@ export function AgentAvatar({ avatar, size = 30, rounded = false }: AgentAvatarP
   const normalized = normalizeAgentAvatar(avatar);
   const borderRadius = rounded ? size / 2 : Math.round(size * 0.3);
 
-  if (normalized === 'dabai' || normalized === 'dabai-classic') {
+  if (DABAI_SOURCES[normalized]) {
     return (
       <Image
-        source={normalized === 'dabai-classic' ? dabaiClassicSource : dabaiSource}
+        source={DABAI_SOURCES[normalized]}
         style={[styles.base, { width: size, height: size, borderRadius }]}
       />
     );

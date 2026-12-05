@@ -171,6 +171,14 @@ export function AgentAvatar({
     );
   }
 
+  if (normalized === 'dabai-stare') {
+    return (
+      <span className={cls} title={name}>
+        <img src="/avatar-stare.png" alt={name} className="agent-avatar__img" />
+      </span>
+    );
+  }
+
   if (isCustomAvatarImage(normalized)) {
     return (
       <span className={cls} title={name}>

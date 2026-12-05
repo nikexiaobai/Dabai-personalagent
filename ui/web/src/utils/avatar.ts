@@ -2,15 +2,17 @@ import { isCustomAvatarImage } from '@dabai/shared';
 
 export const DEFAULT_DABAI_AVATAR_URL = '/avatar.jpg';
 export const CLASSIC_DABAI_AVATAR_URL = '/avatar-classic.jpg';
+export const STARE_DABAI_AVATAR_URL = '/avatar-stare.png';
 
 const MAX_AVATAR_DATA_URL_CHARS = 115_000;
 
 /**
  * 解析大白（默认助手）实际渲染的图片地址：
- * 支持自定义图片、经典初版大白（dabai-classic）与默认圣诞大白（dabai）。
+ * 支持自定义图片与全部内置大白形象（dabai / dabai-classic / dabai-stare）。
  */
 export function resolveDabaiAvatarSrc(avatar?: string | null): string {
   if (avatar === 'dabai-classic') return CLASSIC_DABAI_AVATAR_URL;
+  if (avatar === 'dabai-stare') return STARE_DABAI_AVATAR_URL;
   return avatar && isCustomAvatarImage(avatar) ? avatar : DEFAULT_DABAI_AVATAR_URL;
 }
 

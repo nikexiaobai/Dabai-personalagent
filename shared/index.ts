@@ -59,6 +59,7 @@ export const DEFAULT_AGENT_AVATAR: AgentAvatarPresetId = 'assistant-amber';
 export const DABAI_BUILTIN_AVATARS = [
   { id: 'dabai', label: '圣诞大白' },
   { id: 'dabai-classic', label: '经典大白（初版）' },
+  { id: 'dabai-stare', label: '盯盯大白' },
 ] as const;
 
 export const AGENT_AVATAR_PRESETS: readonly AgentAvatarPreset[] = [
@@ -157,6 +158,7 @@ const LEGACY_AVATAR_MAP: Record<string, AgentAvatarPresetId> = {
 };
 
 const PRESET_ID_SET = new Set<string>(AGENT_AVATAR_PRESETS.map((p) => p.id));
+const DABAI_BUILTIN_ID_SET = new Set<string>(DABAI_BUILTIN_AVATARS.map((p) => p.id));
 
 export function isCustomAvatarImage(avatar?: string | null): boolean {
   if (!avatar) return false;
@@ -171,7 +173,7 @@ export function isCustomAvatarImage(avatar?: string | null): boolean {
 export function normalizeAgentAvatar(avatar?: string | null): string {
   const raw = (avatar ?? '').trim();
   if (!raw) return DEFAULT_AGENT_AVATAR;
-  if (raw === 'dabai' || raw === 'dabai-classic' || PRESET_ID_SET.has(raw) || isCustomAvatarImage(raw)) return raw;
+  if (DABAI_BUILTIN_ID_SET.has(raw) || PRESET_ID_SET.has(raw) || isCustomAvatarImage(raw)) return raw;
   return LEGACY_AVATAR_MAP[raw] ?? DEFAULT_AGENT_AVATAR;
 }
 
@@ -206,7 +208,7 @@ export interface AgentProfile {
   id: string;
   name: string;
   tagline: string;
-  /** 'dabai' 为圣诞大白 /avatar.jpg；'dabai-classic' 为经典初版大白 /avatar-classic.jpg；预设助手形象 ID；或自定义图片 URL / data:image */
+  /** 内置大白头像（dabai / dabai-classic / dabai-stare）；预设助手形象 ID；或自定义图片 URL / data:image */
   avatar: string;
   systemPrompt: string;
   /** 空数组表示默认允许全部工具 */
