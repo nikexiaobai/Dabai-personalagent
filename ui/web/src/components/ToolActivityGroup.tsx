@@ -247,9 +247,14 @@ function StepRow({ step, isLast }: { step: ActivityStep; isLast: boolean }) {
 interface ToolActivityGroupProps {
   steps: ActivityStep[];
   isTurnRunning: boolean;
+  hasFinalReply?: boolean;
 }
 
-export function ToolActivityGroup({ steps, isTurnRunning }: ToolActivityGroupProps) {
+export function ToolActivityGroup({
+  steps,
+  isTurnRunning,
+  hasFinalReply = true,
+}: ToolActivityGroupProps) {
   const [expanded, setExpanded] = useState(false);
   if (steps.length === 0) return null;
 
@@ -277,6 +282,12 @@ export function ToolActivityGroup({ steps, isTurnRunning }: ToolActivityGroupPro
     const lastDesc = describeToolStep(steps[steps.length - 1].tool);
     summaryText = `已执行 ${steps.length} 步（最近：${lastDesc.label}）· 继续思考中`;
     tone = 'running';
+  } else if (!hasFinalReply) {
+    summaryText =
+      errorCount > 0
+        ? `已执行 ${steps.length} 步操作（含 ${errorCount} 次重试，未生成收尾回复）`
+        : `已执行 ${steps.length} 步操作（未生成收尾回复）`;
+    tone = 'warn';
   } else if (steps.length === 1) {
     const only = steps[0].tool;
     const desc = describeToolStep(only);

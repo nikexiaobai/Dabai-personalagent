@@ -89,6 +89,10 @@ export const messageRepo = {
     summary: string,
     payload?: unknown,
   ): void {
+    // 若会话在运行/中止竞态期间已被删除，安全跳过落盘避免外键异常拖垮主进程
+    const exists = db.prepare(`SELECT 1 FROM sessions WHERE id = ?`).get(sessionId);
+    if (!exists) return;
+
     const { cnt } = db
       .prepare(`SELECT COUNT(*) AS cnt FROM checkpoints WHERE session_id = ?`)
       .get(sessionId) as { cnt: number };

@@ -330,6 +330,49 @@
     min-width: 0;
   }
 
+  &__incomplete {
+    padding: 0.7rem 0.9rem;
+    font-size: 0.84rem;
+    line-height: 1.55;
+    color: $ink-secondary;
+    background: rgba($bg-surface, 0.78);
+    border: 1px dashed $border-default;
+    border-radius: $radius-md;
+  }
+
+  &__incomplete-thought {
+    margin: 0 0 0.45rem;
+    color: $ink-primary;
+  }
+
+  &__incomplete-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    font-size: 0.78rem;
+    color: $ink-muted;
+  }
+
+  &__incomplete-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.28rem 0.68rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: $white;
+    background: $ink-primary;
+    border: none;
+    border-radius: $radius-full;
+    transition: opacity $ease;
+
+    &:hover {
+      opacity: 0.88;
+    }
+  }
+
   &__actions {
     margin-top: 0.45rem;
     opacity: 0;

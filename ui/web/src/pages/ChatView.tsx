@@ -359,6 +359,13 @@ export function ChatView({
                 const turnRunning = isRunning && item.isLatest;
                 const finalMsg = item.finalMessage;
                 const streaming = Boolean(turnRunning && finalMsg && finalMsg.content.length > 0);
+                const hasAwaiting = item.steps.some((s) => s.tool.status === 'awaiting_approval');
+                const showIncompleteHint =
+                  !turnRunning && !finalMsg?.content && item.steps.length > 0 && !hasAwaiting;
+                const lastThought = showIncompleteHint
+                  ? [...item.steps].reverse().find((s) => s.thought)?.thought
+                  : undefined;
+
                 return (
                   <div key={item.id} className="chat__row chat__row--assistant">
                     <AssistantAvatar agent={agent} />
@@ -367,10 +374,28 @@ export function ChatView({
                         <ToolActivityGroup
                           steps={item.steps}
                           isTurnRunning={turnRunning && !finalMsg?.content}
+                          hasFinalReply={Boolean(finalMsg?.content) || hasAwaiting}
                         />
                       )}
                       {finalMsg?.content && (
                         <MarkdownContent content={finalMsg.content} streaming={streaming} />
+                      )}
+                      {showIncompleteHint && (
+                        <div className="chat__incomplete">
+                          {lastThought && <p className="chat__incomplete-thought">{lastThought}</p>}
+                          <div className="chat__incomplete-foot">
+                            <span>本轮操作在此处暂停，暂未生成最终结论。</span>
+                            {item.isLatest && !isRunning && !pendingApproval && (
+                              <button
+                                type="button"
+                                onClick={() => onSend('继续')}
+                                className="chat__incomplete-btn"
+                              >
+                                <Play size={11} /> 继续执行
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       )}
                       {!streaming && finalMsg?.content && (
                         <div className="chat__actions">

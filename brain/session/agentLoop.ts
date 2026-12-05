@@ -210,6 +210,13 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
         });
 
         if (llm.toolCalls.length === 0) {
+          // 若此前已调用工具但本轮模型返回空文本，不把空消息落盘为最终答复，留给收尾汇报兜底
+          if (!text.trim() && turn > 1) {
+            active.liveText.delete(msgId);
+            sessionStore.updateMessage(msgId, '', 'done');
+            completedNaturally = false;
+            break;
+          }
           completedNaturally = true;
           lastAssistantText = text;
           active.liveText.delete(msgId);

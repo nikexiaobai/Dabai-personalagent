@@ -21,7 +21,7 @@
     "react-native-svg": "15.11.2"
   },
   "devDependencies": {
-    "@types/react": "~19.0.10",
+    "@types/react": "^19.1.2",
     "typescript": "~5.8.3"
   }
 }

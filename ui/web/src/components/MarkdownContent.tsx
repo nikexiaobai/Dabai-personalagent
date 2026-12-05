@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react';
+import { isValidElement, memo, useState, type ReactNode } from 'react';
+import { Check, Copy } from 'lucide-react';
+import ReactMarkdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import './MarkdownContent.scss';
 
 interface MarkdownContentProps {
@@ -6,105 +9,117 @@ interface MarkdownContentProps {
   streaming?: boolean;
 }
 
-function renderInline(text: string): ReactNode[] {
-  const parts: ReactNode[] = [];
-  const tokenRegex = /(`[^`]+`|\*\*[^*]+\*\*)/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let key = 0;
+const REMARK_PLUGINS = [remarkGfm];
 
-  while ((match = tokenRegex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(text.slice(lastIndex, match.index));
-    }
-    const token = match[0];
-    if (token.startsWith('`') && token.endsWith('`')) {
-      parts.push(
-        <code key={key++} className="md__inline-code">
-          {token.slice(1, -1)}
-        </code>,
-      );
-    } else if (token.startsWith('**') && token.endsWith('**')) {
-      parts.push(
-        <strong key={key++} className="md__strong">
-          {token.slice(2, -2)}
-        </strong>,
-      );
-    }
-    lastIndex = match.index + token.length;
+function extractText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join('');
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractText(node.props.children);
   }
-
-  if (lastIndex < text.length) {
-    parts.push(text.slice(lastIndex));
-  }
-
-  return parts;
+  return '';
 }
 
-export function MarkdownContent({ content, streaming }: MarkdownContentProps) {
-  const segments = content.split(/(```[\s\S]*?```)/g);
+function isSafeHref(href?: string): boolean {
+  if (!href) return false;
+  const trimmed = href.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('#') || trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:';
+  } catch {
+    return false;
+  }
+}
+
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    void navigator.clipboard?.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  };
 
   return (
-    <div className={`md${streaming ? ' md--streaming' : ''}`}>
-      {segments.map((segment, segIdx) => {
-        if (segment.startsWith('```') && segment.endsWith('```')) {
-          const inner = segment.slice(3, -3);
-          const firstNewline = inner.indexOf('\n');
-          const lang = firstNewline > -1 ? inner.slice(0, firstNewline).trim() : '';
-          const code = firstNewline > -1 ? inner.slice(firstNewline + 1) : inner;
-
-          return (
-            <div key={segIdx} className="md__codeblock">
-              {lang && <div className="md__codeblock-lang">{lang}</div>}
-              <pre>
-                <code>{code}</code>
-              </pre>
-            </div>
-          );
-        }
-
-        const blocks = segment
-          .split(/\n{2,}/)
-          .map((b) => b.trim())
-          .filter(Boolean);
-
-        return blocks.map((block, blockIdx) => {
-          const lines = block.split('\n');
-          const isBulletList = lines.every((l) => /^[-*•]\s+/.test(l.trim()));
-          const isOrderedList = lines.every((l) => /^\d+\.\s+/.test(l.trim()));
-
-          if (isBulletList) {
-            return (
-              <ul key={`${segIdx}-${blockIdx}`} className="md__list">
-                {lines.map((line, i) => (
-                  <li key={i}>{renderInline(line.trim().replace(/^[-*•]\s+/, ''))}</li>
-                ))}
-              </ul>
-            );
-          }
-
-          if (isOrderedList) {
-            return (
-              <ol key={`${segIdx}-${blockIdx}`} className="md__list md__list--ordered">
-                {lines.map((line, i) => (
-                  <li key={i}>{renderInline(line.trim().replace(/^\d+\.\s+/, ''))}</li>
-                ))}
-              </ol>
-            );
-          }
-
-          return (
-            <p key={`${segIdx}-${blockIdx}`} className="md__p">
-              {lines.map((line, i) => (
-                <span key={i}>
-                  {i > 0 && <br />}
-                  {renderInline(line)}
-                </span>
-              ))}
-            </p>
-          );
-        });
-      })}
+    <div className="md__codeblock">
+      <div className="md__codeblock-head">
+        <span className="md__codeblock-lang">{lang || 'code'}</span>
+        <button type="button" onClick={handleCopy} className="md__codeblock-copy">
+          {copied ? (
+            <>
+              <Check size={12} /> 已复制
+            </>
+          ) : (
+            <>
+              <Copy size={12} /> 复制
+            </>
+          )}
+        </button>
+      </div>
+      <pre>
+        <code>{code}</code>
+      </pre>
     </div>
   );
 }
+
+const MARKDOWN_COMPONENTS: Components = {
+  pre({ children }) {
+    if (isValidElement<{ className?: string; children?: ReactNode }>(children)) {
+      const className = children.props.className || '';
+      const langMatch = /language-([\w#+.-]+)/i.exec(className);
+      const lang = langMatch?.[1] ?? '';
+      const code = extractText(children.props.children).replace(/\n$/, '');
+      return <CodeBlock lang={lang} code={code} />;
+    }
+    return <CodeBlock lang="" code={extractText(children).replace(/\n$/, '')} />;
+  },
+  code({ className, children, ...props }) {
+    return (
+      <code className={className ? `md__inline-code ${className}` : 'md__inline-code'} {...props}>
+        {children}
+      </code>
+    );
+  },
+  table({ children }) {
+    return (
+      <div className="md__table-wrap">
+        <table className="md__table">{children}</table>
+      </div>
+    );
+  },
+  a({ href, children }) {
+    if (!isSafeHref(href)) {
+      return <span className="md__unsafe-link">{children}</span>;
+    }
+    const isExternal = Boolean(href && /^https?:\/\//i.test(href.trim()));
+    return (
+      <a
+        href={href}
+        className="md__link"
+        target={isExternal ? '_blank' : undefined}
+        rel={isExternal ? 'noopener noreferrer' : undefined}
+      >
+        {children}
+      </a>
+    );
+  },
+  input({ type, checked, ...props }) {
+    if (type === 'checkbox') {
+      return <input type="checkbox" checked={Boolean(checked)} readOnly disabled className="md__checkbox" />;
+    }
+    return <input type={type} {...props} />;
+  },
+};
+
+export const MarkdownContent = memo(function MarkdownContent({ content, streaming }: MarkdownContentProps) {
+  return (
+    <div className={`md${streaming ? ' md--streaming' : ''}`}>
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+        {content}
+      </ReactMarkdown>
+    </div>
+  );
+});
