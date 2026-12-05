@@ -2,15 +2,15 @@ import type { Message, MessageAttachment, ToolCallRecord } from '@dabai/shared';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { callToolModel, type WireContentPart, type WireMessage } from './llm.ts';
 
-export const DEFAULT_MAX_HISTORY_CHARS = 20_000;
-export const DEFAULT_MIN_RECENT_MESSAGES = 6;
-export const DEFAULT_MAX_SINGLE_MESSAGE_CHARS = 6_000;
-export const DEFAULT_COMPACT_TRIGGER_MESSAGES = 24;
-export const DEFAULT_COMPACT_TRIGGER_CHARS = 22_000;
-export const DEFAULT_COMPACT_KEEP_RECENT = 8;
+export const DEFAULT_MAX_HISTORY_CHARS = 512_000;
+export const DEFAULT_MIN_RECENT_MESSAGES = 12;
+export const DEFAULT_MAX_SINGLE_MESSAGE_CHARS = 64_000;
+export const DEFAULT_COMPACT_TRIGGER_MESSAGES = 120;
+export const DEFAULT_COMPACT_TRIGGER_CHARS = 480_000;
+export const DEFAULT_COMPACT_KEEP_RECENT = 24;
 
 const COMPACT_SYSTEM_PROMPT = `你是 Dabai 的会话上下文压缩器。
-请把「已有历史摘要（如有）」与「待折叠的较早对话」合并提炼为一份紧凑、准确、可直接用于续聊的中文摘要（控制在 600 字以内）。
+请把「已有历史摘要（如有）」与「待折叠的较早对话」合并提炼为一份紧凑、准确、可直接用于续聊的中文摘要（控制在 1500 字以内）。
 必须保留：
 1. 用户的核心目标、明确约束与偏好变化
 2. 已得出的关键结论、重要数值、文件路径、工具/沙箱关键结果
@@ -23,7 +23,7 @@ function clipText(text: string, maxChars: number): string {
   return `${clean.slice(0, maxChars)}…（已截断，原长 ${clean.length} 字）`;
 }
 
-export function formatToolDigest(toolCalls: ToolCallRecord[], maxResultChars = 320): string {
+export function formatToolDigest(toolCalls: ToolCallRecord[], maxResultChars = 2_000): string {
   return toolCalls
     .map((tc) => {
       const argStr =
@@ -84,7 +84,7 @@ export function buildMultimodalUserWireMessage(
 /**
  * 将历史消息转为发给模型的文本，保留历史工具调用关键摘要与文档附件解析正文防止跨轮失忆
  */
-export function formatMessageForWire(msg: Message, maxToolResultChars = 320): string {
+export function formatMessageForWire(msg: Message, maxToolResultChars = 2_000): string {
   const body = msg.content?.trim() ?? '';
   if (msg.role === 'assistant' && msg.toolCalls && msg.toolCalls.length > 0) {
     const digest = formatToolDigest(msg.toolCalls, maxToolResultChars);
@@ -292,8 +292,8 @@ export async function compactSessionIfNeeded(
   const transcriptLines = slice.toCompact
     .map((m) => {
       const roleLabel = m.role === 'user' ? '用户' : '助手';
-      const content = formatMessageForWire(m, 220);
-      return content ? `${roleLabel}：${clipText(content, 800)}` : '';
+      const content = formatMessageForWire(m, 600);
+      return content ? `${roleLabel}：${clipText(content, 2_400)}` : '';
     })
     .filter(Boolean);
 
@@ -303,14 +303,14 @@ export async function compactSessionIfNeeded(
   if (state.summary?.trim()) {
     inputParts.push(`【已有历史摘要】\n${state.summary.trim()}`);
   }
-  inputParts.push(`【待折叠对话（共 ${slice.toCompact.length} 条）】\n${clipText(transcriptLines.join('\n'), 10_000)}`);
+  inputParts.push(`【待折叠对话（共 ${slice.toCompact.length} 条）】\n${clipText(transcriptLines.join('\n'), 80_000)}`);
 
   const summarizer = options?.summarizer ?? callToolModel;
   const rawSummary = await summarizer(COMPACT_SYSTEM_PROMPT, inputParts.join('\n\n'));
   const summary = rawSummary?.trim();
   if (!summary) return { compacted: false };
 
-  const finalSummary = clipText(summary, 1_400);
+  const finalSummary = clipText(summary, 4_000);
   sessionStore.saveCompactionState(sessionId, finalSummary, slice.untilMsgId);
   sessionStore.checkpoint(
     sessionId,

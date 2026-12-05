@@ -12,7 +12,7 @@ const execFileAsync = promisify(execFile);
 
 export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
 export const MAX_ATTACHMENT_RAW_BYTES = 8 * 1024 * 1024; // 8MB 原始文件上限
-export const MAX_EXTRACTED_TEXT_CHARS = 12_000;
+export const MAX_EXTRACTED_TEXT_CHARS = 80_000;
 
 const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 

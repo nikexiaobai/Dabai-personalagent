@@ -29,7 +29,7 @@ sessionRoutes.post('/:id/prompt', async (c) => {
   if (!content.trim() && (!attachments || attachments.length === 0)) {
     return c.json({ error: '消息内容和附件不能同时为空' }, 400);
   }
-  if (content.length > 50_000) return c.json({ error: '单条消息不能超过 50,000 字符' }, 400);
+  if (content.length > 200_000) return c.json({ error: '单条消息不能超过 200,000 字符' }, 400);
   if (body?.mode !== undefined && !VALID_PROMPT_MODES.includes(body.mode)) {
     return c.json({ error: `mode 仅支持 ${VALID_PROMPT_MODES.join(' / ')}` }, 400);
   }

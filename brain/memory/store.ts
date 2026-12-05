@@ -338,7 +338,7 @@ export function governMemories(nowMs = Date.now()): MemoryGovernanceResult {
  */
 export function buildMemoryPrompt(options?: { agentId?: string | null; maxChars?: number } | number): string {
   ensureMemoryStore();
-  const maxChars = typeof options === 'number' ? options : (options?.maxChars ?? 2200);
+  const maxChars = typeof options === 'number' ? options : (options?.maxChars ?? 16_000);
   const agentId = typeof options === 'number' ? 'dabai' : (options?.agentId ?? 'dabai');
   const scopes = visibleScopesForAgent(agentId);
   const now = Date.now();
