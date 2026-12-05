@@ -965,7 +965,7 @@
     display: flex;
     align-items: flex-end;
     gap: 0.42rem;
-    padding: 0.55rem 0.6rem 0.55rem 0.6rem;
+    padding: 0.6rem 0.65rem;
   }
 
   &__icon-btn {
@@ -973,8 +973,8 @@
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    width: 2.15rem;
-    height: 2.15rem;
+    width: 2.25rem;
+    height: 2.25rem;
     color: $ink-muted;
     background: transparent;
     border: none;
@@ -1049,11 +1049,11 @@
 
   &__input {
     flex: 1;
-    min-height: 2.5rem;
+    min-height: 2.25rem;
     max-height: 12.5rem;
-    padding: 0.4rem 0;
+    padding: 0.375rem 0;
     font-size: 0.9375rem;
-    line-height: 1.55;
+    line-height: 1.5rem;
     color: $ink-primary;
     resize: none;
     background: transparent;
