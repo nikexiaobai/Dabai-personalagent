@@ -163,6 +163,14 @@ export function AgentAvatar({
     );
   }
 
+  if (normalized === 'dabai-classic') {
+    return (
+      <span className={cls} title={name}>
+        <img src="/avatar-classic.jpg" alt={name} className="agent-avatar__img" />
+      </span>
+    );
+  }
+
   if (isCustomAvatarImage(normalized)) {
     return (
       <span className={cls} title={name}>

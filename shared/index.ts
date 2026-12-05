@@ -166,7 +166,7 @@ export function isCustomAvatarImage(avatar?: string | null): boolean {
 export function normalizeAgentAvatar(avatar?: string | null): string {
   const raw = (avatar ?? '').trim();
   if (!raw) return DEFAULT_AGENT_AVATAR;
-  if (raw === 'dabai' || PRESET_ID_SET.has(raw) || isCustomAvatarImage(raw)) return raw;
+  if (raw === 'dabai' || raw === 'dabai-classic' || PRESET_ID_SET.has(raw) || isCustomAvatarImage(raw)) return raw;
   return LEGACY_AVATAR_MAP[raw] ?? DEFAULT_AGENT_AVATAR;
 }
 
@@ -201,7 +201,7 @@ export interface AgentProfile {
   id: string;
   name: string;
   tagline: string;
-  /** 'dabai' 为主头像 /avatar.jpg；预设助手形象 ID（如 'assistant-amber'）；或自定义图片 URL / data:image */
+  /** 'dabai' 为圣诞大白 /avatar.jpg；'dabai-classic' 为经典初版大白 /avatar-classic.jpg；预设助手形象 ID；或自定义图片 URL / data:image */
   avatar: string;
   systemPrompt: string;
   /** 空数组表示默认允许全部工具 */

@@ -9,6 +9,7 @@ import {
 import { colors } from '../theme';
 
 const dabaiSource = require('../../assets/avatar.jpg');
+const dabaiClassicSource = require('../../assets/avatar-classic.jpg');
 const PRESET_MAP = new Map<string, AgentAvatarPreset>(AGENT_AVATAR_PRESETS.map((p) => [p.id, p]));
 
 interface AgentAvatarProps {
@@ -21,10 +22,10 @@ export function AgentAvatar({ avatar, size = 30, rounded = false }: AgentAvatarP
   const normalized = normalizeAgentAvatar(avatar);
   const borderRadius = rounded ? size / 2 : Math.round(size * 0.3);
 
-  if (normalized === 'dabai') {
+  if (normalized === 'dabai' || normalized === 'dabai-classic') {
     return (
       <Image
-        source={dabaiSource}
+        source={normalized === 'dabai-classic' ? dabaiClassicSource : dabaiSource}
         style={[styles.base, { width: size, height: size, borderRadius }]}
       />
     );

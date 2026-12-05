@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -14,8 +13,6 @@ import { MessageSquare, Settings, SlidersHorizontal, SquarePen, Trash2, X } from
 import type { AgentProfile, SessionSummary } from '@dabai/shared';
 import { colors } from '../theme';
 import { AgentAvatar } from './AgentAvatar';
-
-const avatarSource = require('../../assets/avatar.jpg');
 
 function formatScheduleTag(agent: AgentProfile): string | null {
   const s = agent.schedule;
@@ -57,6 +54,8 @@ export function SessionDrawer({
   const [urlDraft, setUrlDraft] = useState(serverUrl);
   const [tokenDraft, setTokenDraft] = useState(ownerToken);
 
+  const dabaiAgent = agents.find((a) => a.isDefault || a.id === 'dabai') ?? null;
+  const dabaiName = dabaiAgent?.name?.trim() || '大白';
   const customAgents = agents.filter((a) => !a.isDefault);
   const dabaiSessions = sessions.filter((s) => (!s.agentId || s.agentId === 'dabai') && !s.isWorker);
   const sessionStatusMap = new Map(sessions.map((s) => [s.id, s.status]));
@@ -78,10 +77,10 @@ export function SessionDrawer({
           {/* Brand Header */}
           <View style={styles.header}>
             <View style={styles.brand}>
-              <Image source={avatarSource} style={styles.logo} />
+              <AgentAvatar avatar={dabaiAgent?.avatar ?? 'dabai'} size={36} />
               <View>
-                <Text style={styles.name}>Dabai</Text>
-                <Text style={styles.tag}>Personal Agent</Text>
+                <Text style={styles.name}>{dabaiName}</Text>
+                <Text style={styles.tag}>{dabaiAgent?.tagline?.trim() || '个人助手'}</Text>
               </View>
             </View>
             <Pressable onPress={onClose} style={styles.iconBtn} hitSlop={8}>
@@ -99,7 +98,7 @@ export function SessionDrawer({
               style={({ pressed }) => [styles.newBtn, pressed && { opacity: 0.8 }]}
             >
               <SquarePen size={15} color={colors.inkPrimary} />
-              <Text style={styles.newBtnText}>和大白新聊</Text>
+              <Text style={styles.newBtnText}>和{dabaiName}新聊</Text>
             </Pressable>
           </View>
 

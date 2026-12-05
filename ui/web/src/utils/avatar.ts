@@ -1,14 +1,16 @@
 import { isCustomAvatarImage } from '@dabai/shared';
 
 export const DEFAULT_DABAI_AVATAR_URL = '/avatar.jpg';
+export const CLASSIC_DABAI_AVATAR_URL = '/avatar-classic.jpg';
 
 const MAX_AVATAR_DATA_URL_CHARS = 115_000;
 
 /**
  * 解析大白（默认助手）实际渲染的图片地址：
- * 若用户上传了自定义头像则返回对应的 data/http URL，否则回退到内置默认头像。
+ * 支持自定义图片、经典初版大白（dabai-classic）与默认圣诞大白（dabai）。
  */
 export function resolveDabaiAvatarSrc(avatar?: string | null): string {
+  if (avatar === 'dabai-classic') return CLASSIC_DABAI_AVATAR_URL;
   return avatar && isCustomAvatarImage(avatar) ? avatar : DEFAULT_DABAI_AVATAR_URL;
 }
 

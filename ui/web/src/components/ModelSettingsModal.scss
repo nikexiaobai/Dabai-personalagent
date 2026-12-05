@@ -154,10 +154,10 @@
 
   &__avatar-grid {
     display: grid;
-    grid-template-columns: repeat(9, minmax(0, 1fr));
-    gap: 0.38rem;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 0.34rem;
 
-    @media (max-width: 520px) {
+    @media (max-width: 560px) {
       grid-template-columns: repeat(5, minmax(0, 1fr));
     }
   }

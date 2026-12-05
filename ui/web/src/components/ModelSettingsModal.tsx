@@ -415,9 +415,20 @@ export function ModelSettingsModal({
                         setProfileNotice(null);
                       }}
                       className={`settings-modal__avatar-option${profileAvatar === 'dabai' ? ' is-active' : ''}`}
-                      title="默认大白"
+                      title="圣诞大白（默认）"
                     >
-                      <AgentAvatar avatar="dabai" name="默认大白" size="sm" />
+                      <AgentAvatar avatar="dabai" name="圣诞大白" size="sm" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileAvatar('dabai-classic');
+                        setProfileNotice(null);
+                      }}
+                      className={`settings-modal__avatar-option${profileAvatar === 'dabai-classic' ? ' is-active' : ''}`}
+                      title="经典大白（初版）"
+                    >
+                      <AgentAvatar avatar="dabai-classic" name="经典大白" size="sm" />
                     </button>
                     {AGENT_AVATAR_PRESETS.map((preset) => (
                       <button
