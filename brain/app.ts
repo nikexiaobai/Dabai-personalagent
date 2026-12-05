@@ -6,6 +6,7 @@ import { approvalRoutes } from './routes/approvals.ts';
 import { memoryRoutes } from './routes/memories.ts';
 import { sessionRoutes } from './routes/sessions.ts';
 import { systemRoutes } from './routes/system.ts';
+import { taskRoutes } from './routes/tasks.ts';
 
 export function createApp(): Hono {
   const app = new Hono();
@@ -18,6 +19,7 @@ export function createApp(): Hono {
   app.route('/api/approvals', approvalRoutes);
   app.route('/api/memories', memoryRoutes);
   app.route('/api/sessions', sessionRoutes);
+  app.route('/api/tasks', taskRoutes);
 
   return app;
 }

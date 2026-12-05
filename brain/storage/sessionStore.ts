@@ -4,8 +4,9 @@ import { approvalRepo } from './repos/approvalRepo.ts';
 import { memoryRepo } from './repos/memoryRepo.ts';
 import { messageRepo } from './repos/messageRepo.ts';
 import { sessionRepo } from './repos/sessionRepo.ts';
+import { taskRepo } from './repos/taskRepo.ts';
 
-export { agentRepo, approvalRepo, memoryRepo, messageRepo, sessionRepo };
+export { agentRepo, approvalRepo, memoryRepo, messageRepo, sessionRepo, taskRepo };
 
 /**
  * 存储层聚合门面（Facade）：
@@ -18,5 +19,6 @@ export const sessionStore = {
   ...messageRepo,
   ...approvalRepo,
   ...memoryRepo,
+  ...taskRepo,
   close: closeDb,
 };

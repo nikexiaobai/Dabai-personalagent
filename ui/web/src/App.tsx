@@ -1,26 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
-import { Bot, Brain, MessageSquare, Wrench, X } from 'lucide-react';
+import { Bot, Brain, CheckSquare, MessageSquare, Wrench, X } from 'lucide-react';
 import type {
   AgentProfile,
+  CreateTaskRequest,
   PromptAttachmentInput,
   PromptMode,
   ScreenLeaseState,
   SessionDetail,
   SessionSummary,
+  TaskItem,
+  UpdateTaskRequest,
   UpsertAgentRequest,
 } from '@dabai/shared';
 import {
   UnauthorizedError,
   abortSession,
+  clearCompletedTasks,
   createAgent,
   createSession,
+  createTask,
   deleteAgent,
   deleteSession,
+  deleteTask,
   getOwnerToken,
   getScreenLease,
   listAgents,
   listSessions,
+  listTasks,
   markAgentRead,
   preemptScreenLease,
   resolveApproval,
@@ -31,6 +38,7 @@ import {
   subscribeSession,
   triggerAgent,
   updateAgent,
+  updateTask,
 } from './api/chat';
 import { AgentAvatar } from './components/AgentAvatar';
 import { AgentModal } from './components/AgentModal';
@@ -41,11 +49,13 @@ import { AgentsPage } from './pages/AgentsPage';
 import { ChatView } from './pages/ChatView';
 import { MemoryPage } from './pages/MemoryPage';
 import { NotFound } from './pages/NotFound';
+import { TasksPage } from './pages/TasksPage';
 import { ToolsPage } from './pages/ToolsPage';
 import './App.scss';
 
 const NAV_TABS: TopNavTab[] = [
   { key: 'chat', label: '对话', icon: <MessageSquare size={14} /> },
+  { key: 'tasks', label: '任务', icon: <CheckSquare size={14} /> },
   { key: 'agents', label: '助手', icon: <Bot size={14} /> },
   { key: 'memory', label: '记忆', icon: <Brain size={14} /> },
   { key: 'tools', label: '工具', icon: <Wrench size={14} /> },
@@ -62,6 +72,7 @@ interface ToastNotice {
 export function App() {
   const [agents, setAgents] = useState<AgentProfile[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [active, setActive] = useState<SessionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -83,25 +94,29 @@ export function App() {
   if (activeId) lastSessionIdRef.current = activeId;
 
   const activeTab =
-    location.pathname === '/agents'
-      ? 'agents'
-      : location.pathname === '/memory'
-        ? 'memory'
-        : location.pathname === '/tools'
-          ? 'tools'
-          : 'chat';
+    location.pathname === '/tasks'
+      ? 'tasks'
+      : location.pathname === '/agents'
+        ? 'agents'
+        : location.pathname === '/memory'
+          ? 'memory'
+          : location.pathname === '/tools'
+            ? 'tools'
+            : 'chat';
 
   const refreshAll = useCallback(async () => {
-    const [agentList, sessionList, lease] = await Promise.all([
+    const [agentList, sessionList, taskList, lease] = await Promise.all([
       listAgents(),
       listSessions(),
+      listTasks().catch(() => [] as TaskItem[]),
       getScreenLease().catch(() => null),
     ]);
     const nextSessions = sessionList.length ? sessionList : [await createSession()];
     setAgents(agentList);
     setSessions(nextSessions);
+    setTasks(taskList);
     if (lease) setScreenLease(lease);
-    return { agents: agentList, sessions: nextSessions };
+    return { agents: agentList, sessions: nextSessions, tasks: taskList };
   }, []);
 
   useEffect(() => {
@@ -219,7 +234,8 @@ export function App() {
   }, [activeId, authRequired]);
 
   useEffect(() => {
-    if (activeTab === 'agents') document.title = '助手 · Dabai';
+    if (activeTab === 'tasks') document.title = '任务 · Dabai';
+    else if (activeTab === 'agents') document.title = '助手 · Dabai';
     else if (activeTab === 'memory') document.title = '记忆 · Dabai';
     else if (activeTab === 'tools') document.title = '工具 · Dabai';
     else document.title = active ? `${active.title} · Dabai` : 'Dabai · Personal Agent';
@@ -340,6 +356,48 @@ export function App() {
   const activeAgent = active ? (agents.find((a) => a.id === active.agentId) ?? null) : null;
   const defaultLandingSession = sessions.find((s) => !s.agentId || s.agentId === 'dabai') ?? sessions[0];
 
+  const handleToggleTask = async (task: TaskItem) => {
+    const nextStatus = task.status === 'done' ? 'todo' : 'done';
+    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t)));
+    try {
+      await updateTask(task.id, { status: nextStatus });
+      await refreshAll();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '更新任务状态失败');
+      void refreshAll().catch(() => {});
+    }
+  };
+
+  const handleCreateTask = async (req: CreateTaskRequest) => {
+    await createTask(req);
+    await refreshAll();
+  };
+
+  const handleUpdateTask = async (id: string, req: UpdateTaskRequest) => {
+    await updateTask(id, req);
+    await refreshAll();
+  };
+
+  const handleDeleteTask = async (id: string) => {
+    await deleteTask(id);
+    await refreshAll();
+  };
+
+  const handleClearCompletedTasks = async () => {
+    await clearCompletedTasks();
+    await refreshAll();
+  };
+
+  const handleAskDabaiForTask = async (task: TaskItem) => {
+    const created = await createSession(task.title.slice(0, 24));
+    await refreshAll();
+    navigate(`/c/${created.id}`);
+    const promptLines = [`请帮我处理这项待办任务：「${task.title}」`];
+    if (task.notes) promptLines.push(`补充说明：${task.notes}`);
+    if (task.dueAt) promptLines.push(`截止时间：${task.dueAt}`);
+    await sendPrompt(created.id, { content: promptLines.join('\n') });
+  };
+
   if (authRequired) {
     return (
       <div className="app app--auth">
@@ -374,11 +432,16 @@ export function App() {
       <Sidebar
         agents={agents}
         sessions={sessions}
+        tasks={tasks}
         activeId={activeId}
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         onCreate={() => void handleNew()}
         onDelete={(id) => void handleDelete(id)}
+        onToggleTask={(task) => void handleToggleTask(task)}
+        onQuickAddTask={async (title) => {
+          await handleCreateTask({ title });
+        }}
         onOpenNewAgent={() => {
           setEditingAgent(null);
           setAgentModalOpen(true);
@@ -478,6 +541,19 @@ export function App() {
               ) : (
                 <Navigate to="/" replace />
               )
+            }
+          />
+          <Route
+            path="/tasks"
+            element={
+              <TasksPage
+                tasks={tasks}
+                onCreate={handleCreateTask}
+                onUpdate={handleUpdateTask}
+                onDelete={handleDeleteTask}
+                onClearCompleted={handleClearCompletedTasks}
+                onAskDabai={handleAskDabaiForTask}
+              />
             }
           />
           <Route

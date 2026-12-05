@@ -113,6 +113,27 @@ export function initSchema(db: DatabaseSync): void {
       resolved_at TEXT,
       FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      mandate TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL DEFAULT 'manual',
+      status TEXT NOT NULL DEFAULT 'todo',
+      priority TEXT NOT NULL DEFAULT 'medium',
+      trigger_source TEXT NOT NULL DEFAULT 'user_ui',
+      due_at TEXT,
+      source_session_id TEXT,
+      worker_session_id TEXT,
+      assignee_agent_id TEXT DEFAULT 'dabai',
+      attention_reason TEXT,
+      result_summary TEXT,
+      timeline_json TEXT NOT NULL DEFAULT '[]',
+      completed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   ensureColumn(db, 'agents', 'notify_channels_json', "TEXT NOT NULL DEFAULT '[]'");
@@ -123,6 +144,14 @@ export function initSchema(db: DatabaseSync): void {
   ensureColumn(db, 'messages', 'parent_id', 'TEXT');
   ensureColumn(db, 'messages', 'attachments_json', 'TEXT');
   ensureColumn(db, 'memory_meta', 'scope', "TEXT NOT NULL DEFAULT 'global'");
+  ensureColumn(db, 'tasks', 'mandate', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'tasks', 'kind', "TEXT NOT NULL DEFAULT 'manual'");
+  ensureColumn(db, 'tasks', 'trigger_source', "TEXT NOT NULL DEFAULT 'user_ui'");
+  ensureColumn(db, 'tasks', 'worker_session_id', 'TEXT');
+  ensureColumn(db, 'tasks', 'assignee_agent_id', "TEXT DEFAULT 'dabai'");
+  ensureColumn(db, 'tasks', 'attention_reason', 'TEXT');
+  ensureColumn(db, 'tasks', 'result_summary', 'TEXT');
+  ensureColumn(db, 'tasks', 'timeline_json', "TEXT NOT NULL DEFAULT '[]'");
 
   // 若旧库 memory_fts 尚未启用中文 trigram 分词或缺少 scope 列，则平滑重建（由 ensureMemoryStore 自动回灌索引）
   const ftsSchemaRow = db

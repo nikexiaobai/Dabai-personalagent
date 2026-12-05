@@ -42,6 +42,10 @@ export function describeToolStep(tool: ToolCallRecord): ToolDescription {
 
   // 内置工具
   if (name === 'get_current_time') return { label: '获取当前时间' };
+  if (name === 'list_tasks') return { label: '查看待办任务', detail: clip(strArg(args, 'query')) || undefined };
+  if (name === 'create_task') return { label: '新建待办任务', detail: clip(strArg(args, 'title')) || undefined };
+  if (name === 'update_task') return { label: '更新待办任务', detail: clip(strArg(args, 'title', 'matchTitle', 'id')) || undefined };
+  if (name === 'delete_task') return { label: '删除待办任务', detail: clip(strArg(args, 'id')) || undefined };
   if (name === 'sandbox_exec') {
     const lang = strArg(args, 'language', 'lang') || '代码';
     return { label: '沙箱运行代码', detail: lang };

@@ -4,6 +4,7 @@ import {
   Bell,
   Box,
   Brain,
+  CheckSquare,
   ChevronRight,
   Chrome,
   Clock,
@@ -80,7 +81,7 @@ interface FunctionGroupMeta {
   label: string;
   desc: string;
   order: number;
-  icon: 'desktop' | 'browser' | 'web' | 'sandbox' | 'workspace' | 'memory' | 'system' | 'mcp';
+  icon: 'desktop' | 'browser' | 'web' | 'sandbox' | 'workspace' | 'memory' | 'tasks' | 'system' | 'mcp';
 }
 
 const BUILTIN_CATEGORY_META: Record<string, FunctionGroupMeta> = {
@@ -126,11 +127,18 @@ const BUILTIN_CATEGORY_META: Record<string, FunctionGroupMeta> = {
     order: 6,
     icon: 'memory',
   },
+  tasks: {
+    id: 'tasks',
+    label: '待办任务管理',
+    desc: '查看、新建、更新、勾选完成与删除个人待办任务，实时同步到侧边栏与任务页。',
+    order: 7,
+    icon: 'tasks',
+  },
   system: {
     id: 'system',
     label: '基础系统工具',
     desc: '提供时间等基础上下文只读查询能力。',
-    order: 7,
+    order: 8,
     icon: 'system',
   },
 };
@@ -172,6 +180,8 @@ function GroupIcon({ kind }: { kind: FunctionGroupMeta['icon'] | RiskTier }) {
       return <FolderOpen size={15} />;
     case 'memory':
       return <Brain size={15} />;
+    case 'tasks':
+      return <CheckSquare size={15} />;
     case 'system':
       return <Clock size={15} />;
     case 'L3':

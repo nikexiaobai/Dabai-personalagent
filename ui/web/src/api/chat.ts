@@ -2,6 +2,7 @@ import type {
   AgentEvent,
   AgentProfile,
   ApprovalRequest,
+  CreateTaskRequest,
   GlobalEvent,
   McpServerStatus,
   MemoryDetail,
@@ -18,7 +19,9 @@ import type {
   SendPromptRequest,
   SessionSummary,
   SystemHealth,
+  TaskItem,
   UpdateModelSettingsRequest,
+  UpdateTaskRequest,
   UpsertAgentRequest,
   UpsertMemoryRequest,
 } from '@dabai/shared';
@@ -132,6 +135,7 @@ export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () =>
     'agent_notification',
     'approval_requested',
     'agents_changed',
+    'tasks_changed',
     'screen_lease_changed',
   ];
   types.forEach((t) => es.addEventListener(t, handle as EventListener));
@@ -144,6 +148,36 @@ export function subscribeGlobalEvents(onEvent: (ev: GlobalEvent) => void): () =>
 // ==================== 系统与记忆 ====================
 
 export const getSystemHealth = (): Promise<SystemHealth> => jsonFetch<SystemHealth>('/api/health');
+
+// ==================== 待办任务 ====================
+
+export const listTasks = async (): Promise<TaskItem[]> =>
+  (await jsonFetch<{ tasks: TaskItem[] }>('/api/tasks')).tasks;
+
+export const createTask = async (body: CreateTaskRequest): Promise<TaskItem> =>
+  (
+    await jsonFetch<{ task: TaskItem }>('/api/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).task;
+
+export const updateTask = async (id: string, body: UpdateTaskRequest): Promise<TaskItem> =>
+  (
+    await jsonFetch<{ task: TaskItem }>(`/api/tasks/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  ).task;
+
+export const deleteTask = async (id: string): Promise<void> => {
+  await jsonFetch(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+};
+
+export const clearCompletedTasks = async (): Promise<number> =>
+  (await jsonFetch<{ cleared: number }>('/api/tasks/clear-completed', { method: 'POST' })).cleared;
 
 export const getScreenLease = async (): Promise<ScreenLeaseState> =>
   (await jsonFetch<{ lease: ScreenLeaseState }>('/api/screen-lease')).lease;

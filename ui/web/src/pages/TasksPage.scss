@@ -1,0 +1,484 @@
+@use '../styles/tokens' as *;
+
+.tasks-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: calc(4.75rem + env(safe-area-inset-top)) 1.5rem 2.5rem;
+  background: $bg-canvas;
+
+  @media (max-width: $bp-mobile) {
+    padding: calc(4.25rem + env(safe-area-inset-top)) 0.9rem 2rem;
+  }
+
+  &__inner {
+    max-width: 54rem;
+    margin: 0 auto;
+  }
+
+  &__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+    }
+
+    p {
+      margin: 0.3rem 0 0;
+      font-size: 0.85rem;
+      color: $ink-muted;
+    }
+  }
+
+  &__stats {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  &__stat {
+    padding: 0.25rem 0.7rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: $ink-secondary;
+    background: $bg-user-bubble;
+    border-radius: $radius-full;
+
+    &--todo {
+      color: #b45309;
+      background: $accent-warm-soft;
+    }
+  }
+
+  &__error {
+    margin-top: 1rem;
+    padding: 0.6rem 0.9rem;
+    font-size: 0.8rem;
+    color: #991b1b;
+    background: #fef2f2;
+    border: 1px solid #fecaca;
+    border-radius: $radius-md;
+  }
+
+  &__composer {
+    margin-top: 1.25rem;
+    padding: 0.75rem 0.85rem;
+    background: $bg-surface;
+    border: 1px solid $border-default;
+    border-radius: $radius-lg;
+    box-shadow: $shadow-xs;
+    transition: border-color $ease, box-shadow $ease;
+
+    &:focus-within {
+      border-color: $border-focus;
+      box-shadow: $shadow-sm;
+    }
+  }
+
+  &__composer-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  &__composer-input {
+    flex: 1;
+    min-width: 12rem;
+    padding: 0.42rem 0.4rem;
+    font-size: 0.9rem;
+    color: $ink-primary;
+    background: transparent;
+    border: none;
+    outline: none;
+
+    &::placeholder {
+      color: $ink-faint;
+    }
+  }
+
+  &__composer-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  &__composer-notes {
+    width: 100%;
+    margin-top: 0.55rem;
+    padding: 0.5rem 0.65rem;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    color: $ink-primary;
+    background: $bg-canvas;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-sm;
+    outline: none;
+    resize: vertical;
+
+    &:focus {
+      border-color: $border-focus;
+    }
+  }
+
+  &__select,
+  &__date {
+    padding: 0.36rem 0.6rem;
+    font-size: 0.76rem;
+    color: $ink-secondary;
+    background: $bg-canvas;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-full;
+    outline: none;
+
+    &:focus {
+      border-color: $border-focus;
+    }
+  }
+
+  &__primary-btn,
+  &__ghost-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    padding: 0.42rem 0.85rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    border-radius: $radius-full;
+    transition: opacity $ease, background $ease, color $ease, border-color $ease;
+  }
+
+  &__primary-btn {
+    color: $white;
+    background: $ink-primary;
+    border: none;
+
+    &:hover:not(:disabled) {
+      opacity: 0.88;
+    }
+
+    &:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+  }
+
+  &__ghost-btn {
+    color: $ink-secondary;
+    background: transparent;
+    border: 1px solid $border-default;
+
+    &:hover,
+    &.is-active {
+      color: $ink-primary;
+      background: $bg-hover;
+    }
+  }
+
+  &__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-top: 1.15rem;
+  }
+
+  &__filters {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: $bg-user-bubble;
+    border-radius: $radius-full;
+
+    button {
+      padding: 0.32rem 0.8rem;
+      font-size: 0.78rem;
+      color: $ink-secondary;
+      background: transparent;
+      border: none;
+      border-radius: $radius-full;
+      transition: background $ease, color $ease;
+
+      &.is-active {
+        font-weight: 500;
+        color: $ink-primary;
+        background: $bg-surface;
+        box-shadow: $shadow-xs;
+      }
+    }
+  }
+
+  &__toolbar-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  &__search {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 13.5rem;
+    padding: 0.38rem 0.78rem;
+    color: $ink-muted;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-full;
+
+    input {
+      flex: 1;
+      font-size: 0.8rem;
+      color: $ink-primary;
+      background: transparent;
+      border: none;
+      outline: none;
+
+      &::placeholder {
+        color: $ink-faint;
+      }
+    }
+  }
+
+  &__list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    margin-top: 1rem;
+  }
+
+  &__card {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+    background: $bg-surface;
+    border: 1px solid $border-subtle;
+    border-radius: $radius-md;
+    box-shadow: $shadow-xs;
+    transition: border-color $ease, box-shadow $ease, opacity $ease;
+
+    &:hover {
+      border-color: $border-default;
+      box-shadow: $shadow-sm;
+    }
+
+    &.is-done {
+      opacity: 0.68;
+
+      .tasks-page__card-title {
+        color: $ink-muted;
+        text-decoration: line-through;
+      }
+    }
+
+    &--editing {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.6rem;
+      border-color: $border-focus;
+    }
+  }
+
+  &__check {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-top: 0.12rem;
+    padding: 0;
+    color: transparent;
+    background: $bg-canvas;
+    border: 1.5px solid $border-focus;
+    border-radius: 6px;
+    transition: background $ease, border-color $ease, color $ease;
+
+    &.is-high {
+      border-color: $accent-warm;
+    }
+
+    &:hover {
+      border-color: $ink-primary;
+    }
+
+    &.is-checked {
+      color: $white;
+      background: $ink-primary;
+      border-color: $ink-primary;
+    }
+  }
+
+  &__card-body {
+    flex: 1;
+    min-width: 0;
+  }
+
+  &__card-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 0.6rem;
+  }
+
+  &__card-title {
+    font-size: 0.9rem;
+    font-weight: 500;
+    line-height: 1.45;
+    color: $ink-primary;
+    word-break: break-word;
+  }
+
+  &__badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  &__badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
+    padding: 0.1rem 0.48rem;
+    font-size: 0.68rem;
+    font-weight: 500;
+    color: $ink-secondary;
+    background: $bg-user-bubble;
+    border-radius: $radius-full;
+
+    &.is-high,
+    &.is-today {
+      color: #b45309;
+      background: $accent-warm-soft;
+    }
+
+    &.is-low {
+      color: $ink-muted;
+    }
+
+    &.is-overdue {
+      color: #b91c1c;
+      background: rgba(220, 38, 38, 0.1);
+    }
+  }
+
+  &__card-notes {
+    margin: 0.35rem 0 0;
+    font-size: 0.8rem;
+    line-height: 1.55;
+    color: $ink-secondary;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  &__card-actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.28rem;
+  }
+
+  &__ask-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+    padding: 0.3rem 0.62rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: #b45309;
+    background: $accent-warm-soft;
+    border: 1px solid rgba($accent-warm, 0.22);
+    border-radius: $radius-full;
+    transition: background $ease, transform $ease;
+
+    &:hover {
+      background: rgba($accent-warm, 0.18);
+      transform: translateY(-0.5px);
+    }
+  }
+
+  &__icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    color: $ink-muted;
+    background: transparent;
+    border: none;
+    border-radius: 7px;
+    transition: background $ease, color $ease;
+
+    &:hover {
+      color: $ink-primary;
+      background: $bg-hover;
+    }
+
+    &--danger:hover {
+      color: #dc2626;
+      background: rgba(220, 38, 38, 0.08);
+    }
+  }
+
+  &__edit-input,
+  &__edit-notes {
+    width: 100%;
+    padding: 0.5rem 0.7rem;
+    font-size: 0.86rem;
+    color: $ink-primary;
+    background: $bg-canvas;
+    border: 1px solid $border-default;
+    border-radius: $radius-sm;
+    outline: none;
+
+    &:focus {
+      background: $bg-surface;
+      border-color: $border-focus;
+    }
+  }
+
+  &__edit-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+  }
+
+  &__edit-meta,
+  &__edit-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  &__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 2.5rem;
+    padding: 3rem 1.25rem;
+    font-size: 0.86rem;
+    color: $ink-muted;
+    text-align: center;
+    background: rgba($bg-surface, 0.55);
+    border: 1px dashed $border-default;
+    border-radius: $radius-lg;
+
+    svg {
+      color: $ink-faint;
+    }
+  }
+}

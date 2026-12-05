@@ -1,5 +1,6 @@
 import { memoryTools } from './tools/memory.ts';
 import { sandboxTools } from './tools/sandbox.ts';
+import { taskTools } from './tools/tasks.ts';
 import { timeTools } from './tools/time.ts';
 import { webTools } from './tools/web.ts';
 import { workspaceTools } from './tools/workspace.ts';
@@ -9,6 +10,7 @@ export type { AgentTool, ToolContext } from './types.ts';
 
 const builtinTools: AgentTool[] = [
   ...timeTools,
+  ...taskTools,
   ...workspaceTools,
   ...memoryTools,
   ...sandboxTools,

@@ -1,5 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
+  Check,
+  ChevronRight,
   MessageSquare,
   Plus,
   Settings,
@@ -8,21 +10,38 @@ import {
   X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import type { AgentProfile, SessionSummary } from "@dabai/shared";
+import type { AgentProfile, SessionSummary, TaskItem } from "@dabai/shared";
 import { AgentAvatar } from "./AgentAvatar";
 import "./Sidebar.scss";
 
 interface SidebarProps {
   agents: AgentProfile[];
   sessions: SessionSummary[];
+  tasks: TaskItem[];
   activeId?: string;
   open: boolean;
   onClose: () => void;
   onCreate: () => void;
   onDelete: (id: string) => void;
+  onToggleTask: (task: TaskItem) => void;
+  onQuickAddTask: (title: string) => Promise<void>;
   onOpenNewAgent: () => void;
   onEditAgent: (agent: AgentProfile) => void;
   onOpenSettings: () => void;
+}
+
+function formatDueShort(dueAt?: string | null): { text: string; overdue?: boolean; today?: boolean } | null {
+  if (!dueAt) return null;
+  const datePart = dueAt.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return { text: dueAt.slice(0, 10) };
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const tmr = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const tmrStr = `${tmr.getFullYear()}-${String(tmr.getMonth() + 1).padStart(2, "0")}-${String(tmr.getDate()).padStart(2, "0")}`;
+  if (datePart < todayStr) return { text: "逾期", overdue: true };
+  if (datePart === todayStr) return { text: "今天", today: true };
+  if (datePart === tmrStr) return { text: "明天" };
+  return { text: datePart.slice(5) };
 }
 
 function formatScheduleTag(agent: AgentProfile): string | null {
@@ -35,17 +54,25 @@ function formatScheduleTag(agent: AgentProfile): string | null {
 export function Sidebar({
   agents,
   sessions,
+  tasks = [],
   activeId,
   open,
   onClose,
   onCreate,
   onDelete,
+  onToggleTask,
+  onQuickAddTask,
   onOpenNewAgent,
   onEditAgent,
   onOpenSettings,
 }: SidebarProps) {
   const navigate = useNavigate();
+  const [addingTask, setAddingTask] = useState(false);
+  const [quickTaskTitle, setQuickTaskTitle] = useState("");
+  const [submittingTask, setSubmittingTask] = useState(false);
   const customAgents = agents.filter((a) => !a.isDefault);
+  const pendingTasks = tasks.filter((t) => t.status === "todo");
+  const visibleTasks = pendingTasks.slice(0, 5);
   const dabaiSessions = sessions.filter(
     (s) => !s.agentId || s.agentId === "dabai",
   );
@@ -70,6 +97,24 @@ export function Sidebar({
   const handleSelect = (id: string) => {
     navigate(`/c/${id}`);
     onClose();
+  };
+
+  const handleOpenTasks = () => {
+    navigate("/tasks");
+    onClose();
+  };
+
+  const handleQuickTaskSubmit = async () => {
+    const title = quickTaskTitle.trim();
+    if (!title || submittingTask) return;
+    setSubmittingTask(true);
+    try {
+      await onQuickAddTask(title);
+      setQuickTaskTitle("");
+      setAddingTask(false);
+    } finally {
+      setSubmittingTask(false);
+    }
   };
 
   return (
@@ -194,6 +239,113 @@ export function Sidebar({
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {/* 待办任务分区 */}
+          <div className="sidebar__section-head sidebar__section-head--spaced">
+            <button
+              type="button"
+              onClick={handleOpenTasks}
+              className="sidebar__section-link"
+              title="打开全部待办任务"
+            >
+              <span>待办任务</span>
+              {pendingTasks.length > 0 && (
+                <span className="sidebar__section-count">
+                  {pendingTasks.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddingTask((v) => !v)}
+              className="sidebar__section-add"
+              title="快速新建待办"
+              aria-label="快速新建待办"
+            >
+              <Plus size={14} />
+            </button>
+          </div>
+
+          {addingTask && (
+            <form
+              className="sidebar__quick-task"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleQuickTaskSubmit();
+              }}
+            >
+              <input
+                type="text"
+                value={quickTaskTitle}
+                onChange={(e) => setQuickTaskTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setAddingTask(false);
+                    setQuickTaskTitle("");
+                  }
+                }}
+                placeholder="输入待办，回车保存..."
+                autoFocus
+                disabled={submittingTask}
+              />
+            </form>
+          )}
+
+          {visibleTasks.length === 0 ? (
+            !addingTask && (
+              <button
+                type="button"
+                onClick={() => setAddingTask(true)}
+                className="sidebar__empty-role"
+              >
+                + 记一条待办任务
+              </button>
+            )
+          ) : (
+            <div className="sidebar__group">
+              {visibleTasks.map((task) => {
+                const due = formatDueShort(task.dueAt);
+                return (
+                  <div
+                    key={task.id}
+                    onClick={handleOpenTasks}
+                    className="sidebar__task"
+                  >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleTask(task);
+                      }}
+                      className={`sidebar__task-check${task.priority === "high" ? " sidebar__task-check--high" : ""}`}
+                      title="标记完成"
+                      aria-label={`完成 ${task.title}`}
+                    >
+                      <Check size={10} strokeWidth={3} />
+                    </button>
+                    <span className="sidebar__task-title">{task.title}</span>
+                    {due && (
+                      <span
+                        className={`sidebar__task-due${due.overdue ? " is-overdue" : due.today ? " is-today" : ""}`}
+                      >
+                        {due.text}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+              {pendingTasks.length > visibleTasks.length && (
+                <button
+                  type="button"
+                  onClick={handleOpenTasks}
+                  className="sidebar__task-more"
+                >
+                  <span>查看全部 {pendingTasks.length} 项待办</span>
+                  <ChevronRight size={12} />
+                </button>
+              )}
             </div>
           )}
 

@@ -3,15 +3,20 @@ import type {
   AgentEvent,
   AgentProfile,
   ApprovalRequest,
+  CreateTaskRequest,
   DeliveryMode,
   GlobalEvent,
   MessageAttachment,
   PromptAttachmentInput,
   PromptMode,
   SessionDetail,
+  TaskItem,
+  TaskStatus,
+  UpdateTaskRequest,
   UpsertAgentRequest,
 } from '@dabai/shared';
 import { ensureMemoryStore } from '../memory/store.ts';
+import { setTaskChangeNotifier, setTaskDispatcher } from '../skills/tools/tasks.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { executeAgentLoop } from './agentLoop.ts';
 import { abortPendingApproval, resolveApprovalAction } from './approvalRunner.ts';
@@ -20,7 +25,7 @@ import { SessionEventBus } from './eventBus.ts';
 import { PromptQueueStore } from './promptQueue.ts';
 import { SandboxReaper } from './sandboxReaper.ts';
 import { screenLease } from './screenLease.ts';
-import { SANDBOX_IDLE_PAUSE_MS, type ActiveRun, type AgentLoopDeps } from './types.ts';
+import { SANDBOX_IDLE_PAUSE_MS, type ActiveRun, type AgentLoopDeps, type WorkerLifecycleEvent } from './types.ts';
 
 /**
  * Pi Durable 运行时协调器（薄编排层）：
@@ -41,6 +46,8 @@ class SessionRuntime {
     sessionStore.ensureDefaultAgents();
     const recovered = sessionStore.recoverOnStartup();
     if (recovered > 0) console.log(`[dabai-brain] 启动恢复了 ${recovered} 个中断会话`);
+    const recoveredTasks = sessionStore.recoverStaleWorkingTasks();
+    if (recoveredTasks > 0) console.log(`[dabai-brain] 回收了 ${recoveredTasks} 个中断的后台 Worker 任务`);
     sessionStore.ensureDefault();
 
     screenLease.onChange((lease) => {
@@ -49,6 +56,122 @@ class SessionRuntime {
         this.pushSession(lease.holderSessionId);
       }
     });
+
+    setTaskChangeNotifier(() => {
+      this.events.emitGlobal({ type: 'tasks_changed' });
+    });
+    setTaskDispatcher((taskId) => this.dispatchTask(taskId));
+  }
+
+  // ---------- 待办任务与 Super-Agent Worker 调度 ----------
+  listTasks = (filter?: { status?: TaskStatus; q?: string }): TaskItem[] =>
+    sessionStore.listTasks(filter);
+
+  getTask = (id: string): TaskItem | null => sessionStore.getTask(id);
+
+  createTask(req: CreateTaskRequest): TaskItem {
+    const task = sessionStore.createTask(req);
+    if (req.dispatchNow) {
+      return this.dispatchTask(task.id);
+    }
+    this.events.emitGlobal({ type: 'tasks_changed' });
+    return task;
+  }
+
+  updateTask(id: string, req: UpdateTaskRequest): TaskItem | null {
+    const task = sessionStore.updateTask(id, req);
+    if (task) this.events.emitGlobal({ type: 'tasks_changed' });
+    return task;
+  }
+
+  dispatchTask(id: string): TaskItem {
+    const task = sessionStore.getTask(id);
+    if (!task) throw new Error('任务不存在');
+    const workerSessionId = task.workerSessionId || `worker-${task.id}`;
+    if (this.runs.has(workerSessionId)) {
+      throw new Error('该任务正在后台执行中，无需重复派发');
+    }
+
+    const assigneeId = task.assigneeAgentId || 'dabai';
+    if (!sessionStore.getDetail(workerSessionId)) {
+      sessionStore.create(`Worker · ${task.title.slice(0, 22)}`, workerSessionId, assigneeId);
+    }
+
+    const updated = sessionStore.setTaskWorkerState(task.id, {
+      kind: 'agent',
+      status: 'working',
+      workerSessionId,
+      attentionReason: null,
+      timelineEntry: {
+        kind: 'dispatched',
+        summary: `已派发独立后台 Worker（${workerSessionId}）异步执行`,
+      },
+    })!;
+
+    this.events.emitGlobal({ type: 'tasks_changed' });
+    this.events.emitGlobal({ type: 'agents_changed' });
+
+    const lines = [
+      `[Super-Agent 后台任务工单 · ${task.id}]`,
+      `任务目标：${task.title}`,
+    ];
+    if (task.mandate?.trim()) lines.push(`执行要求与边界（Mandate）：\n${task.mandate.trim()}`);
+    if (task.notes?.trim()) lines.push(`补充备注：\n${task.notes.trim()}`);
+    if (task.dueAt) lines.push(`期望截止时间：${task.dueAt}`);
+    lines.push(
+      '请作为独立后台 Worker 自主推进并完成此任务，完成后输出结构化的最终交付结论（会自动同步回任务控制台）。',
+    );
+
+    try {
+      this.startRun(workerSessionId, lines.join('\n\n'), 'prompt', false);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '启动后台 Worker 失败';
+      const failed = sessionStore.setTaskWorkerState(task.id, {
+        status: 'failed',
+        attentionReason: msg,
+        timelineEntry: { kind: 'failed', summary: `派发失败：${msg}` },
+      })!;
+      this.events.emitGlobal({ type: 'tasks_changed' });
+      return failed;
+    }
+
+    return updated;
+  }
+
+  stopTask(id: string): TaskItem | null {
+    const task = sessionStore.getTask(id);
+    if (!task) return null;
+    if (task.workerSessionId) {
+      this.abort(task.workerSessionId);
+    }
+    const updated = sessionStore.setTaskWorkerState(id, {
+      status: 'todo',
+      attentionReason: null,
+      timelineEntry: { kind: 'status_changed', summary: '已手动停止后台 Worker 执行' },
+    });
+    this.events.emitGlobal({ type: 'tasks_changed' });
+    return updated;
+  }
+
+  deleteTask(id: string): boolean {
+    const existing = sessionStore.getTask(id);
+    if (!existing) return false;
+    if (existing.workerSessionId) {
+      this.remove(existing.workerSessionId);
+    }
+    const deleted = sessionStore.deleteTask(id);
+    if (deleted) this.events.emitGlobal({ type: 'tasks_changed' });
+    return deleted;
+  }
+
+  clearCompletedTasks(): number {
+    const completed = sessionStore.listTasks({ status: 'done' });
+    for (const t of completed) {
+      if (t.workerSessionId) this.remove(t.workerSessionId);
+    }
+    const cleared = sessionStore.clearCompletedTasks();
+    if (cleared > 0) this.events.emitGlobal({ type: 'tasks_changed' });
+    return cleared;
   }
 
   // ---------- 角色管理 ----------
@@ -193,6 +316,7 @@ class SessionRuntime {
     const active: ActiveRun = { runId, token, abort: new AbortController(), liveText: new Map() };
     this.runs.set(targetId, active);
     this.sandboxReaper.markActive(detail.sandboxId);
+    this.syncWorkerResumed(targetId, '用户已归还屏幕控制权，Worker 原位恢复执行');
     this.pushSession(targetId);
     this.events.emitGlobal({ type: 'agents_changed' });
 
@@ -219,18 +343,25 @@ class SessionRuntime {
   // ---------- L3 高危审批 ----------
   listPendingApprovals = () => sessionStore.listPendingApprovals();
 
-  resolveApproval(
+  async resolveApproval(
     approvalId: string,
     decision: 'approve' | 'reject',
     note?: string,
   ): Promise<{ approval: ApprovalRequest; resumed: boolean }> {
-    return resolveApprovalAction(
+    const res = await resolveApprovalAction(
       { approvalId, decision, note },
       {
         ...this.loopDeps(),
         setActiveRun: (sessionId, run) => this.runs.set(sessionId, run),
       },
     );
+    if (res.resumed) {
+      this.syncWorkerResumed(
+        res.approval.sessionId,
+        decision === 'approve' ? '你已批准高危操作，Worker 恢复执行' : '你已拒绝高危操作，Worker 继续收尾',
+      );
+    }
+    return res;
   }
 
   // ---------- 对话触发与插话入队 ----------
@@ -353,6 +484,77 @@ class SessionRuntime {
     if (detail) this.events.emitSession(id, { type: 'session', session: detail });
   }
 
+  private syncWorkerResumed(sessionId: string, summary: string): void {
+    if (!sessionId.startsWith('worker-')) return;
+    const task = sessionStore.getTaskByWorkerSession(sessionId);
+    if (!task) return;
+    sessionStore.setTaskWorkerState(task.id, {
+      status: 'working',
+      attentionReason: null,
+      timelineEntry: { kind: 'status_changed', summary },
+    });
+    this.events.emitGlobal({ type: 'tasks_changed' });
+  }
+
+  private handleWorkerLifecycle(sessionId: string, ev: WorkerLifecycleEvent): void {
+    if (!sessionId.startsWith('worker-')) return;
+    const task = sessionStore.getTaskByWorkerSession(sessionId);
+    if (!task) return;
+
+    if (ev.state === 'needs_human') {
+      sessionStore.setTaskWorkerState(task.id, {
+        status: 'needs_human',
+        attentionReason: ev.reason,
+        timelineEntry: { kind: 'needs_human', summary: ev.reason },
+      });
+      this.events.emitGlobal({ type: 'tasks_changed' });
+      return;
+    }
+
+    if (ev.state === 'done') {
+      const cleanSummary = ev.summary.trim().slice(0, 1600) || '后台任务已执行完成。';
+      const updated = sessionStore.setTaskWorkerState(task.id, {
+        status: 'done',
+        attentionReason: null,
+        resultSummary: cleanSummary,
+        timelineEntry: { kind: 'completed', summary: '后台 Worker 已完成交付并写回摘要' },
+      });
+      this.events.emitGlobal({ type: 'tasks_changed' });
+      if (updated && !this.events.hasSessionViewer(sessionId)) {
+        const agent = sessionStore.getAgent(updated.assigneeAgentId || 'dabai');
+        this.events.emitGlobal({
+          type: 'agent_notification',
+          agentId: agent?.id ?? 'dabai',
+          agentName: `任务完成 · ${updated.title}`,
+          avatar: agent?.avatar ?? 'dabai',
+          sessionId,
+          preview: cleanSummary.replace(/\s+/g, ' ').slice(0, 120),
+          createdAt: new Date().toISOString(),
+        });
+      }
+      return;
+    }
+
+    if (ev.state === 'failed') {
+      sessionStore.setTaskWorkerState(task.id, {
+        status: 'failed',
+        attentionReason: ev.reason,
+        timelineEntry: { kind: 'failed', summary: `执行异常：${ev.reason.slice(0, 120)}` },
+      });
+      this.events.emitGlobal({ type: 'tasks_changed' });
+      return;
+    }
+
+    if (ev.state === 'aborted') {
+      sessionStore.setTaskWorkerState(task.id, {
+        status: 'todo',
+        attentionReason: null,
+        timelineEntry: { kind: 'status_changed', summary: '后台 Worker 已手动停止' },
+      });
+      this.events.emitGlobal({ type: 'tasks_changed' });
+    }
+  }
+
   private loopDeps(): AgentLoopDeps {
     return {
       owner: this.owner,
@@ -365,6 +567,7 @@ class SessionRuntime {
       clearActiveRun: (sid) => {
         this.runs.delete(sid);
       },
+      onWorkerLifecycle: (sid, ev) => this.handleWorkerLifecycle(sid, ev),
     };
   }
 }

@@ -81,6 +81,7 @@ export const sessionRepo = {
       agentId: r.agent_id,
       title: r.title,
       status: r.status,
+      isWorker: r.id.startsWith('worker-'),
       updatedAt: r.updated_at,
     }));
   },
@@ -90,11 +91,14 @@ export const sessionRepo = {
     db.prepare(
       `INSERT INTO sessions (id, agent_id, title, status, fencing_token, created_at, updated_at) VALUES (?, ?, ?, 'idle', 0, ?, ?)`,
     ).run(id, agentId, title, ts, ts);
-    return { id, agentId, title, status: 'idle', updatedAt: ts };
+    return { id, agentId, title, status: 'idle', isWorker: id.startsWith('worker-'), updatedAt: ts };
   },
 
   ensureDefault(): SessionSummary {
-    return sessionRepo.list('dabai')[0] ?? sessionRepo.create('新对话', undefined, 'dabai');
+    return (
+      sessionRepo.list('dabai').find((s) => !s.isWorker) ??
+      sessionRepo.create('新对话', undefined, 'dabai')
+    );
   },
 
   getDetail(id: string, queue: QueuedPrompt[] = []): SessionDetail | null {
@@ -136,6 +140,7 @@ export const sessionRepo = {
       agentId: s.agent_id,
       title: s.title,
       status: effectiveStatus,
+      isWorker: s.id.startsWith('worker-'),
       fencingToken: s.fencing_token,
       sandboxId: s.sandbox_id,
       compactionSummary: s.compaction_summary,
