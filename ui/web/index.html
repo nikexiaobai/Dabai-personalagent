@@ -3,17 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#fcfcfd" />
+    <meta name="theme-color" content="#fcfdff" />
     <link rel="icon" type="image/jpeg" href="/avatar.jpg" />
     <title>Dabai · Personal Agent</title>
     <script>
       (function () {
         try {
-          var t = localStorage.getItem('dabai.theme');
-          if (t === 'dark') {
-            document.documentElement.dataset.theme = 'dark';
+          var t = localStorage.getItem('dabai.theme.v2');
+          if (t === 'violet' || t === 'dark') {
+            document.documentElement.dataset.theme = t;
             var m = document.querySelector('meta[name="theme-color"]');
-            if (m) m.setAttribute('content', '#15151d');
+            if (m && t === 'dark') m.setAttribute('content', '#15151d');
           }
         } catch (e) {}
       })();

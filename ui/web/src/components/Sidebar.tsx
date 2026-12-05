@@ -1,21 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
   ChevronRight,
   MessageSquare,
-  Moon,
+  Palette,
   Plus,
   Settings,
   Sparkles,
   SquarePen,
-  Sun,
   Trash2,
   X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import type { AgentProfile, SessionSummary, TaskItem } from "@dabai/shared";
-import type { ThemeMode } from "../utils/theme";
+import { THEME_OPTIONS, type ThemeMode } from "../utils/theme";
 import { AgentAvatar } from "./AgentAvatar";
 import "./Sidebar.scss";
 
@@ -34,7 +33,7 @@ interface SidebarProps {
   onOpenNewAgent: () => void;
   onEditAgent: (agent: AgentProfile) => void;
   onOpenSettings: () => void;
-  onToggleTheme: () => void;
+  onChangeTheme: (mode: ThemeMode) => void;
 }
 
 function formatDueShort(dueAt?: string | null): { text: string; overdue?: boolean; today?: boolean } | null {
@@ -73,12 +72,25 @@ export function Sidebar({
   onOpenNewAgent,
   onEditAgent,
   onOpenSettings,
-  onToggleTheme,
+  onChangeTheme,
 }: SidebarProps) {
   const navigate = useNavigate();
   const [addingTask, setAddingTask] = useState(false);
   const [quickTaskTitle, setQuickTaskTitle] = useState("");
   const [submittingTask, setSubmittingTask] = useState(false);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const themeWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (!themeWrapRef.current?.contains(e.target as Node)) {
+        setThemeMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [themeMenuOpen]);
   const customAgents = agents.filter((a) => !a.isDefault);
   // Super-Agent 三问优先级：未完成的全部活跃任务（需我拍板 -> 执行中 -> 异常 -> 待办）
   const activeTasks = tasks.filter((t) => t.status !== "done");
@@ -477,15 +489,41 @@ export function Sidebar({
               <span className="sidebar__status-count">
                 {customAgents.length} 角色
               </span>
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                className="sidebar__settings-btn"
-                title={theme === "dark" ? "切换为雾蓝紫境（亮色）" : "切换为暮色暗紫（暗色）"}
-                aria-label={theme === "dark" ? "切换亮色主题" : "切换暗色主题"}
-              >
-                {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-              </button>
+              <div ref={themeWrapRef} className="sidebar__theme-wrap">
+                <button
+                  type="button"
+                  onClick={() => setThemeMenuOpen((v) => !v)}
+                  className={`sidebar__settings-btn${themeMenuOpen ? " is-active" : ""}`}
+                  title="切换界面配色"
+                  aria-label="切换界面配色"
+                >
+                  <Palette size={14} />
+                </button>
+                {themeMenuOpen && (
+                  <div className="sidebar__theme-menu" role="menu">
+                    {THEME_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={theme === opt.id}
+                        onClick={() => {
+                          onChangeTheme(opt.id);
+                          setThemeMenuOpen(false);
+                        }}
+                        className={`sidebar__theme-item${theme === opt.id ? " is-active" : ""}`}
+                      >
+                        <span className="sidebar__theme-swatch">
+                          <span style={{ background: opt.canvas }} />
+                          <span style={{ background: opt.accent }} />
+                        </span>
+                        <span className="sidebar__theme-label">{opt.label}</span>
+                        {theme === opt.id && <Check size={12} />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => {
