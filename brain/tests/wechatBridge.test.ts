@@ -217,4 +217,58 @@ describe('个人微信 Bot（iLink v2.4.10 协议、AES 解密、扫码状态机
     assert.equal(existsSync(statePath), false);
     assert.ok(states.includes('qr_ready') && states.includes('need_verifycode') && states.includes('connected'));
   });
+
+  it('长轮询偶发单次网络抖动不误报红条，恢复成功后必清 lastError', async () => {
+    let pollCalls = 0;
+    const errWithCause = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+
+    const mockFetcher = async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('getupdates')) {
+        pollCalls += 1;
+        if (pollCalls === 1) throw errWithCause;
+        if (pollCalls === 2) {
+          return new Response(JSON.stringify({ ret: 0, msgs: [], get_updates_buf: 'buf-ok' }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Promise<Response>(() => {});
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    const { saveWechatState } = await import('../vault/wechatStore.ts');
+    saveWechatState({
+      botToken: 'tok-transient',
+      botId: 'bot-transient',
+      baseUrl: 'https://ilinkai.weixin.qq.com',
+      ownerUserId: 'wx-owner',
+      connectedAt: new Date().toISOString(),
+      inboundCount: 0,
+      outboundCount: 0,
+    });
+
+    const bridge = new WechatBotBridge({
+      fetcher: mockFetcher,
+      emitGlobal: () => {},
+    });
+
+    const seenErrors: Array<string | null> = [];
+    await bridge.autoStart();
+
+    const deadline = Date.now() + 5_000;
+    while (pollCalls < 2 && Date.now() < deadline) {
+      seenErrors.push(bridge.getStatus().lastError ?? null);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await new Promise((r) => setTimeout(r, 80));
+
+    const st = bridge.getStatus();
+    await bridge.stop();
+
+    assert.equal(st.state, 'connected');
+    assert.equal(st.lastError, null);
+    assert.ok(seenErrors.every((e) => e === null));
+  });
 });

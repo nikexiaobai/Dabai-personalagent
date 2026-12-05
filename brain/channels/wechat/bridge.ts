@@ -80,6 +80,7 @@ export class WechatBotBridge {
     this.monitor = new WechatMonitor(this.fetcher, {
       getPersisted: () => this.persisted,
       getState: () => this.state,
+      getLastError: () => this.lastError,
       setStatus,
       onInbound: (inbound) => this.handleInboundMessage(inbound),
     });

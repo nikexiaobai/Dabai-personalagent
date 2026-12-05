@@ -13,6 +13,7 @@ import { MAX_CONSECUTIVE_POLL_ERRORS, MAX_SEEN_IDS, STALE_PAUSE_MS, sleep } from
 export interface WechatMonitorCallbacks {
   getPersisted: () => PersistedWechatState | null;
   getState: () => WechatConnectionState;
+  getLastError: () => string | null;
   setStatus: (patch: { state?: WechatConnectionState; message?: string; lastError?: string | null }) => void;
   onInbound: (inbound: ParsedWechatInbound) => Promise<void>;
 }
@@ -122,8 +123,12 @@ export class WechatMonitor {
         }
 
         consecutiveErrors = 0;
-        if (this.cb.getState() !== 'connected') {
-          this.cb.setStatus({ state: 'connected', lastError: null, message: '个人微信已恢复在线。' });
+        if (this.cb.getState() !== 'connected' || this.cb.getLastError() !== null) {
+          this.cb.setStatus({
+            state: 'connected',
+            lastError: null,
+            message: '个人微信已在线，可直接发文字/语音/图片遥控大白，也可接收提醒与 L3 审批。',
+          });
         }
 
         if (typeof resp.get_updates_buf === 'string' && resp.get_updates_buf !== creds.syncBuf) {
@@ -155,8 +160,11 @@ export class WechatMonitor {
             message: `微信连接暂时中断，正在自动重试：${errMsg}`,
           });
           await sleep(15_000, abort.signal);
+        } else if (consecutiveErrors === 1) {
+          // 长轮询单次连接回收/休眠唤醒抖动属正常现象，静默快速重连，避免误弹红条
+          await sleep(1_500, abort.signal);
         } else {
-          this.cb.setStatus({ lastError: errMsg });
+          this.cb.setStatus({ lastError: `网络波动，正在自动重连：${errMsg}` });
           await sleep(2_500, abort.signal);
         }
       }

@@ -261,6 +261,19 @@ function combineSignals(timeoutMs?: number, external?: AbortSignal): { signal?: 
   };
 }
 
+function formatNetworkError(err: unknown): Error {
+  if (err instanceof Error && err.name === 'AbortError') return err;
+  const cause = err && typeof err === 'object' && 'cause' in err ? (err as { cause?: unknown }).cause : undefined;
+  const causeMsg =
+    cause && typeof cause === 'object'
+      ? (cause as { code?: string; message?: string }).code || (cause as { message?: string }).message
+      : typeof cause === 'string'
+        ? cause
+        : '';
+  const baseMsg = err instanceof Error ? err.message : String(err);
+  return new Error(causeMsg ? `${baseMsg} (${causeMsg})` : baseMsg);
+}
+
 async function ilinkGet(
   baseUrl: string,
   endpoint: string,
@@ -270,11 +283,16 @@ async function ilinkGet(
   const url = new URL(endpoint, ensureTrailingSlash(baseUrl));
   const { signal, cleanup } = combineSignals(opts.timeoutMs, opts.abortSignal);
   try {
-    const res = await fetcher(url.toString(), {
-      method: 'GET',
-      headers: buildCommonHeaders(),
-      ...(signal ? { signal } : {}),
-    });
+    let res: Response;
+    try {
+      res = await fetcher(url.toString(), {
+        method: 'GET',
+        headers: buildCommonHeaders(),
+        ...(signal ? { signal } : {}),
+      });
+    } catch (err) {
+      throw formatNetworkError(err);
+    }
     const raw = await res.text();
     if (!res.ok) {
       throw new Error(`微信接口错误 (${res.status}): ${raw.slice(0, 180)}`);
@@ -295,12 +313,17 @@ async function ilinkPost(
   const url = new URL(endpoint, ensureTrailingSlash(baseUrl));
   const { signal, cleanup } = combineSignals(opts.timeoutMs, opts.abortSignal);
   try {
-    const res = await fetcher(url.toString(), {
-      method: 'POST',
-      headers: buildPostHeaders(opts.token),
-      body: JSON.stringify(bodyObj),
-      ...(signal ? { signal } : {}),
-    });
+    let res: Response;
+    try {
+      res = await fetcher(url.toString(), {
+        method: 'POST',
+        headers: buildPostHeaders(opts.token),
+        body: JSON.stringify(bodyObj),
+        ...(signal ? { signal } : {}),
+      });
+    } catch (err) {
+      throw formatNetworkError(err);
+    }
     const raw = await res.text();
     if (!res.ok) {
       throw new Error(`微信接口错误 (${res.status}): ${raw.slice(0, 180)}`);
