@@ -56,6 +56,13 @@ importers:
       e2b:
         specifier: ^1.5.1
         version: 1.13.2
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.3
+        version: 22.20.7
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
 
   shared: {}
 

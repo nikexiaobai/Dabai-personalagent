@@ -11,7 +11,7 @@
   - 网页端（`ui/web`）：React 19 + Vite + TypeScript + `react-router-dom` + Sass（`.scss`）
   - 移动端（`ui/mobile`）：Expo + React Native + TypeScript（通过 `metro.config.js` 复用 `@dabai/shared`）
   - 后端（`brain`）：Node.js + Hono + TypeScript + Node 24 原生 `node:sqlite`
-  - 沙箱执行端（`runner`）：零密钥双轨沙箱（E2B Firecracker 云沙箱 + 本地 Docker 兜底）
+  - 沙箱适配层（`runner`）：双轨沙箱驱动（E2B Firecracker 云沙箱 + 本地 Docker 兜底），以库的形式被 `brain` 进程内调用
   - 包管理：`pnpm`（根 workspace）
 - **演进原则**：
   - **本地桌面网页端优先，小步快跑**：先跑通最简单、干净的最小闭环，再逐阶段叠加能力。
@@ -29,13 +29,14 @@ Dabai-personalagent/
 │   └── mobile/           # 安卓/iOS 原生移动端（Expo + React Native）
 ├── brain/                # 大脑与保险柜（核心后端，唯一持密钥与数据库）
 │   ├── session/          # 对话流、上下文压缩、任务状态机、心跳锁与定时调度
-│   ├── vault/            # 密钥保险柜、权限实时重算、L3 高危参数摘要审批
+│   ├── vault/            # 密钥保险柜（含微信 botToken 落盘）、L3 高危参数摘要审批
 │   ├── skills/           # 内置工具（guards / providers / tools / registry）与标准 MCP Client
-│   ├── channels/         # 外推通知通道（飞书 / Telegram / ntfy / Webhook）
-│   ├── memory/           # OpenViking 三层角色隔离记忆（Trigram 中文检索与定期治理）
-│   ├── storage/          # SQLite 数据库表结构与持久化
+│   ├── channels/         # 消息通道：个人微信 Bot（双向收发 + 远程审批）与外推通知（飞书 / Telegram / ntfy / Webhook）
+│   ├── memory/           # 三层角色隔离记忆（Trigram 中文检索与定期治理）
+│   ├── storage/          # SQLite 数据库表结构与持久化（repos）
+│   ├── routes/           # HTTP / SSE 路由（薄层，只做参数校验与转发）
 │   └── tests/            # Node 原生自动化测试（全量核心红线覆盖）
-├── runner/               # 干活的手脚（独立执行端：本机/Docker 沙箱，零明文密钥）
+├── runner/               # 沙箱适配层（E2B / Docker 驱动库，由 brain 进程内调用）
 ├── shared/               # 跨端共享类型与协议（包名：@dabai/shared）
 └── docs/                 # 架构设计与工程规范文档
 ```
@@ -43,7 +44,8 @@ Dabai-personalagent/
 ### 目录铁律
 1. **`ui/` 下必须按端分目录**：网页端代码只能在 `ui/web/` 内；**严禁**把 `package.json`、`src/` 等直接铺在 `ui/` 根目录。
 2. **`brain/` 按子域放代码**：会话与流式逻辑放 `brain/session/`，密钥与审批放 `brain/vault/`，工具清单放 `brain/skills/`，记忆放 `brain/memory/`，数据库放 `brain/storage/`。
-3. **`runner/` 严禁持有密钥**：任何 API Key、OAuth Token、Webhook Secret 只允许存在于 `brain/vault/`（或 `brain/.env`），严禁传给 `runner/`。
+3. **沙箱内严禁出现密钥**：任何 API Key、OAuth Token、Webhook Secret 只允许存在于 `brain/vault/`（或 `brain/.env`）。`runner/` 自身不读取 `process.env`，所需的沙箱控制面凭证（如 `E2B_API_KEY`）由 `brain` 显式传入，**仅用于向 E2B 控制面申请/连接沙箱，严禁注入沙箱内部环境变量、命令或文件**。
+4. **`brain/` 子域依赖方向**：`routes` → `session` → (`skills` / `memory` / `channels`) → (`storage` / `vault` / `llm`)。下层严禁 import 上层；`channels` 需要调用会话能力时，由 `brain/index.ts` 在启动时注入，严禁直接 import `session/runtime.ts`。
 
 ---
 
@@ -63,9 +65,9 @@ Dabai-personalagent/
 
 ## 4. 跨层通信与安全边界
 
-1. **单向调用链**：`ui/*` ↔ `brain` ↔ `runner`
+1. **调用链**：`ui/*` → `brain` →（进程内）`runner` → 沙箱
    - `ui/*` **只能**通过 HTTP / SSE 调用 `brain`（开发期通过 Vite 代理 `/api -> http://127.0.0.1:8787`），严禁直连 `runner` 或数据库。
-   - `runner` **只能**通过受控接口与 `brain` 通信，严禁直连 `brain/storage/` 或读取 `brain/vault/` 密钥。
+   - `runner` 只暴露 `SandboxProvider` 接口（ensure / exec / readFile / writeFile / pause / destroy），严禁 import `brain/` 任何模块；真正的隔离边界是沙箱本身（E2B microVM / Docker 容器）。
 2. **SSE 流式完整校验**：
    - 会话级流式协议统一为极简 3 事件模型（`AgentEvent`）：`session`（SQLite 完整快照）、`delta`（流式增量片段）、`error`（显式错误）；全局主动提醒与角色变更走 `GlobalEvent`（`agent_notification` / `agents_changed`）。
    - 前后端均不得把“连接断开”等同于“正常完成”，上游流必须收到显式 `[DONE]` / `finish_reason` 结束标记才算完成。
@@ -92,5 +94,5 @@ Dabai-personalagent/
 - [ ] 新增或修改的跨端数据结构是否已放入 `shared/`，并统一从 `@dabai/shared` 引用？是否没有在前端或后端留下重复类型文件？
 - [ ] 文件是否放在正确的目录层级（没有直接堆在 `ui/` 根下，没有破坏 `brain/` 各子域边界）？
 - [ ] 是否没有违背当前前端技术栈约定（未引入已移除的 Tailwind，保留了现有 Sass 与路由结构）？
-- [ ] 是否分别执行过 `brain` 自动化测试（`pnpm test`）、`brain`（`tsc --noEmit`）、`ui/web`（`tsc -b && vite build`）与 `ui/mobile`（`tsc --noEmit`），确保零报错？
+- [ ] 是否在仓库根目录执行过 `pnpm check`（依次跑 `brain` 测试、`brain` / `runner` / `ui/mobile` 的 `tsc --noEmit` 与 `ui/web` 的 `tsc -b && vite build`），确保零报错？
 - [ ] 修改验证通过后，是否已自动按 `.agents/skills/auto-commit/SKILL.md` 完成本次本地 Git 提交，并在回复中附上 Commit ID？
