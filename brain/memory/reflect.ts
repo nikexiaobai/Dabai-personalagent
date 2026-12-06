@@ -1,4 +1,4 @@
-import { callToolModel } from '../session/llm.ts';
+import { callToolModel } from '../llm/client.ts';
 import { agentMemoryScope, appendMemoryBullet } from './store.ts';
 
 interface ExtractedItem {

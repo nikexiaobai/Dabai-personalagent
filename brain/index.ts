@@ -20,6 +20,17 @@ if (proxyUrl) {
 
 const app = createApp();
 
+// 组装根：把会话能力注入下层通道，避免 channels 反向 import session
+wechatBridge.attachSession({
+  create: (title) => sessionRuntime.create(title),
+  subscribe: (id, fn) => sessionRuntime.subscribe(id, fn),
+  abort: (id) => sessionRuntime.abort(id),
+  listPendingApprovals: () => sessionRuntime.listPendingApprovals(),
+  resolveApproval: (id, decision, note) => sessionRuntime.resolveApproval(id, decision, note),
+  prompt: (id, content, attachments) => sessionRuntime.prompt(id, content, undefined, undefined, attachments),
+  emitGlobalEvent: (ev) => sessionRuntime.emitGlobalEvent(ev),
+});
+
 const stopScheduler = startAgentScheduler();
 void mcpManager.loadAndConnect();
 void wechatBridge.autoStart();

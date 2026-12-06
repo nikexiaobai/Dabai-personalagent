@@ -162,10 +162,22 @@ describe('个人微信 Bot（iLink v2.4.10 协议、AES 解密、扫码状态机
     };
 
     const states: string[] = [];
+    const untouchable = (): never => {
+      throw new Error('非主人消息不应触达会话运行时');
+    };
     const bridge = new WechatBotBridge({
       fetcher: mockFetcher,
       emitGlobal: (ev) => {
         if (ev.type === 'wechat_status_changed') states.push(ev.status.state);
+      },
+      session: {
+        create: untouchable,
+        subscribe: untouchable,
+        abort: untouchable,
+        listPendingApprovals: untouchable,
+        resolveApproval: untouchable,
+        prompt: untouchable,
+        emitGlobalEvent: () => {},
       },
       generateQrDataUrl: async (u) => `data:image/png;base64,${Buffer.from(u).toString('base64')}`,
     });

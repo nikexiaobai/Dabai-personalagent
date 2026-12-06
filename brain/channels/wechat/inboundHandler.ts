@@ -1,5 +1,4 @@
 import type { PromptAttachmentInput, SessionDetail } from '@dabai/shared';
-import { sessionRuntime } from '../../session/runtime.ts';
 import { sessionStore } from '../../storage/sessionStore.ts';
 import {
   maskWechatId,
@@ -7,6 +6,7 @@ import {
   type PersistedWechatState,
 } from '../../vault/wechatStore.ts';
 import type { WechatOutboundMessenger } from './outbound.ts';
+import type { WechatSessionPort } from './sessionPort.ts';
 import {
   downloadWechatImage,
   type ParsedWechatInbound,
@@ -24,20 +24,25 @@ export interface InboundHandlerDeps {
   outbound: WechatOutboundMessenger;
   getPersisted: () => PersistedWechatState | null;
   broadcastStatus: () => void;
+  session: WechatSessionPort;
 }
 
-function ensureWechatSession(creds: PersistedWechatState, broadcastStatus: () => void): string {
+function ensureWechatSession(
+  creds: PersistedWechatState,
+  session: WechatSessionPort,
+  broadcastStatus: () => void,
+): string {
   if (creds.sessionId && sessionStore.getDetail(creds.sessionId)) {
     return creds.sessionId;
   }
-  const created = sessionRuntime.create('微信 · 大白');
+  const created = session.create('微信 · 大白');
   creds.sessionId = created.id;
   saveWechatState(creds);
   broadcastStatus();
   return created.id;
 }
 
-function waitForTurnFinish(sessionId: string, prevMsgCount: number): Promise<string> {
+function waitForTurnFinish(session: WechatSessionPort, sessionId: string, prevMsgCount: number): Promise<string> {
   return new Promise((resolve) => {
     let settled = false;
     let sawRunning = false;
@@ -108,7 +113,7 @@ function waitForTurnFinish(sessionId: string, prevMsgCount: number): Promise<str
     }, TURN_WAIT_TIMEOUT_MS);
     timer.unref?.();
 
-    const unsubscribe = sessionRuntime.subscribe(sessionId, (ev) => {
+    const unsubscribe = session.subscribe(sessionId, (ev) => {
       if (ev.type === 'session') {
         checkDetail(ev.session);
       } else if (ev.type === 'error') {
@@ -149,11 +154,11 @@ export async function handleWechatInbound(
   deps.broadcastStatus();
 
   const trimmed = inbound.text.trim();
-  const sessionId = ensureWechatSession(creds, deps.broadcastStatus);
+  const sessionId = ensureWechatSession(creds, deps.session, deps.broadcastStatus);
 
   // 3. 快捷指令：新对话 / 停止任务
   if (NEW_SESSION_RE.test(trimmed)) {
-    const created = sessionRuntime.create('微信 · 大白');
+    const created = deps.session.create('微信 · 大白');
     creds.sessionId = created.id;
     saveWechatState(creds);
     deps.broadcastStatus();
@@ -166,7 +171,7 @@ export async function handleWechatInbound(
   }
 
   if (STOP_TASK_RE.test(trimmed)) {
-    const stopped = sessionRuntime.abort(sessionId);
+    const stopped = deps.session.abort(sessionId);
     await deps.outbound.sendReply(
       inbound.fromUserId,
       stopped ? '已立即停止当前任务。' : '当前没有正在运行中的任务。',
@@ -177,7 +182,7 @@ export async function handleWechatInbound(
 
   // 4. L3 高危审批快捷远程确认（优先检查当前微信会话，其次检查全局待审单）
   const pendingApproval =
-    sessionStore.getPendingApprovalForSession(sessionId) ?? sessionRuntime.listPendingApprovals()[0] ?? null;
+    sessionStore.getPendingApprovalForSession(sessionId) ?? deps.session.listPendingApprovals()[0] ?? null;
 
   if (pendingApproval && (APPROVE_RE.test(trimmed) || REJECT_RE.test(trimmed))) {
     const decision = APPROVE_RE.test(trimmed) ? 'approve' : 'reject';
@@ -186,12 +191,12 @@ export async function handleWechatInbound(
 
     await deps.outbound.withTyping(inbound.fromUserId, inbound.contextToken, async () => {
       try {
-        await sessionRuntime.resolveApproval(
+        await deps.session.resolveApproval(
           pendingApproval.id,
           decision,
           decision === 'approve' ? '主人在微信中远程批准' : '主人在微信中远程拒绝',
         );
-        const reply = await waitForTurnFinish(targetSessionId, prevCount);
+        const reply = await waitForTurnFinish(deps.session, targetSessionId, prevCount);
         await deps.outbound.sendReply(
           inbound.fromUserId,
           reply || (decision === 'approve' ? '已批准并执行完成。' : '已拒绝该高危操作。'),
@@ -229,14 +234,8 @@ export async function handleWechatInbound(
 
   await deps.outbound.withTyping(inbound.fromUserId, inbound.contextToken, async () => {
     try {
-      await sessionRuntime.prompt(
-        sessionId,
-        promptText,
-        undefined,
-        undefined,
-        attachments.length ? attachments : undefined,
-      );
-      const reply = await waitForTurnFinish(sessionId, prevMsgCount);
+      await deps.session.prompt(sessionId, promptText, attachments.length ? attachments : undefined);
+      const reply = await waitForTurnFinish(deps.session, sessionId, prevMsgCount);
       await deps.outbound.sendReply(inbound.fromUserId, reply, inbound.contextToken);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '处理消息失败';

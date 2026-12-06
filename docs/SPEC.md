@@ -28,6 +28,7 @@ Dabai-personalagent/
 │   ├── web/              # 桌面/H5 网页端（React + Vite + Sass）
 │   └── mobile/           # 安卓/iOS 原生移动端（Expo + React Native）
 ├── brain/                # 大脑与保险柜（核心后端，唯一持密钥与数据库）
+│   ├── llm/              # 大模型调用底座（流式对话、工具模型、Wire 消息格式），不依赖任何业务子域
 │   ├── session/          # 对话流、上下文压缩、任务状态机、心跳锁与定时调度
 │   ├── vault/            # 密钥保险柜（含微信 botToken 落盘）、L3 高危参数摘要审批
 │   ├── skills/           # 内置工具（guards / providers / tools / registry）与标准 MCP Client

@@ -1,6 +1,5 @@
 import QRCode from 'qrcode';
 import type { GlobalEvent, WechatBotStatus, WechatConnectionState } from '@dabai/shared';
-import { sessionRuntime } from '../../session/runtime.ts';
 import { registerWechatPushAdapter } from '../dispatcher.ts';
 import {
   clearWechatState,
@@ -13,10 +12,13 @@ import { WechatLoginFlow } from './loginFlow.ts';
 import { WechatMonitor } from './monitor.ts';
 import { WechatOutboundMessenger } from './outbound.ts';
 import { notifyWechatStop, type ParsedWechatInbound, type WechatFetcher } from './protocol.ts';
+import type { WechatSessionPort } from './sessionPort.ts';
 
 export interface WechatBridgeDeps {
   fetcher?: WechatFetcher;
   emitGlobal?: (ev: GlobalEvent) => void;
+  /** 会话能力端口；不传时需在启动后通过 attachSession 注入 */
+  session?: WechatSessionPort;
   generateQrDataUrl?: (text: string) => Promise<string>;
 }
 
@@ -29,7 +31,8 @@ export interface WechatBridgeDeps {
  */
 export class WechatBotBridge {
   private readonly fetcher: WechatFetcher;
-  private readonly emitGlobalFn: (ev: GlobalEvent) => void;
+  private readonly emitGlobalOverride: ((ev: GlobalEvent) => void) | null;
+  private session: WechatSessionPort | null;
   private readonly loginFlow: WechatLoginFlow;
   private readonly monitor: WechatMonitor;
   private readonly outbound: WechatOutboundMessenger;
@@ -41,7 +44,8 @@ export class WechatBotBridge {
 
   constructor(deps: WechatBridgeDeps = {}) {
     this.fetcher = deps.fetcher ?? fetch;
-    this.emitGlobalFn = deps.emitGlobal ?? ((ev) => sessionRuntime.emitGlobalEvent(ev));
+    this.emitGlobalOverride = deps.emitGlobal ?? null;
+    this.session = deps.session ?? null;
     const generateQrDataUrl =
       deps.generateQrDataUrl ??
       ((url: string) => QRCode.toDataURL(url, { width: 280, margin: 2, color: { dark: '#1c1917', light: '#ffffff' } }));
@@ -116,8 +120,18 @@ export class WechatBotBridge {
     return this.state === 'connected' || this.state === 'paused';
   }
 
+  /** 由 brain/index.ts 在启动时注入会话能力（避免 channels 反向依赖 session） */
+  attachSession(session: WechatSessionPort): void {
+    this.session = session;
+  }
+
+  private emitGlobal(ev: GlobalEvent): void {
+    if (this.emitGlobalOverride) this.emitGlobalOverride(ev);
+    else this.session?.emitGlobalEvent(ev);
+  }
+
   private broadcastStatus(): void {
-    this.emitGlobalFn({ type: 'wechat_status_changed', status: this.getStatus() });
+    this.emitGlobal({ type: 'wechat_status_changed', status: this.getStatus() });
   }
 
   async autoStart(): Promise<void> {
@@ -162,11 +176,16 @@ export class WechatBotBridge {
   }
 
   async handleInboundMessage(inbound: ParsedWechatInbound): Promise<void> {
+    if (!this.session) {
+      console.warn('[dabai-wechat] 会话运行时尚未注入，已忽略本条入站消息');
+      return;
+    }
     await handleWechatInbound(inbound, {
       fetcher: this.fetcher,
       outbound: this.outbound,
       getPersisted: () => this.persisted,
       broadcastStatus: () => this.broadcastStatus(),
+      session: this.session,
     });
   }
 

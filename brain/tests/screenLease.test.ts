@@ -4,7 +4,7 @@ import {
   buildVisionUserMessage,
   burnEphemeralVisionMessages,
   type WireMessage,
-} from '../session/llm.ts';
+} from '../llm/client.ts';
 import {
   isScreenControlTool,
   ScreenLeaseManager,

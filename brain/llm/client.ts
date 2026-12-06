@@ -1,4 +1,19 @@
-import type { AgentTool, ToolImageAttachment } from '../skills/types.ts';
+/**
+ * 大模型调用底座：只依赖 vault 读取模型配置，严禁 import session / skills / memory 等业务子域。
+ * 工具与图片使用最小结构类型，业务侧的 AgentTool / ToolImageAttachment 结构兼容即可传入。
+ */
+export interface LLMImageInput {
+  mimeType: string;
+  base64: string;
+  label?: string;
+}
+
+export interface LLMToolSpec {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
 import { getLLMConfig } from '../vault/secrets.ts';
 
 export type WireContentPart =
@@ -19,7 +34,7 @@ export type WireMessage =
  * 构造临时视觉回传消息（仅存于当前运行态内存，不写入 SQLite 历史）
  */
 export function buildVisionUserMessage(
-  images: ToolImageAttachment[],
+  images: LLMImageInput[],
   headerText = '[系统视觉回传] 以下是刚刚工具返回的最新画面，请结合图像细节继续完成任务：',
 ): WireMessage {
   const parts: WireContentPart[] = [{ type: 'text', text: headerText }];
@@ -141,7 +156,7 @@ async function mockStream(
  */
 export async function streamLLM(params: {
   messages: WireMessage[];
-  tools: AgentTool[];
+  tools: LLMToolSpec[];
   sessionId: string;
   signal: AbortSignal;
   onDelta: (text: string) => void;

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import type { AgentProfile, ApprovalRequest } from '@dabai/shared';
-import type { AgentTool } from '../skills/types.ts';
 
 export const DEFAULT_APPROVAL_TTL_MS = 15 * 60_000;
 
@@ -52,7 +51,7 @@ export interface ApprovalVerifyResult {
 export function verifyApprovalForExecution(
   approval: ApprovalRequest,
   agent: AgentProfile | null,
-  toolMap: ReadonlyMap<string, AgentTool>,
+  toolMap: ReadonlyMap<string, unknown>,
   nowMs = Date.now(),
 ): ApprovalVerifyResult {
   if (approval.status !== 'pending') {

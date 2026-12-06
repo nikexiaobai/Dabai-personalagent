@@ -1,6 +1,6 @@
 import type { Message, MessageAttachment, ToolCallRecord } from '@dabai/shared';
 import { sessionStore } from '../storage/sessionStore.ts';
-import { callToolModel, type WireContentPart, type WireMessage } from './llm.ts';
+import { callToolModel, type WireContentPart, type WireMessage } from '../llm/client.ts';
 
 export const DEFAULT_MAX_HISTORY_CHARS = 512_000;
 export const DEFAULT_MIN_RECENT_MESSAGES = 12;

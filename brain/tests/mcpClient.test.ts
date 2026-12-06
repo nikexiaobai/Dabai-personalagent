@@ -8,7 +8,7 @@ import {
   compactOlderVisionMessages,
   serializeWireMessages,
   type WireMessage,
-} from '../session/llm.ts';
+} from '../llm/client.ts';
 import { McpManager } from '../skills/mcp/manager.ts';
 import { getTool, tools } from '../skills/registry.ts';
 import { normalizeToolOutput } from '../skills/types.ts';

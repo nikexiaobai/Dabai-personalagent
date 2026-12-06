@@ -9,7 +9,7 @@ import {
   burnEphemeralVisionMessages,
   streamLLM,
   type WireMessage,
-} from './llm.ts';
+} from '../llm/client.ts';
 import { resolveRoleToolsAndPrompt } from './loopGuidance.ts';
 import { executeSingleToolCall, handleLoopError, runMaxTurnsWrapUp } from './loopHelpers.ts';
 import { notifyScheduledFinish, runPostTurnTasks } from './postRun.ts';

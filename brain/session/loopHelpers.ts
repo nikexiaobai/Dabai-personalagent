@@ -5,7 +5,7 @@ import { toolMap } from '../skills/registry.ts';
 import { normalizeToolOutput, type ToolImageAttachment } from '../skills/types.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { DEFAULT_APPROVAL_TTL_MS, formatApprovalSummary, hashToolArgs } from '../vault/approval.ts';
-import { streamLLM, type ParsedToolCall, type WireMessage } from './llm.ts';
+import { streamLLM, type ParsedToolCall, type WireMessage } from '../llm/client.ts';
 import { isScreenControlTool, screenLease, ScreenLeasePreemptedError } from './screenLease.ts';
 import { MAX_TURNS, type ActiveRun, type AgentLoopDeps } from './types.ts';
 
