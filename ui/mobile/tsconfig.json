@@ -5,7 +5,8 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "paths": {
-      "@dabai/shared": ["../../shared/index.ts"]
+      "@dabai/shared": ["../../shared/index.ts"],
+      "@dabai/client": ["../../client/index.ts"]
     }
   },
   "include": ["**/*.ts", "**/*.tsx"],

@@ -8,7 +8,7 @@
     "dev:web": "pnpm --filter @dabai/ui-web dev",
     "build:web": "pnpm --filter @dabai/ui-web build",
     "test": "pnpm --filter @dabai/brain test",
-    "typecheck": "pnpm --filter @dabai/brain typecheck && pnpm --filter @dabai/runner typecheck && pnpm --filter @dabai/ui-mobile typecheck && pnpm --filter @dabai/ui-web build",
+    "typecheck": "pnpm --filter @dabai/brain typecheck && pnpm --filter @dabai/runner typecheck && pnpm --filter @dabai/client typecheck && pnpm --filter @dabai/ui-mobile typecheck && pnpm --filter @dabai/ui-web build",
     "check": "pnpm test && pnpm typecheck"
   }
 }

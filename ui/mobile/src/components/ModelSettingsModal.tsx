@@ -67,6 +67,14 @@ export function ModelSettingsModal({ visible, onClose, onSaved }: ModelSettingsM
         apiKey: apiKey.trim() || undefined,
       });
       setTestResult(res);
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        model: model.trim(),
+        baseUrl: baseUrl.trim(),
+        latencyMs: 0,
+        error: err instanceof Error ? err.message : '连接测试失败',
+      });
     } finally {
       setTesting(false);
     }

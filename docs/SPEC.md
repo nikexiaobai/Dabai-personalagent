@@ -38,7 +38,8 @@ Dabai-personalagent/
 │   ├── routes/           # HTTP / SSE 路由（薄层，只做参数校验与转发）
 │   └── tests/            # Node 原生自动化测试（全量核心红线覆盖）
 ├── runner/               # 沙箱适配层（E2B / Docker 驱动库，由 brain 进程内调用）
-├── shared/               # 跨端共享类型与协议（包名：@dabai/shared）
+├── shared/               # 跨端共享类型与协议（包名：@dabai/shared，按领域拆文件）
+├── client/               # 跨端共享的 brain HTTP/SSE 客户端（包名：@dabai/client，平台能力由各端注入）
 └── docs/                 # 架构设计与工程规范文档
 ```
 
@@ -61,6 +62,9 @@ Dabai-personalagent/
    - 仅限单个端内部使用的纯局部类型（如某个 React 组件的 `Props`、某个后端函数的内部回调参数），保留在对应文件内部，不要污染 `shared/`。
 3. **单向依赖原则**：
    - `shared/` 只能放纯类型、常量和无副作用校验 Schema，**严禁反向依赖** `ui/`、`brain/` 或 `runner/`。
+4. **接口调用统一走 `@dabai/client`**：
+   - 新增或修改 brain HTTP / SSE 接口时，只在 `client/index.ts` 中实现一次；`ui/web/src/api/chat.ts` 与 `ui/mobile/src/api/client.ts` 只做平台胶水（地址、令牌存储、EventSource 实现）和导出名转发，**严禁在两端各写一份 fetch 逻辑**。
+   - `client/` 只依赖全局 `fetch` 与 `@dabai/shared`，严禁引入 DOM / React Native 专属 API。
 
 ---
 

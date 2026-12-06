@@ -48,6 +48,16 @@ importers:
         specifier: ~5.8.3
         version: 5.8.3
 
+  client:
+    dependencies:
+      '@dabai/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
+
   runner:
     dependencies:
       '@dabai/shared':
@@ -117,6 +127,9 @@ importers:
 
   ui/web:
     dependencies:
+      '@dabai/client':
+        specifier: workspace:*
+        version: link:../../client
       '@dabai/shared':
         specifier: workspace:*
         version: link:../../shared
