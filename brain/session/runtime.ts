@@ -45,16 +45,10 @@ class SessionRuntime {
   private readonly sandboxReaper = new SandboxReaper();
   private readonly runs = new Map<string, ActiveRun>();
   private readonly tasks: TaskCoordinator;
+  private started = false;
 
+  /** 构造函数保持无副作用：import 本模块不会触碰数据库或注册全局回调 */
   constructor() {
-    ensureMemoryStore();
-    sessionStore.ensureDefaultAgents();
-    const recovered = sessionStore.recoverOnStartup();
-    if (recovered > 0) console.log(`[dabai-brain] 启动恢复了 ${recovered} 个中断会话`);
-    const recoveredTasks = sessionStore.recoverStaleWorkingTasks();
-    if (recoveredTasks > 0) console.log(`[dabai-brain] 回收了 ${recoveredTasks} 个中断的后台 Worker 任务`);
-    sessionStore.ensureDefault();
-
     this.tasks = new TaskCoordinator({
       isSessionRunning: (sid) => this.runs.has(sid),
       startWorkerRun: (sid, prompt) => {
@@ -65,6 +59,23 @@ class SessionRuntime {
       hasSessionViewer: (sid) => this.events.hasSessionViewer(sid),
       emitGlobal: (ev) => this.events.emitGlobal(ev),
     });
+  }
+
+  /**
+   * 显式启动（幂等）：初始化记忆与默认数据、崩溃恢复、注册屏幕租约与任务回调。
+   * 由 brain/index.ts（或测试）在组装阶段调用一次。
+   */
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+
+    ensureMemoryStore();
+    sessionStore.ensureDefaultAgents();
+    const recovered = sessionStore.recoverOnStartup();
+    if (recovered > 0) console.log(`[dabai-brain] 启动恢复了 ${recovered} 个中断会话`);
+    const recoveredTasks = sessionStore.recoverStaleWorkingTasks();
+    if (recoveredTasks > 0) console.log(`[dabai-brain] 回收了 ${recoveredTasks} 个中断的后台 Worker 任务`);
+    sessionStore.ensureDefault();
 
     screenLease.onChange((lease) => {
       this.events.emitGlobal({ type: 'screen_lease_changed', lease });
@@ -375,4 +386,5 @@ class SessionRuntime {
   }
 }
 
+/** 全局单例（构造无副作用）；必须先调用 sessionRuntime.start() 再对外提供服务 */
 export const sessionRuntime = new SessionRuntime();

@@ -17,6 +17,7 @@ const {
   updateTaskTool,
 } = await import('../skills/tools/tasks.ts');
 const { sessionRuntime } = await import('../session/runtime.ts');
+sessionRuntime.start();
 
 test.after(async () => {
   await sessionRuntime.shutdown();

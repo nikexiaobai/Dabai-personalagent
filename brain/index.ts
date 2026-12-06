@@ -20,6 +20,8 @@ if (proxyUrl) {
 
 const app = createApp();
 
+sessionRuntime.start();
+
 // 组装根：把会话能力注入下层通道，避免 channels 反向 import session
 wechatBridge.attachSession({
   create: (title) => sessionRuntime.create(title),
