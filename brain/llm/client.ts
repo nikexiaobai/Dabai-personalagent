@@ -1,5 +1,5 @@
 /**
- * 大模型调用底座：只依赖 vault 读取模型配置，严禁 import session / skills / memory 等业务子域。
+ * 大模型调用底座：只依赖 vault 读取模型配置，严禁 import session / tools / memory 等业务子域。
  * 工具与图片使用最小结构类型，业务侧的 AgentTool / ToolImageAttachment 结构兼容即可传入。
  */
 export interface LLMImageInput {

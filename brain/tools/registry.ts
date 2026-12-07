@@ -1,9 +1,9 @@
-import { memoryTools } from './tools/memory.ts';
-import { sandboxTools } from './tools/sandbox.ts';
-import { taskTools } from './tools/tasks.ts';
-import { timeTools } from './tools/time.ts';
-import { webTools } from './tools/web.ts';
-import { workspaceTools } from './tools/workspace.ts';
+import { memoryTools } from './builtin/memory.ts';
+import { sandboxTools } from './builtin/sandbox.ts';
+import { taskTools } from './builtin/tasks.ts';
+import { timeTools } from './builtin/time.ts';
+import { webTools } from './builtin/web.ts';
+import { workspaceTools } from './builtin/workspace.ts';
 import type { AgentTool } from './types.ts';
 
 export type { AgentTool, ToolContext } from './types.ts';

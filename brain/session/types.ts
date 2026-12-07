@@ -1,5 +1,5 @@
 import type { AgentEvent, AgentProfile, GlobalEvent, PromptMode, QueuedPrompt } from '@dabai/shared';
-import type { ToolImageAttachment } from '../skills/types.ts';
+import type { ToolImageAttachment } from '../tools/types.ts';
 
 export const MAX_TURNS = 24;
 export const MAX_TURN_VISION_IMAGES = 2;

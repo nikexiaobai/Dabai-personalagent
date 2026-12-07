@@ -9,8 +9,8 @@ const tmpDir = mkdtempSync(join(tmpdir(), 'dabai-approval-test-'));
 process.env.DABAI_DB_PATH = join(tmpDir, 'test.db');
 
 const { sessionStore } = await import('../storage/sessionStore.ts');
-const { toolMap } = await import('../skills/registry.ts');
-const { writeWorkspaceFileTool } = await import('../skills/tools/workspace.ts');
+const { toolMap } = await import('../tools/registry.ts');
+const { writeWorkspaceFileTool } = await import('../tools/builtin/workspace.ts');
 const { hashToolArgs, verifyApprovalForExecution } = await import('../vault/approval.ts');
 
 describe('L3 高危参数摘要审批闭环', () => {

@@ -15,7 +15,7 @@ const {
   listTasksTool,
   setTaskDispatcher,
   updateTaskTool,
-} = await import('../skills/tools/tasks.ts');
+} = await import('../tools/builtin/tasks.ts');
 const { sessionRuntime } = await import('../session/runtime.ts');
 sessionRuntime.start();
 

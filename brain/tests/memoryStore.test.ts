@@ -20,8 +20,8 @@ const {
   upsertMemory,
   uriToFilePath,
 } = await import('../memory/store.ts');
-const { memoryWriteTool } = await import('../skills/tools/memory.ts');
-const { normalizeToolOutput } = await import('../skills/types.ts');
+const { memoryWriteTool } = await import('../tools/builtin/memory.ts');
+const { normalizeToolOutput } = await import('../tools/types.ts');
 
 describe('memory/store CAS 原子写入、中文 Trigram 检索、角色隔离与定期治理', () => {
   before(() => {

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { QueuedPrompt, ToolCallRecord } from '@dabai/shared';
 import { buildMemoryPrompt } from '../memory/store.ts';
-import type { ToolImageAttachment } from '../skills/types.ts';
+import type { ToolImageAttachment } from '../tools/types.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { assembleContextMessages, buildMultimodalUserWireMessage } from './context.ts';
 import {

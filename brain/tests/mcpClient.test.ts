@@ -9,9 +9,9 @@ import {
   serializeWireMessages,
   type WireMessage,
 } from '../llm/client.ts';
-import { McpManager } from '../skills/mcp/manager.ts';
-import { getTool, tools } from '../skills/registry.ts';
-import { normalizeToolOutput } from '../skills/types.ts';
+import { McpManager } from '../tools/mcp/manager.ts';
+import { getTool, tools } from '../tools/registry.ts';
+import { normalizeToolOutput } from '../tools/types.ts';
 
 const tmpDir = mkdtempSync(join(tmpdir(), 'dabai-mcp-test-'));
 

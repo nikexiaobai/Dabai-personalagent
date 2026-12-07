@@ -1,6 +1,6 @@
 import type { AgentProfile } from '@dabai/shared';
-import { tools } from '../skills/registry.ts';
-import type { AgentTool } from '../skills/types.ts';
+import { tools } from '../tools/registry.ts';
+import type { AgentTool } from '../tools/types.ts';
 
 function buildLocalControlGuidance(roleTools: AgentTool[]): string {
   const hasMacDesktop = roleTools.some((t) => t.name.startsWith('mcp__mac_desktop__'));

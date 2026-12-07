@@ -1,4 +1,4 @@
-import { getSandboxProvider } from '../skills/providers/sandbox.ts';
+import { getSandboxProvider } from '../tools/providers/sandbox.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { SANDBOX_IDLE_PAUSE_MS } from './types.ts';
 

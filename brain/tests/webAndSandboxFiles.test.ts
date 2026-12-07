@@ -6,9 +6,9 @@ import {
   isPrivateIp,
   sanitizeHtmlToText,
   wrapUntrustedWebContent,
-} from '../skills/guards/web.ts';
-import { sandboxUploadFileTool } from '../skills/tools/sandbox.ts';
-import { runWebSearch, safeFetchWebPage } from '../skills/tools/web.ts';
+} from '../tools/guards/web.ts';
+import { sandboxUploadFileTool } from '../tools/builtin/sandbox.ts';
+import { runWebSearch, safeFetchWebPage } from '../tools/builtin/web.ts';
 
 describe('联网防 SSRF / 防注入守卫与沙箱文件互传安全', () => {
   it('拦截本机、私网、云元数据、非 HTTP 协议与 DNS 重绑定私网解析', async () => {

@@ -4,7 +4,7 @@ import { createApp } from './app.ts';
 import { wechatBridge } from './channels/wechat/bridge.ts';
 import { sessionRuntime } from './session/runtime.ts';
 import { startAgentScheduler } from './session/scheduler.ts';
-import { mcpManager } from './skills/mcp/manager.ts';
+import { mcpManager } from './tools/mcp/manager.ts';
 
 const proxyUrl =
   process.env.HTTPS_PROXY ||

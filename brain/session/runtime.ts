@@ -16,7 +16,7 @@ import type {
   UpsertAgentRequest,
 } from '@dabai/shared';
 import { ensureMemoryStore } from '../memory/store.ts';
-import { setTaskChangeNotifier, setTaskDispatcher } from '../skills/tools/tasks.ts';
+import { setTaskChangeNotifier, setTaskDispatcher } from '../tools/builtin/tasks.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { executeAgentLoop } from './agentLoop.ts';
 import { abortPendingApproval, resolveApprovalAction } from './approvalRunner.ts';

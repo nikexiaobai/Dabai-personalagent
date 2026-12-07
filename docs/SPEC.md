@@ -31,7 +31,7 @@ Dabai-personalagent/
 │   ├── llm/              # 大模型调用底座（流式对话、工具模型、Wire 消息格式），不依赖任何业务子域
 │   ├── session/          # 对话流、上下文压缩、任务状态机、心跳锁与定时调度
 │   ├── vault/            # 密钥保险柜（含微信 botToken 落盘）、L3 高危参数摘要审批
-│   ├── skills/           # 内置工具（guards / providers / tools / registry）与标准 MCP Client
+│   ├── tools/            # Agent 工具箱：内置工具（builtin）、安全守卫（guards）、沙箱驱动入口（providers）、注册表（registry）与标准 MCP Client
 │   ├── channels/         # 消息通道：个人微信 Bot（双向收发 + 远程审批）与外推通知（飞书 / Telegram / ntfy / Webhook）
 │   ├── memory/           # 三层角色隔离记忆（Trigram 中文检索与定期治理）
 │   ├── storage/          # SQLite 数据库表结构与持久化（repos）
@@ -45,9 +45,9 @@ Dabai-personalagent/
 
 ### 目录铁律
 1. **`ui/` 下必须按端分目录**：网页端代码只能在 `ui/web/` 内；**严禁**把 `package.json`、`src/` 等直接铺在 `ui/` 根目录。
-2. **`brain/` 按子域放代码**：会话与流式逻辑放 `brain/session/`，密钥与审批放 `brain/vault/`，工具清单放 `brain/skills/`，记忆放 `brain/memory/`，数据库放 `brain/storage/`。
+2. **`brain/` 按子域放代码**：会话与流式逻辑放 `brain/session/`，密钥与审批放 `brain/vault/`，工具清单放 `brain/tools/`，记忆放 `brain/memory/`，数据库放 `brain/storage/`。
 3. **沙箱内严禁出现密钥**：任何 API Key、OAuth Token、Webhook Secret 只允许存在于 `brain/vault/`（或 `brain/.env`）。`runner/` 自身不读取 `process.env`，所需的沙箱控制面凭证（如 `E2B_API_KEY`）由 `brain` 显式传入，**仅用于向 E2B 控制面申请/连接沙箱，严禁注入沙箱内部环境变量、命令或文件**。
-4. **`brain/` 子域依赖方向**：`routes` → `session` → (`skills` / `memory` / `channels`) → (`storage` / `vault` / `llm`)。下层严禁 import 上层；`channels` 需要调用会话能力时，由 `brain/index.ts` 在启动时注入，严禁直接 import `session/runtime.ts`。
+4. **`brain/` 子域依赖方向**：`routes` → `session` → (`tools` / `memory` / `channels`) → (`storage` / `vault` / `llm`)。下层严禁 import 上层；`channels` 需要调用会话能力时，由 `brain/index.ts` 在启动时注入，严禁直接 import `session/runtime.ts`。
 
 ---
 

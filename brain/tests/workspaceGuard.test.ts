@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { createWorkspaceGuard, isBlockedWorkspaceEntry } from '../skills/guards/workspace.ts';
+import { createWorkspaceGuard, isBlockedWorkspaceEntry } from '../tools/guards/workspace.ts';
 
 describe('workspace 安全守卫', () => {
   let root = '';

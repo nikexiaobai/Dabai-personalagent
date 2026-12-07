@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentProfile, ApprovalRequest, ToolCallRecord } from '@dabai/shared';
-import { toolMap } from '../skills/registry.ts';
-import { normalizeToolOutput, type ToolImageAttachment } from '../skills/types.ts';
+import { toolMap } from '../tools/registry.ts';
+import { normalizeToolOutput, type ToolImageAttachment } from '../tools/types.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { verifyApprovalForExecution } from '../vault/approval.ts';
 import { executeAgentLoop } from './agentLoop.ts';

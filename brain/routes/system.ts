@@ -10,8 +10,8 @@ import { dispatchNotifications, listNotificationChannels } from '../channels/dis
 import { wechatBridge } from '../channels/wechat/bridge.ts';
 import { ensureMemoryStore } from '../memory/store.ts';
 import { sessionRuntime } from '../session/runtime.ts';
-import { mcpManager } from '../skills/mcp/manager.ts';
-import { tools } from '../skills/registry.ts';
+import { mcpManager } from '../tools/mcp/manager.ts';
+import { tools } from '../tools/registry.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import {
   getLLMConfig,
