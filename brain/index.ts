@@ -42,6 +42,9 @@ const port = Number(process.env.PORT || 8787);
 
 const server = serve({ fetch: app.fetch, port, hostname: host }, (info) => {
   console.log(`[dabai-brain] listening on http://${info.address}:${info.port}`);
+  if ((host === '0.0.0.0' || host === '::') && !process.env.OWNER_TOKEN?.trim()) {
+    console.log('[dabai-brain] 提示：当前监听局域网地址且未设置 OWNER_TOKEN；在公共 Wi-Fi 下建议于 brain/.env 配置 OWNER_TOKEN');
+  }
 });
 
 let shuttingDown = false;
@@ -49,6 +52,7 @@ async function gracefulShutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[dabai-brain] 收到 ${signal}，正在优雅释放锁与资源...`);
+  setTimeout(() => process.exit(1), 10_000).unref();
   stopScheduler();
   server.close();
   await wechatBridge.stop().catch(() => {});

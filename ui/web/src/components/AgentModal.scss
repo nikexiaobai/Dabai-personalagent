@@ -204,10 +204,19 @@
     border-radius: $radius-full;
 
     &.is-active {
-      color: $white;
-      background: $ink-primary;
-      border-color: $ink-primary;
+      color: $btn-primary-text;
+      background: $btn-primary-bg;
+      border-color: $btn-primary-bg;
     }
+  }
+
+  &__error {
+    padding: 0.55rem 0.75rem;
+    font-size: 0.78rem;
+    color: $danger-text;
+    background: $danger-soft;
+    border: 1px solid $danger-border;
+    border-radius: $radius-md;
   }
 
   &__schedule {

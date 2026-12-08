@@ -41,6 +41,8 @@ export const DABAI_BUILTIN_AVATARS = [
   { id: 'dabai-stare', label: '盯盯大白' },
 ] as const;
 
+export type DabaiBuiltinAvatarId = (typeof DABAI_BUILTIN_AVATARS)[number]['id'];
+
 export const AGENT_AVATAR_PRESETS: readonly AgentAvatarPreset[] = [
   {
     id: 'assistant-amber',
@@ -139,14 +141,15 @@ const LEGACY_AVATAR_MAP: Record<string, AgentAvatarPresetId> = {
 const PRESET_ID_SET = new Set<string>(AGENT_AVATAR_PRESETS.map((p) => p.id));
 const DABAI_BUILTIN_ID_SET = new Set<string>(DABAI_BUILTIN_AVATARS.map((p) => p.id));
 
+const RASTER_DATA_IMAGE_RE = /^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i;
+
 export function isCustomAvatarImage(avatar?: string | null): boolean {
   if (!avatar) return false;
-  return (
-    avatar.startsWith('data:image/') ||
-    avatar.startsWith('http://') ||
-    avatar.startsWith('https://') ||
-    avatar.startsWith('/')
-  );
+  const clean = avatar.trim();
+  if (!clean) return false;
+  if (RASTER_DATA_IMAGE_RE.test(clean)) return true;
+  if (clean.startsWith('http://') || clean.startsWith('https://')) return true;
+  return clean.startsWith('/') && !clean.startsWith('//') && !clean.startsWith('/\\');
 }
 
 export function normalizeAgentAvatar(avatar?: string | null): string {
@@ -154,6 +157,12 @@ export function normalizeAgentAvatar(avatar?: string | null): string {
   if (!raw) return DEFAULT_AGENT_AVATAR;
   if (DABAI_BUILTIN_ID_SET.has(raw) || PRESET_ID_SET.has(raw) || isCustomAvatarImage(raw)) return raw;
   return LEGACY_AVATAR_MAP[raw] ?? DEFAULT_AGENT_AVATAR;
+}
+
+export function formatAgentSchedule(schedule?: AgentSchedule | null, disabledLabel = ''): string {
+  if (!schedule?.enabled) return disabledLabel;
+  if (schedule.repeat === 'interval') return `每 ${schedule.intervalMinutes || 60} 分钟`;
+  return `${schedule.repeat === 'weekdays' ? '工作日' : '每天'} ${schedule.time}`;
 }
 
 export interface AgentSchedule {

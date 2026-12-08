@@ -44,6 +44,7 @@ sessionRoutes.post('/:id/prompt', async (c) => {
     return c.json(res, 202);
   } catch (e) {
     const msg = e instanceof Error ? e.message : '提交失败';
+    if (msg.includes('会话不存在')) return c.json({ error: msg }, 404);
     const isValidation = /(暂不支持|超过|为空|解析失败|解码失败|最多附带)/.test(msg);
     return c.json({ error: msg }, isValidation ? 400 : 409);
   }

@@ -21,6 +21,8 @@ dist/
 brain/memory/store/
 brain/mcp.config.json
 brain/vault/*.json
+brain/vault/*.tmp
+*.tmp
 .playwright-mcp/
 
 # OS & Editor

@@ -23,6 +23,7 @@ import type {
   RiskTier,
   SystemHealth,
   SystemToolInfo,
+  WechatBotStatus,
 } from '@dabai/shared';
 import {
   deleteMcpServer,
@@ -50,12 +51,13 @@ import {
 import './ToolsPage.scss';
 
 interface ToolsPageProps {
+  liveWechatStatus?: WechatBotStatus | null;
   onGoChat: () => void;
   onOpenSession?: (sessionId: string) => void;
 }
 
 
-export function ToolsPage({ onGoChat, onOpenSession }: ToolsPageProps) {
+export function ToolsPage({ liveWechatStatus, onGoChat, onOpenSession }: ToolsPageProps) {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -94,6 +96,21 @@ export function ToolsPage({ onGoChat, onOpenSession }: ToolsPageProps) {
   useEffect(() => {
     void load();
   }, []);
+
+  useEffect(() => {
+    if (!liveWechatStatus) return;
+    setHealth((prev) =>
+      prev
+        ? {
+            ...prev,
+            wechat: liveWechatStatus,
+            channels: prev.channels?.map((c) =>
+              c.id === 'wechat' ? { ...c, configured: liveWechatStatus.connected } : c,
+            ),
+          }
+        : prev,
+    );
+  }, [liveWechatStatus]);
 
   const handleReloadMcp = async () => {
     setReloadingMcp(true);
@@ -288,6 +305,7 @@ export function ToolsPage({ onGoChat, onOpenSession }: ToolsPageProps) {
 
         {notice && <div className="tools-page__notice">{notice}</div>}
         {error && <div className="tools-page__error">{error}</div>}
+        {loading && !health && <div className="tools-page__empty-filter">正在读取工具与运行态...</div>}
 
         {health && (
           <>
@@ -332,7 +350,8 @@ export function ToolsPage({ onGoChat, onOpenSession }: ToolsPageProps) {
 
             {/* Personal WeChat Bot Bidirectional Channel */}
             <WechatConnectCard
-              initialStatus={health.wechat}
+              initialStatus={liveWechatStatus ?? health.wechat}
+              managedByParentStream
               onOpenSession={onOpenSession}
               onStatusChange={(next) => {
                 setHealth((prev) =>

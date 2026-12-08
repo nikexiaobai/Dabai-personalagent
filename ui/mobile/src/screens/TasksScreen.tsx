@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -399,7 +401,10 @@ export function TasksScreen({ tasks, onRefresh, onOpenSession }: TasksScreenProp
 
       {/* New Task Modal */}
       <Modal visible={modalOpen} transparent animationType="slide" onRequestClose={() => setModalOpen(false)}>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           <SafeAreaView style={styles.modalSheet} edges={['bottom']}>
             <View style={styles.modalHead}>
               <Text style={styles.modalTitle}>新建任务 / 后台派发</Text>
@@ -408,45 +413,47 @@ export function TasksScreen({ tasks, onRefresh, onOpenSession }: TasksScreenProp
               </Pressable>
             </View>
 
-            <View style={styles.formField}>
-              <Text style={styles.fieldLabel}>任务标题</Text>
-              <TextInput
-                value={title}
-                onChangeText={setTitle}
-                placeholder="例如：汇总本周 Git 提交并整理周报"
-                placeholderTextColor={colors.inkFaint}
-                style={styles.input}
-              />
-            </View>
-
-            <View style={styles.formField}>
-              <Text style={styles.fieldLabel}>执行要求与边界（可选）</Text>
-              <TextInput
-                value={mandate}
-                onChangeText={setMandate}
-                placeholder="说明背景、交付形式或注意事项..."
-                placeholderTextColor={colors.inkFaint}
-                multiline
-                style={[styles.input, styles.textArea]}
-              />
-            </View>
-
-            <View style={styles.formField}>
-              <Text style={styles.fieldLabel}>优先级</Text>
-              <View style={styles.priorityRow}>
-                {(['high', 'medium', 'low'] as const).map((p) => (
-                  <Pressable
-                    key={p}
-                    onPress={() => setPriority(p)}
-                    style={[styles.priChip, priority === p && styles.priChipActive]}
-                  >
-                    <Text style={[styles.priChipText, priority === p && styles.priChipTextActive]}>
-                      {PRIORITY_META[p].label}
-                    </Text>
-                  </Pressable>
-                ))}
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <View style={styles.formField}>
+                <Text style={styles.fieldLabel}>任务标题</Text>
+                <TextInput
+                  value={title}
+                  onChangeText={setTitle}
+                  placeholder="例如：汇总本周 Git 提交并整理周报"
+                  placeholderTextColor={colors.inkFaint}
+                  style={styles.input}
+                />
               </View>
-            </View>
+
+              <View style={styles.formField}>
+                <Text style={styles.fieldLabel}>执行要求与边界（可选）</Text>
+                <TextInput
+                  value={mandate}
+                  onChangeText={setMandate}
+                  placeholder="说明背景、交付形式或注意事项..."
+                  placeholderTextColor={colors.inkFaint}
+                  multiline
+                  style={[styles.input, styles.textArea]}
+                />
+              </View>
+
+              <View style={styles.formField}>
+                <Text style={styles.fieldLabel}>优先级</Text>
+                <View style={styles.priorityRow}>
+                  {(['high', 'medium', 'low'] as const).map((p) => (
+                    <Pressable
+                      key={p}
+                      onPress={() => setPriority(p)}
+                      style={[styles.priChip, priority === p && styles.priChipActive]}
+                    >
+                      <Text style={[styles.priChipText, priority === p && styles.priChipTextActive]}>
+                        {PRIORITY_META[p].label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            </ScrollView>
 
             <View style={styles.modalActions}>
               <Pressable
@@ -468,7 +475,7 @@ export function TasksScreen({ tasks, onRefresh, onOpenSession }: TasksScreenProp
               </Pressable>
             </View>
           </SafeAreaView>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );

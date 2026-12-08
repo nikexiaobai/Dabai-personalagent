@@ -42,6 +42,8 @@ export function compressAvatarImage(file: File, targetSize = 256): Promise<strin
           canvas.height = size;
           const ctx = canvas.getContext('2d');
           if (!ctx) return null;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, size, size);
           ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
           return canvas.toDataURL('image/jpeg', quality);
         };

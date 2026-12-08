@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type {
   ModelSettingsView,
@@ -39,8 +39,17 @@ function writePersistedLLMSettings(next: PersistedLLMSettings): void {
   const filePath = getLLMSettingsPath();
   mkdirSync(dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  writeFileSync(tmpPath, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmpPath, filePath);
+  try {
+    writeFileSync(tmpPath, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      if (existsSync(tmpPath)) unlinkSync(tmpPath);
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
 }
 
 export function normalizeBaseUrl(raw: string): string {
@@ -54,13 +63,25 @@ export function normalizeBaseUrl(raw: string): string {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('API 地址仅支持 http:// 或 https:// 协议');
   }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error('API 地址格式无效：不能包含查询参数、锚点或内嵌凭据');
+  }
   return trimmed;
+}
+
+export function isLocalLoopbackBaseUrl(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    return host === '127.0.0.1' || host === 'localhost' || host === '::1';
+  } catch {
+    return false;
+  }
 }
 
 function sanitizeModelId(raw: string, fieldLabel: string): string {
   const cleaned = raw.trim();
   if (!cleaned) throw new Error(`${fieldLabel}不能为空`);
-  if (/[\r\n]/.test(cleaned) || cleaned.length > 160) {
+  if (/[\r\n\0]/.test(cleaned) || cleaned.length > 160) {
     throw new Error(`${fieldLabel}格式不合法`);
   }
   return cleaned;
@@ -72,11 +93,14 @@ export function maskApiKey(raw: string): string {
   if (clean.length <= 8) return '••••';
   return `${clean.slice(0, 4)}••••${clean.slice(-4)}`;
 }
+
 export interface LLMConfig {
   apiKey: string;
   baseUrl: string;
   model: string;
   toolModel: string;
+  /** 是否允许免 API Key 直连（用于自定义指向本机 Ollama / LM Studio / vLLM 等本地推理服务） */
+  allowKeylessLocal: boolean;
 }
 
 export interface SandboxVaultConfig {
@@ -120,7 +144,9 @@ export function getLLMConfig(): LLMConfig {
   const baseUrl = (persisted?.baseUrl?.trim() || envBaseUrl).replace(/\/+$/, '');
   const model = persisted?.model?.trim() || envModel;
   const toolModel = persisted?.toolModel?.trim() || (persisted?.model?.trim() ? model : envToolModel || model);
-  return { apiKey, baseUrl, model, toolModel };
+  const hasExplicitLocalUrl = Boolean(persisted?.baseUrl?.trim() || process.env.LLM_BASE_URL?.trim());
+  const allowKeylessLocal = !apiKey && hasExplicitLocalUrl && isLocalLoopbackBaseUrl(baseUrl);
+  return { apiKey, baseUrl, model, toolModel, allowKeylessLocal };
 }
 
 export function getModelSettingsView(): ModelSettingsView {
@@ -159,8 +185,11 @@ export function saveModelSettings(input: UpdateModelSettingsRequest): ModelSetti
     delete next.apiKey;
   } else if (typeof input.apiKey === 'string' && input.apiKey.trim()) {
     const cleanKey = input.apiKey.trim();
-    if (/[\r\n]/.test(cleanKey)) throw new Error('API Key 不能包含换行符');
-    next.apiKey = cleanKey;
+    if (/[\r\n\0]/.test(cleanKey)) throw new Error('API Key 不能包含换行符或控制字符');
+    // 防止前端误将脱敏掩码（如 sk-1••••9abc）回传覆盖真实密钥
+    if (!cleanKey.includes('••••')) {
+      next.apiKey = cleanKey;
+    }
   }
 
   next.updatedAt = new Date().toISOString();
@@ -183,10 +212,13 @@ export function resolveTestLLMConfig(draft?: UpdateModelSettingsRequest): LLMCon
   const toolModel = draft?.toolModel?.trim()
     ? sanitizeModelId(draft.toolModel, '工具调度模型')
     : current.toolModel;
+  const draftKey = draft?.apiKey?.trim();
+  const validDraftKey = draftKey && !draftKey.includes('••••') ? draftKey : '';
   const apiKey = draft?.clearApiKey
     ? process.env.LLM_API_KEY?.trim() || ''
-    : draft?.apiKey?.trim() || current.apiKey;
-  return { apiKey, baseUrl, model, toolModel };
+    : validDraftKey || current.apiKey;
+  const allowKeylessLocal = !apiKey && isLocalLoopbackBaseUrl(baseUrl);
+  return { apiKey, baseUrl, model, toolModel, allowKeylessLocal };
 }
 
 export function getOwnerToken(): string {
@@ -207,11 +239,29 @@ export function getWebSearchVaultConfig(): WebSearchVaultConfig {
 
 const SAFE_CHILD_BASE_ENV_KEYS = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL', 'NODE_ENV'];
 
+/** 严禁通过 MCP ${VAR} 模板外泄的 Brain 核心保险柜环境变量名 */
+const PROTECTED_VAULT_ENV_KEYS = new Set([
+  'OWNER_TOKEN',
+  'LLM_API_KEY',
+  'E2B_API_KEY',
+  'FEISHU_WEBHOOK_URL',
+  'FEISHU_WEBHOOK_SECRET',
+  'TELEGRAM_BOT_TOKEN',
+  'NTFY_TOKEN',
+  'CUSTOM_WEBHOOK_URL',
+  'CUSTOM_WEBHOOK_TOKEN',
+  'TAVILY_API_KEY',
+  'BRAVE_SEARCH_API_KEY',
+]);
+
 /**
- * 解析配置字符串中的 ${ENV_VAR} 占位符（所有环境变量密钥仅允许经由 brain/vault 解析）
+ * 解析配置字符串中的 ${ENV_VAR} 或 ${ENV:ENV_VAR} 占位符（禁止引用 Brain 自身核心主密钥）
  */
 export function resolveVaultTemplate(template: string): string {
-  return template.replace(/\$\{([A-Z0-9_]+)\}/g, (_match, key: string) => process.env[key]?.trim() || '');
+  return template.replace(/\$\{(?:ENV:)?([A-Z0-9_]+)\}/g, (_match, key: string) => {
+    if (PROTECTED_VAULT_ENV_KEYS.has(key)) return '';
+    return process.env[key]?.trim() || '';
+  });
 }
 
 /**

@@ -31,6 +31,9 @@ function validateSchedule(schedule: unknown): string | null {
   if (typeof s.prompt !== 'string' || s.prompt.length > 4000) {
     return 'schedule.prompt 格式错误或超出长度限制';
   }
+  if (s.enabled && !s.prompt.trim()) {
+    return '启用定时触发时，定时指令（schedule.prompt）不能为空';
+  }
   return null;
 }
 
@@ -38,8 +41,8 @@ function validateAgentPayload(body: Partial<UpsertAgentRequest>, isCreate: boole
   if (isCreate && (!body.name?.trim() || !body.systemPrompt?.trim())) {
     return '角色名称和角色指令不能为空';
   }
-  if (body.name !== undefined && (typeof body.name !== 'string' || body.name.trim().length > 60)) {
-    return '角色名称不能超过 60 个字符';
+  if (body.name !== undefined && (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 60)) {
+    return '角色名称不能为空且不能超过 60 个字符';
   }
   if (body.tagline !== undefined && (typeof body.tagline !== 'string' || body.tagline.length > 160)) {
     return '一句话定位不能超过 160 个字符';
@@ -47,8 +50,11 @@ function validateAgentPayload(body: Partial<UpsertAgentRequest>, isCreate: boole
   if (body.avatar !== undefined && (typeof body.avatar !== 'string' || body.avatar.length > 120_000)) {
     return '头像内容过大或格式无效';
   }
-  if (body.systemPrompt !== undefined && (typeof body.systemPrompt !== 'string' || body.systemPrompt.length > 12_000)) {
-    return '角色指令不能超过 12000 个字符';
+  if (
+    body.systemPrompt !== undefined &&
+    (typeof body.systemPrompt !== 'string' || !body.systemPrompt.trim() || body.systemPrompt.length > 12_000)
+  ) {
+    return '角色指令不能为空且不能超过 12000 个字符';
   }
   if (
     body.allowedTools !== undefined &&

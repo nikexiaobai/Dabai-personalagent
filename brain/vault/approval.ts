@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { AgentProfile, ApprovalRequest } from '@dabai/shared';
 
 export const DEFAULT_APPROVAL_TTL_MS = 15 * 60_000;
+const SENSITIVE_ARG_KEY_RE = /(token|secret|password|passwd|api_?key|authorization|cookie)/i;
 
 /**
  * 确定性规范化 JSON 序列化（递归按 key 排序），确保参数摘要哈希不受键顺序影响
@@ -26,6 +27,19 @@ export function hashToolArgs(toolName: string, args: Record<string, unknown>): s
   return createHash('sha256').update(`${toolName}:${canonicalJson(args)}`).digest('hex');
 }
 
+function summarizeArgsPreview(args: Record<string, unknown>, maxLen = 180): string {
+  const entries = Object.entries(args).filter(([, v]) => v !== undefined);
+  if (entries.length === 0) return '';
+  const parts = entries.map(([k, v]) => {
+    if (SENSITIVE_ARG_KEY_RE.test(k)) return `${k}=[已脱敏]`;
+    const raw = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : JSON.stringify(v);
+    const shortVal = raw.length > 64 ? `${raw.slice(0, 64)}…` : raw;
+    return `${k}=${shortVal}`;
+  });
+  const joined = parts.join(', ');
+  return joined.length > maxLen ? `${joined.slice(0, maxLen)}…` : joined;
+}
+
 export function formatApprovalSummary(toolName: string, args: Record<string, unknown>): string {
   if (toolName === 'write_workspace_file') {
     const path = typeof args.path === 'string' ? args.path : '未知路径';
@@ -33,7 +47,8 @@ export function formatApprovalSummary(toolName: string, args: Record<string, unk
     const mode = args.mode === 'append' ? '追加写入' : '覆写';
     return `${mode}工作区文件 ${path}（${contentLen} 字符）`;
   }
-  return `执行高危工具 ${toolName}`;
+  const preview = summarizeArgsPreview(args);
+  return preview ? `执行高危工具 ${toolName}（${preview}）` : `执行高危工具 ${toolName}`;
 }
 
 export interface ApprovalVerifyResult {

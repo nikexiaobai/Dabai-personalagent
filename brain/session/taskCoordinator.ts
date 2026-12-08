@@ -46,6 +46,16 @@ export class TaskCoordinator {
   }
 
   updateTask(id: string, req: UpdateTaskRequest): TaskItem | null {
+    const existing = sessionStore.getTask(id);
+    if (!existing) return null;
+    if (
+      req.status &&
+      (req.status === 'done' || req.status === 'todo') &&
+      (existing.status === 'working' || existing.status === 'needs_human') &&
+      existing.workerSessionId
+    ) {
+      this.deps.abortSession(existing.workerSessionId);
+    }
     const task = sessionStore.updateTask(id, req);
     if (task) this.deps.emitGlobal({ type: 'tasks_changed' });
     return task;
@@ -108,8 +118,14 @@ export class TaskCoordinator {
   stopTask(id: string): TaskItem | null {
     const task = sessionStore.getTask(id);
     if (!task) return null;
+    if (task.status === 'done') return task;
+    const wasRunning = Boolean(task.workerSessionId && this.deps.isSessionRunning(task.workerSessionId));
     if (task.workerSessionId) {
       this.deps.abortSession(task.workerSessionId);
+    }
+    if (wasRunning) {
+      // 运行中 Worker 的 abort 会触发 handleWorkerLifecycle({ state: 'aborted' }) 写入停止时间线，避免重复写两条
+      return sessionStore.getTask(id);
     }
     const updated = sessionStore.setTaskWorkerState(id, {
       status: 'todo',

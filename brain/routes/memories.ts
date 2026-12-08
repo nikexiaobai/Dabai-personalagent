@@ -10,11 +10,11 @@ import {
   deleteMemory,
   ensureMemoryStore,
   governMemories,
+  listMemories,
   readMemory,
   searchMemory,
   upsertMemory,
 } from '../memory/store.ts';
-import { sessionStore } from '../storage/sessionStore.ts';
 
 export const memoryRoutes = new Hono();
 
@@ -31,7 +31,7 @@ memoryRoutes.get('/', (c) => {
   if (query) {
     return c.json({ memories: searchMemory(query, { scopes, limit: 30 }) });
   }
-  return c.json({ memories: sessionStore.listMemoryMeta(scopes) });
+  return c.json({ memories: listMemories(scopes) });
 });
 
 memoryRoutes.post('/govern', (c) => {

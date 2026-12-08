@@ -3,7 +3,7 @@ import type { GlobalEvent } from '@dabai/shared';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { executeAgentLoop } from './agentLoop.ts';
 import { screenLease } from './screenLease.ts';
-import type { ActiveRun, AgentLoopDeps } from './types.ts';
+import type { ActiveRun, AgentLoopDeps, WorkerLifecycleEvent } from './types.ts';
 
 export interface ScreenResumeDeps {
   owner: string;
@@ -18,7 +18,9 @@ export interface ScreenResumeDeps {
 
 export function abortWaitingScreenLease(
   sessionId: string,
-  deps: Pick<ScreenResumeDeps, 'pushSession' | 'emitGlobal'>,
+  deps: Pick<ScreenResumeDeps, 'pushSession' | 'emitGlobal'> & {
+    onWorkerLifecycle?: (sessionId: string, ev: WorkerLifecycleEvent) => void;
+  },
 ): boolean {
   const detail = sessionStore.getDetail(sessionId);
   if (detail?.status !== 'waiting_screen_lease' && !screenLease.isPreemptedFor(sessionId)) {
@@ -26,6 +28,7 @@ export function abortWaitingScreenLease(
   }
   screenLease.release(sessionId);
   sessionStore.releaseLock(sessionId, detail?.fencingToken ?? 0, 'idle');
+  deps.onWorkerLifecycle?.(sessionId, { state: 'aborted' });
   deps.pushSession(sessionId);
   deps.emitGlobal({ type: 'agents_changed' });
   return true;
@@ -39,6 +42,13 @@ export function resumeScreenLeaseAction(sessionId: string | undefined, deps: Scr
   }
   const detail = sessionStore.getDetail(targetId);
   if (!detail || deps.isSessionRunning(targetId)) {
+    return { resumed: false, sessionId: targetId, lease: screenLease.getState() };
+  }
+  // 严防非暂停态会话（特别是 awaiting_approval 会话）被误调用 resume 接口绕过 L3 审批闸门
+  if (sessionStore.getPendingApprovalForSession(targetId)) {
+    throw new Error('当前会话有待审批的高危操作，请先完成审批后再恢复屏幕操控');
+  }
+  if (!resumedSessionId && detail.status !== 'waiting_screen_lease') {
     return { resumed: false, sessionId: targetId, lease: screenLease.getState() };
   }
 

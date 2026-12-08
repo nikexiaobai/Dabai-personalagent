@@ -1,32 +1,37 @@
-import type {
-  AgentEvent,
-  AgentProfile,
-  ApprovalRequest,
-  CreateTaskRequest,
-  GlobalEvent,
-  McpServerConfigView,
-  McpServerStatus,
-  MemoryDetail,
-  MemoryGovernanceResult,
-  MemoryMeta,
-  MemoryScope,
-  ModelConnectionTestResult,
-  ModelSettingsView,
-  NotificationChannelId,
-  NotificationChannelInfo,
-  NotificationDispatchResult,
-  ResolveApprovalRequest,
-  ScreenLeaseState,
-  SendPromptRequest,
-  SessionSummary,
-  SystemHealth,
-  TaskItem,
-  UpdateModelSettingsRequest,
-  UpdateTaskRequest,
-  UpsertAgentRequest,
-  UpsertMcpServerRequest,
-  UpsertMemoryRequest,
-  WechatBotStatus,
+import {
+  AGENT_EVENT_TYPES,
+  GLOBAL_EVENT_TYPES,
+  type AgentEvent,
+  type AgentProfile,
+  type ApprovalRequest,
+  type CreateTaskRequest,
+  type GlobalEvent,
+  type McpServerConfigView,
+  type McpServerStatus,
+  type MemoryDetail,
+  type MemoryGovernanceResult,
+  type MemoryMeta,
+  type MemoryScope,
+  type ModelConnectionTestResult,
+  type ModelSettingsView,
+  type NotificationChannelId,
+  type NotificationChannelInfo,
+  type NotificationDispatchResult,
+  type ResolveApprovalRequest,
+  type ScreenLeaseState,
+  type SendPromptRequest,
+  type SendPromptResponse,
+  type SessionDetail,
+  type SessionSummary,
+  type SystemHealth,
+  type TaskItem,
+  type TaskStatus,
+  type UpdateModelSettingsRequest,
+  type UpdateTaskRequest,
+  type UpsertAgentRequest,
+  type UpsertMcpServerRequest,
+  type UpsertMemoryRequest,
+  type WechatBotStatus,
 } from '@dabai/shared';
 
 /**
@@ -44,7 +49,7 @@ export class UnauthorizedError extends Error {
 export interface EventStreamHandlers {
   /** 收到带 data 的命名事件帧 */
   onData: (data: string) => void;
-  /** 连接级错误（无 data 的 error 事件） */
+  /** 连接级错误（无 data 的 error 事件或连接中断） */
   onConnectionError?: () => void;
 }
 
@@ -58,6 +63,14 @@ export interface BrainClientPlatform {
   getBaseUrl: () => string;
   getToken: () => string;
   createRequestId: () => string;
+  /**
+   * SSE 鉴权传递方式：
+   * - 'query'（默认，适用于浏览器原生 EventSource）：通过 ?token= 透传
+   * - 'header'（适用于移动端 react-native-sse）：通过 Authorization 请求头传递，避免 URL 暴露 token
+   */
+  sseAuthMode?: 'query' | 'header';
+  /** 任意接口返回 401 时的全局回调（例如触发网页端重新弹出令牌输入框） */
+  onUnauthorized?: () => void;
   /** 打开 SSE 流并监听给定的命名事件，返回关闭函数 */
   openEventStream: (
     url: string,
@@ -67,17 +80,17 @@ export interface BrainClientPlatform {
   ) => () => void;
 }
 
-const SESSION_EVENT_TYPES: readonly AgentEvent['type'][] = ['session', 'delta', 'error'];
-const GLOBAL_EVENT_TYPES: readonly GlobalEvent['type'][] = [
-  'agent_notification',
-  'approval_requested',
-  'agents_changed',
-  'tasks_changed',
-  'screen_lease_changed',
-  'wechat_status_changed',
-];
+interface ClientFetchOptions {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
 
-const JSON_HEADERS = { 'Content-Type': 'application/json' };
+const DEFAULT_FETCH_TIMEOUT_MS = 25_000;
+const MCP_MUTATION_TIMEOUT_MS = 70_000;
+const JSON_HEADERS: Record<string, string> = { 'Content-Type': 'application/json' };
 const enc = encodeURIComponent;
 
 function buildQuery(params: Record<string, string | undefined>): string {
@@ -97,29 +110,69 @@ export function createBrainClient(platform: BrainClientPlatform) {
 
   const url = (path: string) => `${platform.getBaseUrl()}${path}`;
 
-  async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
-    const res = await fetch(url(path), {
-      ...init,
-      headers: authHeaders(init?.headers as Record<string, string> | undefined),
-    });
+  async function fetchWithTimeout(path: string, init?: ClientFetchOptions): Promise<Response> {
+    const timeoutMs = init?.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+
+    const extSignal = init?.signal;
+    const onExtAbort = () => controller.abort();
+    if (extSignal) {
+      if (extSignal.aborted) controller.abort();
+      else extSignal.addEventListener?.('abort', onExtAbort, { once: true });
+    }
+
+    try {
+      return await fetch(url(path), {
+        method: init?.method,
+        headers: authHeaders(init?.headers),
+        body: init?.body,
+        signal: controller.signal,
+      });
+    } catch (err) {
+      if (timedOut) {
+        throw new Error(`请求超时（>${Math.round(timeoutMs / 1000)}s），请检查 Brain 服务连接`);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      extSignal?.removeEventListener?.('abort', onExtAbort);
+    }
+  }
+
+  async function jsonFetch<T>(path: string, init?: ClientFetchOptions): Promise<T> {
+    const res = await fetchWithTimeout(path, init);
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: string };
       const msg = err.error || `请求失败 (${res.status})`;
-      if (res.status === 401) throw new UnauthorizedError(msg);
+      if (res.status === 401) {
+        platform.onUnauthorized?.();
+        throw new UnauthorizedError(msg);
+      }
       throw new Error(msg);
     }
     return (await res.json()) as T;
   }
 
-  const postJson = <T>(path: string, body: unknown, method = 'POST') =>
-    jsonFetch<T>(path, { method, headers: JSON_HEADERS, body: JSON.stringify(body) });
+  const postJson = <T>(path: string, body: unknown, method = 'POST', timeoutMs?: number) =>
+    jsonFetch<T>(path, { method, headers: JSON_HEADERS, body: JSON.stringify(body), timeoutMs });
 
-  /** 不关心返回体、也不因非 2xx 抛错的轻量调用（标记已读、删除、中止） */
-  async function fireAndForget(path: string, method: string): Promise<void> {
-    await fetch(url(path), { method, headers: authHeaders() });
+  /** 轻量调用：不解析响应 JSON，但仍感知 401 并安全释放底层流 */
+  async function sendLightweight(path: string, method: string): Promise<void> {
+    const res = await fetchWithTimeout(path, { method });
+    await res.body?.cancel?.().catch(() => {});
+    if (res.status === 401) {
+      platform.onUnauthorized?.();
+      throw new UnauthorizedError();
+    }
   }
 
-  function withSseToken(path: string): string {
+  function buildSseUrl(path: string): string {
+    if (platform.sseAuthMode === 'header') return url(path);
     const token = platform.getToken();
     if (!token) return url(path);
     const sep = path.includes('?') ? '&' : '?';
@@ -134,7 +187,7 @@ export function createBrainClient(platform: BrainClientPlatform) {
     options?: EventStreamOptions,
   ): () => void {
     return platform.openEventStream(
-      withSseToken(path),
+      buildSseUrl(path),
       types,
       {
         onData: (data) => {
@@ -164,22 +217,40 @@ export function createBrainClient(platform: BrainClientPlatform) {
     triggerAgent: async (id: string): Promise<void> => {
       await jsonFetch(`/api/agents/${enc(id)}/trigger`, { method: 'POST' });
     },
-    markAgentRead: (id: string): Promise<void> => fireAndForget(`/api/agents/${enc(id)}/read`, 'POST'),
+    markAgentRead: (id: string): Promise<void> => sendLightweight(`/api/agents/${enc(id)}/read`, 'POST'),
 
     // ==================== 会话与审批 ====================
-    listSessions: async (): Promise<SessionSummary[]> =>
-      (await jsonFetch<{ sessions: SessionSummary[] }>('/api/sessions')).sessions,
+    listSessions: async (agentId?: string): Promise<SessionSummary[]> =>
+      (await jsonFetch<{ sessions: SessionSummary[] }>(`/api/sessions${buildQuery({ agentId })}`)).sessions,
+    getSession: async (id: string): Promise<SessionDetail> =>
+      (await jsonFetch<{ session: SessionDetail }>(`/api/sessions/${enc(id)}`)).session,
     createSession: async (title?: string): Promise<SessionSummary> =>
       (await postJson<{ session: SessionSummary }>('/api/sessions', title ? { title } : {})).session,
-    deleteSession: (id: string): Promise<void> => fireAndForget(`/api/sessions/${enc(id)}`, 'DELETE'),
-    sendPrompt: (id: string, body: SendPromptRequest) =>
-      postJson<unknown>(`/api/sessions/${enc(id)}/prompt`, { requestId: platform.createRequestId(), ...body }),
-    abortSession: (id: string): Promise<void> => fireAndForget(`/api/sessions/${enc(id)}/abort`, 'POST'),
+    deleteSession: async (id: string): Promise<void> => {
+      await jsonFetch(`/api/sessions/${enc(id)}`, { method: 'DELETE' });
+    },
+    sendPrompt: (id: string, body: SendPromptRequest): Promise<SendPromptResponse> =>
+      postJson<SendPromptResponse>(`/api/sessions/${enc(id)}/prompt`, {
+        ...body,
+        requestId: body.requestId || platform.createRequestId(),
+      }),
+    abortSession: async (id: string): Promise<void> => {
+      await jsonFetch(`/api/sessions/${enc(id)}/abort`, { method: 'POST' });
+    },
+    listPendingApprovals: async (): Promise<ApprovalRequest[]> =>
+      (await jsonFetch<{ approvals: ApprovalRequest[] }>('/api/approvals')).approvals,
     resolveApproval: (id: string, body: ResolveApprovalRequest): Promise<{ approval: ApprovalRequest; resumed: boolean }> =>
       postJson(`/api/approvals/${enc(id)}/resolve`, body),
 
     // ==================== 待办任务 ====================
-    listTasks: async (): Promise<TaskItem[]> => (await jsonFetch<{ tasks: TaskItem[] }>('/api/tasks')).tasks,
+    listTasks: async (params?: { status?: TaskStatus; q?: string }): Promise<TaskItem[]> =>
+      (
+        await jsonFetch<{ tasks: TaskItem[] }>(
+          `/api/tasks${buildQuery({ status: params?.status, q: params?.q?.trim() })}`,
+        )
+      ).tasks,
+    getTask: async (id: string): Promise<TaskItem> =>
+      (await jsonFetch<{ task: TaskItem }>(`/api/tasks/${enc(id)}`)).task,
     createTask: async (body: CreateTaskRequest): Promise<TaskItem> =>
       (await postJson<{ task: TaskItem }>('/api/tasks', body)).task,
     updateTask: async (id: string, body: UpdateTaskRequest): Promise<TaskItem> =>
@@ -229,12 +300,16 @@ export function createBrainClient(platform: BrainClientPlatform) {
       (await jsonFetch<{ settings: ModelSettingsView }>('/api/settings/model', { method: 'DELETE' })).settings,
     /** 连通性测试：失败以结果对象返回而非抛错（401 除外，抛 UnauthorizedError） */
     testModelSettings: async (body: UpdateModelSettingsRequest): Promise<ModelConnectionTestResult> => {
-      const res = await fetch(url('/api/settings/model/test'), {
+      const res = await fetchWithTimeout('/api/settings/model/test', {
         method: 'POST',
-        headers: authHeaders(JSON_HEADERS),
+        headers: JSON_HEADERS,
         body: JSON.stringify(body),
+        timeoutMs: 20_000,
       });
-      if (res.status === 401) throw new UnauthorizedError('访问令牌无效或未配置，请重新输入');
+      if (res.status === 401) {
+        platform.onUnauthorized?.();
+        throw new UnauthorizedError('访问令牌无效或未配置，请重新输入');
+      }
       const data = (await res.json().catch(() => ({}))) as { result?: ModelConnectionTestResult; error?: string };
       if (data.result) return data.result;
       return {
@@ -261,7 +336,7 @@ export function createBrainClient(platform: BrainClientPlatform) {
       servers: McpServerStatus[];
       serverStatus: McpServerStatus | null;
       toolCount: number;
-    }> => postJson('/api/mcp/servers', body),
+    }> => postJson('/api/mcp/servers', body, 'POST', MCP_MUTATION_TIMEOUT_MS),
     toggleMcpServer: (
       id: string,
       enabled: boolean,
@@ -270,13 +345,13 @@ export function createBrainClient(platform: BrainClientPlatform) {
       configs: McpServerConfigView[];
       servers: McpServerStatus[];
       toolCount: number;
-    }> => postJson(`/api/mcp/servers/${enc(id)}/toggle`, { enabled }, 'PATCH'),
+    }> => postJson(`/api/mcp/servers/${enc(id)}/toggle`, { enabled }, 'PATCH', MCP_MUTATION_TIMEOUT_MS),
     deleteMcpServer: (
       id: string,
     ): Promise<{ removed: boolean; configs: McpServerConfigView[]; servers: McpServerStatus[]; toolCount: number }> =>
-      jsonFetch(`/api/mcp/servers/${enc(id)}`, { method: 'DELETE' }),
+      jsonFetch(`/api/mcp/servers/${enc(id)}`, { method: 'DELETE', timeoutMs: MCP_MUTATION_TIMEOUT_MS }),
     reloadMcpServers: (): Promise<{ servers: McpServerStatus[]; configs: McpServerConfigView[]; toolCount: number }> =>
-      jsonFetch('/api/mcp/reload', { method: 'POST' }),
+      jsonFetch('/api/mcp/reload', { method: 'POST', timeoutMs: MCP_MUTATION_TIMEOUT_MS }),
 
     // ==================== 个人微信 Bot ====================
     getWechatStatus: async (): Promise<WechatBotStatus> =>
@@ -301,9 +376,12 @@ export function createBrainClient(platform: BrainClientPlatform) {
       onDisconnect?: () => void,
       options?: EventStreamOptions,
     ): (() => void) =>
-      subscribe<AgentEvent>(`/api/sessions/${enc(id)}/events`, SESSION_EVENT_TYPES, onEvent, onDisconnect, options),
-    subscribeGlobalEvents: (onEvent: (ev: GlobalEvent) => void, options?: EventStreamOptions): (() => void) =>
-      subscribe<GlobalEvent>('/api/events', GLOBAL_EVENT_TYPES, onEvent, undefined, options),
+      subscribe<AgentEvent>(`/api/sessions/${enc(id)}/events`, AGENT_EVENT_TYPES, onEvent, onDisconnect, options),
+    subscribeGlobalEvents: (
+      onEvent: (ev: GlobalEvent) => void,
+      options?: EventStreamOptions,
+      onDisconnect?: () => void,
+    ): (() => void) => subscribe<GlobalEvent>('/api/events', GLOBAL_EVENT_TYPES, onEvent, onDisconnect, options),
   };
 }
 

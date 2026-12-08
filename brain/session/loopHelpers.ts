@@ -111,6 +111,24 @@ export async function executeSingleToolCall(params: {
   const permitted = Boolean(def && (!allowedSet || allowedSet.has(tc.name)));
   const riskTier = def?.riskTier ?? 'L0';
 
+  // 若模型生成的参数 JSON 被截断或格式异常，直接向模型返回语法错误，严禁以空对象 {} 误执行工具或弹出无效 L3 审批
+  if (tc.parseError) {
+    const rec: ToolCallRecord = {
+      id: tc.id,
+      name: tc.name,
+      riskTier,
+      args: tc.args,
+      status: 'error',
+      result: tc.parseError,
+      durationMs: 0,
+    };
+    records.push(rec);
+    sessionStore.updateMessage(msgId, text, 'streaming', records);
+    wire.push({ role: 'tool', tool_call_id: tc.id, content: tc.parseError });
+    deps.pushSession(id);
+    return { suspendedForL3: false };
+  }
+
   // L3 高危操作闸门：持久化参数摘要审批单并零内存挂起会话（释放锁，重启不丢失）
   if (def && permitted && riskTier === 'L3') {
     suspendForL3Approval({ sessionId: id, runId, token, active, agent, msgId, text, tc, records, deps });
@@ -200,14 +218,17 @@ export async function runMaxTurnsWrapUp(params: {
   token: number;
   active: ActiveRun;
   wire: WireMessage[];
+  reachedLimit?: boolean;
   burnTurnScreenshots: () => void;
   deps: AgentLoopDeps;
 }): Promise<string> {
-  const { sessionId: id, runId, token, active, wire, burnTurnScreenshots, deps } = params;
+  const { sessionId: id, runId, token, active, wire, reachedLimit = true, burnTurnScreenshots, deps } = params;
   sessionStore.renewLock(id, deps.owner, token);
   wire.push({
     role: 'user',
-    content: `[系统提示] 本轮已达到最大连续执行步数上限（${MAX_TURNS} 步）。请不再调用工具，直接用简洁中文向用户汇报目前已完成的进度和结果；如果任务尚未全部做完，说明还差哪一步，并提示用户回复「继续」即可接着执行。`,
+    content: reachedLimit
+      ? `[系统提示] 本轮已达到最大连续执行步数上限（${MAX_TURNS} 步）。请不再调用工具，直接用简洁中文向用户汇报目前已完成的进度和结果；如果任务尚未全部做完，说明还差哪一步，并提示用户回复「继续」即可接着执行。`
+      : '[系统提示] 工具已执行完毕，请不再调用工具，直接基于上方工具返回结果用简洁中文回复用户。',
   });
   const wrapMsgId = `m-a-${randomUUID().slice(0, 8)}`;
   sessionStore.addMessage(id, { id: wrapMsgId, role: 'assistant', content: '', status: 'streaming' });
@@ -232,10 +253,19 @@ export async function runMaxTurnsWrapUp(params: {
   }
 
   const finalText =
-    wrapText.trim() || `本轮已执行满 ${MAX_TURNS} 步并暂停，回复「继续」我可以接着完成剩余操作。`;
+    wrapText.trim() ||
+    (reachedLimit
+      ? `本轮已执行满 ${MAX_TURNS} 步并暂停，回复「继续」我可以接着完成剩余操作。`
+      : '已完成上述工具操作。');
   active.liveText.delete(wrapMsgId);
   sessionStore.updateMessage(wrapMsgId, finalText, 'done');
-  sessionStore.checkpoint(id, runId, 'running', token, `达到步数上限 (${MAX_TURNS})，输出收尾汇报`);
+  sessionStore.checkpoint(
+    id,
+    runId,
+    'running',
+    token,
+    reachedLimit ? `达到步数上限 (${MAX_TURNS})，输出收尾汇报` : '补充工具调用后总结回复',
+  );
   deps.pushSession(id);
   return finalText;
 }
@@ -283,7 +313,8 @@ export function handleLoopError(params: {
       : `${partial}${partial ? '\n\n' : ''}[异常] ${errMsg}`;
     sessionStore.updateMessage(msgId, final, aborted ? 'aborted' : 'error');
   }
-  if (aborted) deps.clearQueue(id);
+  // 无论手动中止还是运行报错，均清空内存中未消费的临时插话队列，防止下次新话题意外串入旧队列消息
+  deps.clearQueue(id);
 
   const status = aborted ? 'idle' : 'error';
   sessionStore.checkpoint(id, runId, status, token, aborted ? '手动停止' : errMsg.slice(0, 80));

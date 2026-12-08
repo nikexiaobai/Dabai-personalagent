@@ -11,13 +11,14 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import type {
-  AgentProfile,
-  PromptAttachmentInput,
-  PromptMode,
-  ScreenLeaseState,
-  SessionDetail,
-  TaskItem,
+import {
+  formatAgentSchedule,
+  type AgentProfile,
+  type PromptAttachmentInput,
+  type PromptMode,
+  type ScreenLeaseState,
+  type SessionDetail,
+  type TaskItem,
 } from '@dabai/shared';
 import { AgentAvatar } from '../components/AgentAvatar';
 import { ApprovalCard } from '../components/chat/ApprovalCard';
@@ -60,10 +61,10 @@ interface ChatViewProps {
   onResolveApproval?: (approvalId: string, decision: 'approve' | 'reject') => Promise<void>;
 }
 
-function AssistantAvatar({ agent }: { agent?: AgentProfile | null }) {
+function AssistantAvatar({ agent, dabaiAvatar }: { agent?: AgentProfile | null; dabaiAvatar?: string }) {
   return (
     <AgentAvatar
-      avatar={agent?.avatar ?? 'dabai'}
+      avatar={agent?.avatar ?? dabaiAvatar ?? 'dabai'}
       name={agent?.name ?? '大白'}
       size="sm"
       rounded
@@ -96,7 +97,10 @@ export function ChatView({
   const [localTip, setLocalTip] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [lightbox, setLightbox] = useState<{ url: string; name: string } | null>(null);
+  const streamRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
+  const prevMsgCountRef = useRef(session.messages.length);
   const dragDepthRef = useRef(0);
 
   const dabaiName = agent?.isDefault ? agent.name?.trim() || '大白' : '大白';
@@ -125,8 +129,27 @@ export function ChatView({
     onTip: showTip,
   });
 
+  const handleStreamScroll = () => {
+    const el = streamRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottomRef.current = distanceFromBottom < 96;
+  };
+
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const msgAdded = session.messages.length > prevMsgCountRef.current;
+    prevMsgCountRef.current = session.messages.length;
+    if (!stickToBottomRef.current && !msgAdded) return;
+    const el = streamRef.current;
+    if (el) {
+      if (msgAdded && !isRunning) {
+        bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
+    } else {
+      bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+    }
   }, [
     session.messages.length,
     lastMsg?.content,
@@ -135,6 +158,16 @@ export function ChatView({
     pendingApproval?.id,
     isLeasePausedHere,
   ]);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') setLightbox(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightbox]);
 
   const addFiles = async (fileList: FileList | File[]) => {
     const incoming = Array.from(fileList);
@@ -195,6 +228,7 @@ export function ChatView({
   const submit = (text: string) => {
     if ((!text.trim() && pendingFiles.length === 0) || pendingApproval) return;
     if (isRecording) stopVoice();
+    stickToBottomRef.current = true;
     const atts = pendingFiles.length > 0 ? toPromptAttachments(pendingFiles) : undefined;
     onSend(text, isRunning ? mode : undefined, atts);
     setInput('');
@@ -207,11 +241,8 @@ export function ChatView({
     setTimeout(() => setCopiedId((p) => (p === id ? null : p)), 1500);
   };
 
-  const scheduleLabel = agent?.schedule?.enabled
-    ? agent.schedule.repeat === 'interval'
-      ? `每 ${agent.schedule.intervalMinutes || 60} 分钟自动发消息`
-      : `${agent.schedule.repeat === 'weekdays' ? '工作日' : '每天'} ${agent.schedule.time} 自动发消息`
-    : '未开启定时提醒';
+  const scheduleBase = formatAgentSchedule(agent?.schedule);
+  const scheduleLabel = scheduleBase ? `${scheduleBase} 自动发消息` : '未开启定时提醒';
 
   const isEmpty = session.messages.length === 0;
   const renderItems = useMemo(() => groupMessagesIntoTurns(session.messages), [session.messages]);
@@ -243,7 +274,7 @@ export function ChatView({
 
       {(errorBanner || localTip) && <div className="chat__error">{localTip || errorBanner}</div>}
 
-      <div className="chat__stream">
+      <div className="chat__stream" ref={streamRef} onScroll={handleStreamScroll}>
         <div className="chat__inner">
           {(session.isWorker || workerTask) && (
             <div className="chat__worker-banner">
@@ -411,7 +442,7 @@ export function ChatView({
 
                 return (
                   <div key={item.id} className="chat__row chat__row--assistant">
-                    <AssistantAvatar agent={agent} />
+                    <AssistantAvatar agent={agent} dabaiAvatar={effectiveDabaiAvatar} />
                     <div className="chat__body">
                       {item.steps.length > 0 && (
                         <ToolActivityGroup
@@ -470,7 +501,7 @@ export function ChatView({
 
               {showThinking && (
                 <div className="chat__row chat__row--assistant">
-                  <AssistantAvatar agent={agent} />
+                  <AssistantAvatar agent={agent} dabaiAvatar={effectiveDabaiAvatar} />
                   <div className="chat__thinking"><span /><span /><span /></div>
                 </div>
               )}

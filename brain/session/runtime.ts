@@ -9,14 +9,15 @@ import type {
   MessageAttachment,
   PromptAttachmentInput,
   PromptMode,
+  SendPromptResponse,
   SessionDetail,
   TaskItem,
   TaskStatus,
   UpdateTaskRequest,
   UpsertAgentRequest,
 } from '@dabai/shared';
-import { ensureMemoryStore } from '../memory/store.ts';
-import { setTaskChangeNotifier, setTaskDispatcher } from '../tools/builtin/tasks.ts';
+import { ensureMemoryStore, purgeAgentMemories } from '../memory/store.ts';
+import { setTaskChangeNotifier, setTaskDispatcher, setTaskMutators } from '../tools/builtin/tasks.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { executeAgentLoop } from './agentLoop.ts';
 import { abortPendingApproval, resolveApprovalAction } from './approvalRunner.ts';
@@ -44,6 +45,7 @@ class SessionRuntime {
   private readonly queues = new PromptQueueStore();
   private readonly sandboxReaper = new SandboxReaper();
   private readonly runs = new Map<string, ActiveRun>();
+  private readonly inFlightPrompts = new Map<string, Promise<SendPromptResponse>>();
   private readonly tasks: TaskCoordinator;
   private started = false;
 
@@ -75,6 +77,7 @@ class SessionRuntime {
     if (recovered > 0) console.log(`[dabai-brain] 启动恢复了 ${recovered} 个中断会话`);
     const recoveredTasks = sessionStore.recoverStaleWorkingTasks();
     if (recoveredTasks > 0) console.log(`[dabai-brain] 回收了 ${recoveredTasks} 个中断的后台 Worker 任务`);
+    sessionStore.pruneIdempotencyKeys();
     sessionStore.ensureDefault();
 
     screenLease.onChange((lease) => {
@@ -88,6 +91,10 @@ class SessionRuntime {
       this.events.emitGlobal({ type: 'tasks_changed' });
     });
     setTaskDispatcher((taskId) => this.dispatchTask(taskId));
+    setTaskMutators({
+      updateTask: (taskId, req) => this.updateTask(taskId, req),
+      deleteTask: (taskId) => this.deleteTask(taskId),
+    });
   }
 
   // ---------- 待办任务与 Super-Agent Worker 调度 ----------
@@ -119,6 +126,7 @@ class SessionRuntime {
   deleteAgent(id: string): boolean {
     const res = sessionStore.deleteAgent(id);
     if (!res.deleted) return false;
+    purgeAgentMemories(id);
     if (res.sessionId) {
       this.abort(res.sessionId);
       this.sandboxReaper.destroyForSession(res.sessionId);
@@ -139,15 +147,22 @@ class SessionRuntime {
     if (!agent || !agent.sessionId) {
       throw new Error(`未找到可触发的专项角色：${agentId}`);
     }
+    if (sessionStore.getPendingApprovalForSession(agent.sessionId)) {
+      throw new Error('该助手当前有待审批的高危操作，请先在对话中完成审批');
+    }
+    if (triggerMode === 'scheduled' && sessionStore.isFrozenByAmbiguousSideEffect(agent.sessionId)) {
+      throw new Error('该助手会话上次因未确认高危外部副作用冻结，禁止定时自动重试，请人工核对后手动继续');
+    }
+
     const promptText =
       agent.schedule?.prompt?.trim() ||
       `请按你的角色职责（${agent.tagline || agent.name}）主动给我发一条最新提醒。`;
 
+    const res = this.startRun(agent.sessionId, promptText, 'scheduled', true);
     if (triggerMode === 'scheduled') {
       sessionStore.markAgentTriggered(agentId, new Date().toISOString());
     }
-
-    return this.startRun(agent.sessionId, promptText, 'scheduled', true);
+    return res;
   }
 
   // ---------- 会话管理与事件订阅 ----------
@@ -200,6 +215,8 @@ class SessionRuntime {
     const eventCallbacks = {
       pushSession: (sid: string) => this.pushSession(sid),
       emitGlobal: (ev: GlobalEvent) => this.events.emitGlobal(ev),
+      onWorkerLifecycle: (sid: string, ev: Parameters<TaskCoordinator['handleWorkerLifecycle']>[1]) =>
+        this.tasks.handleWorkerLifecycle(sid, ev),
     };
     if (abortWaitingScreenLease(id, eventCallbacks)) return true;
     return abortPendingApproval(id, eventCallbacks);
@@ -256,39 +273,61 @@ class SessionRuntime {
     mode?: PromptMode,
     requestId?: string,
     rawAttachments?: PromptAttachmentInput[],
-  ) {
-    if (requestId) {
-      const cached = sessionStore.getIdempotent<{ accepted: boolean; delivery: string; deduplicated?: boolean }>(requestId);
+  ): Promise<SendPromptResponse> {
+    const cleanReqId = requestId?.trim() || undefined;
+    if (cleanReqId) {
+      const cached = sessionStore.getIdempotent<SendPromptResponse>(cleanReqId);
       if (cached) return { ...cached, deduplicated: true };
+      const inFlight = this.inFlightPrompts.get(cleanReqId);
+      if (inFlight) return (await inFlight).deduplicated ? inFlight : inFlight.then((r) => ({ ...r, deduplicated: true }));
     }
 
-    const attachments = await parsePromptAttachments(rawAttachments);
-    const content = rawContent.trim() || buildDefaultPromptForAttachments(attachments);
-    if (!content) throw new Error('消息和附件不能同时为空');
-    if (sessionStore.getPendingApprovalForSession(id)) {
-      throw new Error('当前有待审批的高危操作，请先在对话中批准或拒绝后再发送新消息');
-    }
+    const executePrompt = async (): Promise<SendPromptResponse> => {
+      if (!sessionStore.getDetail(id)) {
+        throw new Error('会话不存在');
+      }
+      const attachments = await parsePromptAttachments(rawAttachments);
+      const content = rawContent.trim() || buildDefaultPromptForAttachments(attachments);
+      if (!content) throw new Error('消息和附件不能同时为空');
+      if (sessionStore.getPendingApprovalForSession(id)) {
+        throw new Error('当前有待审批的高危操作，请先在对话中批准或拒绝后再发送新消息');
+      }
 
-    // 若会话正处于屏幕租约暂停态，用户直接发新消息即视为接管后改口/继续，平滑释放暂停态
-    if (screenLease.isPreemptedFor(id)) {
-      screenLease.resume(id);
-    }
+      // 若会话正处于屏幕租约暂停态，用户直接发新消息即视为接管后改口/继续，平滑释放暂停态
+      if (screenLease.isPreemptedFor(id)) {
+        screenLease.resume(id);
+      }
 
-    if (this.runs.has(id)) {
-      const delivery: PromptMode = mode ?? 'steer';
-      this.queues.enqueue(id, delivery, content, attachments);
-      this.pushSession(id);
-      const res = { accepted: true, delivery };
-      if (requestId) sessionStore.saveIdempotent(requestId, id, res);
+      if (this.runs.has(id)) {
+        const delivery: PromptMode = mode ?? 'steer';
+        this.queues.enqueue(id, delivery, content, attachments);
+        this.pushSession(id);
+        const res: SendPromptResponse = { accepted: true, delivery };
+        if (cleanReqId) sessionStore.saveIdempotent(cleanReqId, id, res);
+        return res;
+      }
+
+      const res = this.startRun(id, content, 'prompt', false, cleanReqId, attachments);
+      if (cleanReqId) sessionStore.saveIdempotent(cleanReqId, id, res);
       return res;
+    };
+
+    if (!cleanReqId) {
+      return executePrompt();
     }
 
-    const res = this.startRun(id, content, 'prompt', false, requestId, attachments);
-    if (requestId) sessionStore.saveIdempotent(requestId, id, res);
-    return res;
+    const promise = executePrompt().finally(() => {
+      this.inFlightPrompts.delete(cleanReqId);
+    });
+    this.inFlightPrompts.set(cleanReqId, promise);
+    return promise;
   }
 
   // ---------- 沙箱巡检与优雅停机 ----------
+  pruneIdempotencyKeys(maxAgeMs?: number): number {
+    return sessionStore.pruneIdempotencyKeys(maxAgeMs);
+  }
+
   reapIdleSandboxes(idleMs = SANDBOX_IDLE_PAUSE_MS): Promise<number> {
     return this.sandboxReaper.reapIdle((sessionId) => this.runs.has(sessionId), idleMs);
   }
@@ -304,6 +343,7 @@ class SessionRuntime {
       sessionStore.releaseLock(id, run.token, 'idle');
     }
     this.runs.clear();
+    this.inFlightPrompts.clear();
     this.queues.clearAll();
     await this.sandboxReaper.pauseAllActive();
     sessionStore.close();
@@ -316,7 +356,10 @@ class SessionRuntime {
     notifyOnFinish: boolean,
     requestId?: string,
     attachments?: MessageAttachment[],
-  ) {
+  ): SendPromptResponse {
+    if (sessionStore.getPendingApprovalForSession(id)) {
+      throw new Error('当前有待审批的高危操作，请先在对话中批准或拒绝后再发送新消息');
+    }
     const token = sessionStore.acquireLock(id, this.owner);
     if (token === null) throw new Error('当前会话正忙，请稍后再试');
 

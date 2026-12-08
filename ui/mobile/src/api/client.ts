@@ -61,6 +61,7 @@ const client = createBrainClient({
   getBaseUrl: () => currentBaseUrl,
   getToken: () => currentOwnerToken,
   createRequestId: () => `m-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+  sseAuthMode: 'header',
   openEventStream: (url, eventTypes, { onData, onConnectionError }, options) => {
     const es = new EventSource<string>(url, {
       headers: currentOwnerToken ? { Authorization: `Bearer ${currentOwnerToken}` } : {},
@@ -70,9 +71,12 @@ const client = createBrainClient({
       es.addEventListener(type, (e) => {
         const data = (e as { data?: string | null }).data;
         if (data) onData(data);
-        else if (type === 'error') onConnectionError?.();
       });
     }
+    es.addEventListener('error', (e) => {
+      const data = (e as { data?: string | null }).data;
+      if (!data) onConnectionError?.();
+    });
     return () => {
       es.removeAllEventListeners();
       es.close();
@@ -88,12 +92,15 @@ export const {
   triggerAgent,
   markAgentRead,
   listSessions,
+  getSession,
   createSession,
   deleteSession,
   sendPrompt,
   abortSession,
+  listPendingApprovals,
   resolveApproval,
   listTasks,
+  getTask,
   createTask,
   updateTask,
   dispatchTask,
@@ -115,6 +122,10 @@ export const {
   testModelSettings,
   listChannels,
   testChannel,
+  listMcpServers,
+  upsertMcpServer,
+  toggleMcpServer,
+  deleteMcpServer,
   reloadMcpServers,
   getWechatStatus,
   startWechatLogin,
@@ -138,5 +149,5 @@ export function subscribeSession(
   );
 }
 
-export const subscribeGlobalEvents: typeof client.subscribeGlobalEvents = (onEvent, options) =>
-  client.subscribeGlobalEvents(onEvent, { reconnectMs: 5000, ...options });
+export const subscribeGlobalEvents: typeof client.subscribeGlobalEvents = (onEvent, options, onDisconnect) =>
+  client.subscribeGlobalEvents(onEvent, { reconnectMs: 5000, ...options }, onDisconnect);

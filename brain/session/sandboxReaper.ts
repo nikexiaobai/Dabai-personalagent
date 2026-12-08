@@ -13,15 +13,24 @@ export class SandboxReaper {
     const sandboxId = sessionStore.getSandboxId(sessionId);
     if (!sandboxId) return;
     this.pausedSandboxes.delete(sandboxId);
-    const provider = getSandboxProvider();
-    if (provider) void provider.destroy(sandboxId);
+    try {
+      const provider = getSandboxProvider();
+      if (provider) void provider.destroy(sandboxId).catch(() => {});
+    } catch {
+      // ignore missing provider configuration during cleanup
+    }
   }
 
   /**
    * 定时巡检空闲沙箱：会话无活跃执行且超过阈值后调用 provider.pause 释放资源
    */
   async reapIdle(isSessionRunning: (sessionId: string) => boolean, idleMs = SANDBOX_IDLE_PAUSE_MS): Promise<number> {
-    const provider = getSandboxProvider();
+    let provider: ReturnType<typeof getSandboxProvider>;
+    try {
+      provider = getSandboxProvider();
+    } catch {
+      return 0;
+    }
     if (!provider) return 0;
 
     const now = Date.now();
@@ -44,7 +53,12 @@ export class SandboxReaper {
   }
 
   async pauseAllActive(): Promise<void> {
-    const provider = getSandboxProvider();
+    let provider: ReturnType<typeof getSandboxProvider>;
+    try {
+      provider = getSandboxProvider();
+    } catch {
+      return;
+    }
     if (!provider) return;
     const activeSandboxes = sessionStore
       .listBoundSandboxes()

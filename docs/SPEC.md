@@ -74,7 +74,7 @@ Dabai-personalagent/
    - `ui/*` **只能**通过 HTTP / SSE 调用 `brain`（开发期通过 Vite 代理 `/api -> http://127.0.0.1:8787`），严禁直连 `runner` 或数据库。
    - `runner` 只暴露 `SandboxProvider` 接口（ensure / exec / readFile / writeFile / pause / destroy），严禁 import `brain/` 任何模块；真正的隔离边界是沙箱本身（E2B microVM / Docker 容器）。
 2. **SSE 流式完整校验**：
-   - 会话级流式协议统一为极简 3 事件模型（`AgentEvent`）：`session`（SQLite 完整快照）、`delta`（流式增量片段）、`error`（显式错误）；全局主动提醒与角色变更走 `GlobalEvent`（`agent_notification` / `agents_changed`）。
+   - 会话级流式协议统一为极简 3 事件模型（`AgentEvent`）：`session`（SQLite 完整快照）、`delta`（流式增量片段）、`error`（显式错误）；全局主动提醒与运行态同步走 `GlobalEvent`（`agent_notification` / `approval_requested` / `screen_lease_changed` / `wechat_status_changed` / `tasks_changed` / `agents_changed`）。
    - 前后端均不得把“连接断开”等同于“正常完成”，上游流必须收到显式 `[DONE]` / `finish_reason` 结束标记才算完成。
    - 若服务端启用 `OWNER_TOKEN`，HTTP 请求携带 `Authorization: Bearer <token>`，SSE 订阅通过 `?token=` 透传鉴权。
 3. **副作用分级与冻结原则（后续接入工具时强制执行）**：
@@ -99,5 +99,5 @@ Dabai-personalagent/
 - [ ] 新增或修改的跨端数据结构是否已放入 `shared/`，并统一从 `@dabai/shared` 引用？是否没有在前端或后端留下重复类型文件？
 - [ ] 文件是否放在正确的目录层级（没有直接堆在 `ui/` 根下，没有破坏 `brain/` 各子域边界）？
 - [ ] 是否没有违背当前前端技术栈约定（未引入已移除的 Tailwind，保留了现有 Sass 与路由结构）？
-- [ ] 是否在仓库根目录执行过 `pnpm check`（依次跑 `brain` 测试、`brain` / `runner` / `ui/mobile` 的 `tsc --noEmit` 与 `ui/web` 的 `tsc -b && vite build`），确保零报错？
+- [ ] 是否在仓库根目录执行过 `pnpm check`（依次跑 `brain` 测试、`shared` / `brain` / `runner` / `client` / `ui/mobile` 的 `tsc --noEmit` 与 `ui/web` 的 `tsc -b && vite build`），确保零报错？
 - [ ] 修改验证通过后，是否已自动按 `.agents/skills/auto-commit/SKILL.md` 完成本次本地 Git 提交，并在回复中附上 Commit ID？

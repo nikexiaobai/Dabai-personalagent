@@ -10,38 +10,101 @@ const BLOCKED_EXACT_HOSTS = new Set([
   'host.docker.internal',
 ]);
 
-export function isPrivateIp(rawIp: string): boolean {
-  const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (!ip) return true;
-
-  // 处理 IPv4-mapped IPv6（如 ::ffff:127.0.0.1）
-  if (ip.startsWith('::ffff:')) {
-    return isPrivateIp(ip.slice(7));
+function expandIpv6Groups(ip: string): number[] | null {
+  let normalized = ip;
+  const lastColon = normalized.lastIndexOf(':');
+  if (lastColon !== -1 && normalized.includes('.', lastColon)) {
+    const ipv4Part = normalized.slice(lastColon + 1);
+    if (isIP(ipv4Part) !== 4) return null;
+    const octets = ipv4Part.split('.').map(Number);
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    normalized = `${normalized.slice(0, lastColon)}:${hi}:${lo}`;
   }
+
+  const halves = normalized.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+  if ((halves.length === 1 && left.length !== 8) || missing < 0) return null;
+
+  const full = [...left, ...Array<string>(missing).fill('0'), ...right];
+  if (full.length !== 8) return null;
+
+  const groups: number[] = [];
+  for (const part of full) {
+    if (!/^[0-9a-f]{1,4}$/i.test(part)) return null;
+    groups.push(Number.parseInt(part, 16));
+  }
+  return groups;
+}
+
+function groupsToIpv4(hiGroup: number, loGroup: number): string {
+  return `${(hiGroup >> 8) & 0xff}.${hiGroup & 0xff}.${(loGroup >> 8) & 0xff}.${loGroup & 0xff}`;
+}
+
+export function isPrivateIp(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (!ip) return true;
 
   const family = isIP(ip);
   if (family === 4) {
     const parts = ip.split('.').map(Number);
     if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-    const [a, b] = parts;
+    const [a, b, c] = parts;
     if (a === 0 || a === 10 || a === 127) return true;
     if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64.0.0/10
-    if (a === 169 && b === 254) return true; // Link-local & AWS/GCP metadata
+    if (a === 169 && b === 254) return true; // Link-local & cloud metadata
     if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // IETF / TEST-NET-1
     if (a === 192 && b === 168) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true; // Benchmarking 198.18.0.0/15
+    if (a === 198 && b === 51 && c === 100) return true; // TEST-NET-2
+    if (a === 203 && b === 0 && c === 113) return true; // TEST-NET-3
     if (a >= 224) return true; // Multicast & reserved
     return false;
   }
 
   if (family === 6) {
-    if (ip === '::' || ip === '::1') return true;
-    if (ip.startsWith('fc') || ip.startsWith('fd')) return true; // ULA fc00::/7
-    if (/^fe[89ab]/i.test(ip)) return true; // Link-local fe80::/10
-    if (ip.startsWith('ff')) return true; // Multicast
+    const g = expandIpv6Groups(ip);
+    if (!g) return true;
+
+    const first5Zero = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0;
+    // ::/128, ::1/128 及已弃用 IPv4-compatible ::a.b.c.d/96
+    if (first5Zero && g[5] === 0) {
+      if (g[6] === 0 && (g[7] === 0 || g[7] === 1)) return true;
+      return isPrivateIp(groupsToIpv4(g[6], g[7]));
+    }
+    // IPv4-mapped ::ffff:0:0/96（含 WHATWG URL 规范化后的 ::ffff:7f00:1 十六进制形态）
+    if (first5Zero && g[5] === 0xffff) {
+      return isPrivateIp(groupsToIpv4(g[6], g[7]));
+    }
+    // SIIT ::ffff:0:0:0/96
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0) {
+      return isPrivateIp(groupsToIpv4(g[6], g[7]));
+    }
+    // NAT64 64:ff9b::/96
+    if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+      return isPrivateIp(groupsToIpv4(g[6], g[7]));
+    }
+    // 6to4 2002::/16（内嵌前 32 位 IPv4）
+    if (g[0] === 0x2002) {
+      return isPrivateIp(groupsToIpv4(g[1], g[2]));
+    }
+    // Discard 100::/64 & Documentation 2001:db8::/32
+    if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
+    if (g[0] === 0x2001 && g[1] === 0x0db8) return true;
+    // ULA fc00::/7, Link-local fe80::/10, Multicast ff00::/8
+    if ((g[0] & 0xfe00) === 0xfc00) return true;
+    if ((g[0] & 0xffc0) === 0xfe80) return true;
+    if ((g[0] & 0xff00) === 0xff00) return true;
+
     return false;
   }
 
-  return false;
+  // 非合法 IP 默认按不安全拒绝（fail-closed）
+  return true;
 }
 
 export type DnsResolver = (hostname: string) => Promise<Array<{ address: string }>>;
@@ -67,9 +130,10 @@ export async function assertSafePublicUrl(
     throw new Error('安全策略拦截：禁止访问携带内嵌账号密码的 URL');
   }
 
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const rawHost = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = rawHost.replace(/\.+$/, '');
   if (!host || BLOCKED_EXACT_HOSTS.has(host) || BLOCKED_HOST_SUFFIXES.some((s) => host.endsWith(s))) {
-    throw new Error(`安全策略拦截（SSRF）：禁止访问本机或内网域名 ${host}`);
+    throw new Error(`安全策略拦截（SSRF）：禁止访问本机或内网域名 ${rawHost || parsed.hostname}`);
   }
 
   if (isIP(host) !== 0) {

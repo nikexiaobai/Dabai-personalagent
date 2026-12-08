@@ -5,6 +5,7 @@ import type { McpRemoteTool, McpServerConfig, McpToolCallResult, McpTransportCli
 const PROTOCOL_VERSION = '2024-11-05';
 const DEFAULT_RPC_TIMEOUT_MS = 30_000;
 const MIN_INIT_TIMEOUT_MS = 45_000;
+const MAX_STDERR_RING_CHARS = 1600;
 
 function resolveTimeoutMs(cfg: McpServerConfig, isInit = false): number {
   const base =
@@ -24,7 +25,7 @@ interface JsonRpcResponse {
 export type McpFetcher = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
 /**
- * 标准 MCP stdio 传输客户端（行分隔 JSON-RPC 2.0 + 隔离最小环境变量）
+ * 标准 MCP stdio 传输客户端（行分隔 JSON-RPC 2.0 + 隔离最小环境变量 + stderr 排空防死锁）
  */
 export function createStdioMcpClient(cfg: McpServerConfig): McpTransportClient {
   if (!cfg.command?.trim()) {
@@ -32,8 +33,10 @@ export function createStdioMcpClient(cfg: McpServerConfig): McpTransportClient {
   }
 
   let child: ChildProcessWithoutNullStreams | null = null;
+  let initPromise: Promise<void> | null = null;
   let nextId = 1;
   let buffer = '';
+  let stderrTail = '';
   const pending = new Map<
     number,
     { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
@@ -49,10 +52,18 @@ export function createStdioMcpClient(cfg: McpServerConfig): McpTransportClient {
 
   const ensureSpawned = (): ChildProcessWithoutNullStreams => {
     if (child && !child.killed) return child;
+    buffer = '';
+    stderrTail = '';
     const proc = spawn(cfg.command!, cfg.args ?? [], {
       cwd: cfg.cwd || undefined,
       env: buildIsolatedChildEnv(cfg.env),
       stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    // 必须持续消费 stderr，防止外部 MCP 子进程输出超过 64KB 管道缓冲导致写阻塞死锁
+    proc.stderr.setEncoding('utf8');
+    proc.stderr.on('data', (chunk: string) => {
+      stderrTail = (stderrTail + chunk).slice(-MAX_STDERR_RING_CHARS);
     });
 
     proc.stdout.setEncoding('utf8');
@@ -82,12 +93,24 @@ export function createStdioMcpClient(cfg: McpServerConfig): McpTransportClient {
       }
     });
 
+    proc.stdin.on('error', () => {});
     proc.on('error', (err) => {
+      child = null;
+      initPromise = null;
       rejectAll(new Error(`MCP 子进程启动失败 (${cfg.id}): ${err.message}`));
     });
     proc.on('exit', (code, signal) => {
-      child = null;
-      rejectAll(new Error(`MCP 子进程已退出 (${cfg.id}, code=${code ?? 'null'}, signal=${signal ?? 'none'})`));
+      if (child === proc) {
+        child = null;
+        initPromise = null;
+      }
+      buffer = '';
+      const errDetail = stderrTail.replace(/\s+/g, ' ').trim().slice(-240);
+      rejectAll(
+        new Error(
+          `MCP 子进程已退出 (${cfg.id}, code=${code ?? 'null'}, signal=${signal ?? 'none'})${errDetail ? `: ${errDetail}` : ''}`,
+        ),
+      );
     });
 
     child = proc;
@@ -123,27 +146,41 @@ export function createStdioMcpClient(cfg: McpServerConfig): McpTransportClient {
     proc.stdin.write(`${payload}\n`, 'utf8');
   };
 
-  return {
-    async initialize(): Promise<void> {
+  const ensureInitialized = (): Promise<void> => {
+    if (child && !child.killed && initPromise) return initPromise;
+    initPromise = (async () => {
       await request('initialize', {
         protocolVersion: PROTOCOL_VERSION,
         capabilities: {},
         clientInfo: { name: 'dabai-brain', version: '0.4.0' },
       });
       notify('notifications/initialized');
+    })().catch((err) => {
+      initPromise = null;
+      throw err;
+    });
+    return initPromise;
+  };
+
+  return {
+    async initialize(): Promise<void> {
+      await ensureInitialized();
     },
 
     async listTools(): Promise<McpRemoteTool[]> {
+      await ensureInitialized();
       const res = (await request('tools/list', {})) as { tools?: McpRemoteTool[] } | undefined;
       return Array.isArray(res?.tools) ? res.tools : [];
     },
 
     async callTool(name: string, args: Record<string, unknown>): Promise<McpToolCallResult> {
+      await ensureInitialized();
       const res = (await request('tools/call', { name, arguments: args })) as McpToolCallResult | undefined;
       return res ?? { content: [] };
     },
 
     async close(): Promise<void> {
+      initPromise = null;
       rejectAll(new Error(`MCP 客户端已关闭 (${cfg.id})`));
       if (!child) return;
       const proc = child;
@@ -267,9 +304,16 @@ export function createHttpMcpClient(
     }
 
     const ct = (res.headers.get('content-type') || '').toLowerCase();
-    const msg = ct.includes('text/event-stream')
-      ? parseRpcFromSse(raw, reqId)
-      : (JSON.parse(raw) as JsonRpcResponse);
+    let msg: JsonRpcResponse;
+    if (ct.includes('text/event-stream')) {
+      msg = parseRpcFromSse(raw, reqId);
+    } else {
+      try {
+        msg = JSON.parse(raw) as JsonRpcResponse;
+      } catch {
+        throw new Error(`HTTP MCP 响应不是有效的 JSON (${cfg.id}:${method})`);
+      }
+    }
     if (msg.error) {
       throw new Error(msg.error.message || `MCP RPC 错误 (${msg.error.code ?? -1})`);
     }

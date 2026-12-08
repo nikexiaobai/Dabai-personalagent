@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Check,
   CircleAlert,
@@ -26,6 +26,8 @@ import './WechatConnectCard.scss';
 
 interface WechatConnectCardProps {
   initialStatus?: WechatBotStatus | null;
+  /** 父层已通过全局 SSE 持续同步 status 时设为 true，避免重复建立第二条 /api/events 连接 */
+  managedByParentStream?: boolean;
   onOpenSession?: (sessionId: string) => void;
   onStatusChange?: (status: WechatBotStatus) => void;
 }
@@ -42,6 +44,7 @@ const STATE_BADGE: Record<WechatBotStatus['state'], { text: string; tone: 'ok' |
 
 export function WechatConnectCard({
   initialStatus,
+  managedByParentStream = false,
   onOpenSession,
   onStatusChange,
 }: WechatConnectCardProps) {
@@ -49,14 +52,23 @@ export function WechatConnectCard({
   const [busy, setBusy] = useState<'login' | 'verify' | 'cancel' | 'reconnect' | 'logout' | 'test' | null>(null);
   const [verifyCode, setVerifyCode] = useState('');
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+  const hasInitialRef = useRef(Boolean(initialStatus));
 
   useEffect(() => {
-    if (initialStatus) setStatus(initialStatus);
+    if (initialStatus) {
+      hasInitialRef.current = true;
+      setStatus(initialStatus);
+      if (initialStatus.state === 'connected') {
+        setVerifyCode('');
+      }
+    }
   }, [initialStatus]);
 
   useEffect(() => {
     let active = true;
-    if (!initialStatus) {
+    if (!hasInitialRef.current) {
       getWechatStatus()
         .then((s) => {
           if (active) setStatus(s);
@@ -64,10 +76,16 @@ export function WechatConnectCard({
         .catch(() => {});
     }
 
+    if (managedByParentStream) {
+      return () => {
+        active = false;
+      };
+    }
+
     const unsubscribe = subscribeGlobalEvents((ev) => {
       if (ev.type === 'wechat_status_changed') {
         setStatus(ev.status);
-        onStatusChange?.(ev.status);
+        onStatusChangeRef.current?.(ev.status);
         if (ev.status.state === 'connected') {
           setVerifyCode('');
         }
@@ -78,7 +96,7 @@ export function WechatConnectCard({
       active = false;
       unsubscribe();
     };
-  }, [initialStatus, onStatusChange]);
+  }, [managedByParentStream]);
 
   const applyStatus = (next: WechatBotStatus) => {
     setStatus(next);

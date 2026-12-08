@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { QueuedPrompt, ToolCallRecord } from '@dabai/shared';
 import { buildMemoryPrompt } from '../memory/store.ts';
+import { toolMap } from '../tools/registry.ts';
 import type { ToolImageAttachment } from '../tools/types.ts';
 import { sessionStore } from '../storage/sessionStore.ts';
 import { assembleContextMessages, buildMultimodalUserWireMessage } from './context.ts';
@@ -87,8 +88,10 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
   try {
     let turn = 0;
     let completedNaturally = false;
+    let endedOnEmptyFollowTurn = false;
     outer: while (true) {
       completedNaturally = false;
+      endedOnEmptyFollowTurn = false;
       while (turn < MAX_TURNS) {
         if (active.abort.signal.aborted) throw new DOMException('Aborted', 'AbortError');
         turn += 1;
@@ -121,8 +124,9 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
         if (llm.toolCalls.length === 0) {
           if (!text.trim() && turn > 1) {
             active.liveText.delete(msgId);
-            sessionStore.updateMessage(msgId, '', 'done');
-            completedNaturally = false;
+            sessionStore.deleteMessage(msgId);
+            endedOnEmptyFollowTurn = true;
+            deps.pushSession(id);
             break;
           }
           completedNaturally = true;
@@ -148,7 +152,7 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
           tool_calls: llm.toolCalls.map((t) => ({
             id: t.id,
             type: 'function',
-            function: { name: t.name, arguments: t.rawArgs || JSON.stringify(t.args) },
+            function: { name: t.name, arguments: t.parseError ? '{}' : t.rawArgs || JSON.stringify(t.args) },
           })),
         });
 
@@ -156,8 +160,9 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
         const turnImages: ToolImageAttachment[] = [];
         let interruptedBySteer = false;
 
-        for (const tc of llm.toolCalls) {
+        for (let tcIdx = 0; tcIdx < llm.toolCalls.length; tcIdx += 1) {
           if (active.abort.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+          const tc = llm.toolCalls[tcIdx];
           const { suspendedForL3 } = await executeSingleToolCall({
             sessionId: id,
             runId,
@@ -178,6 +183,25 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
           const steers = deps.takeQueue(id, 'steer');
           if (steers.length > 0) {
             interruptedBySteer = true;
+            // 补齐同批次尚未执行的剩余 tool_calls 回执，确保严格遵守 OpenAI/DeepSeek tool_call_id 配对协议
+            for (let remIdx = tcIdx + 1; remIdx < llm.toolCalls.length; remIdx += 1) {
+              const remTc = llm.toolCalls[remIdx];
+              const remTier = toolMap.get(remTc.name)?.riskTier ?? 'L0';
+              const skipNotice = '已跳过：用户发送了新的实时插话指令（steer）';
+              records.push({
+                id: remTc.id,
+                name: remTc.name,
+                riskTier: remTier,
+                args: remTc.args,
+                status: 'rejected',
+                result: skipNotice,
+              });
+              wire.push({
+                role: 'tool',
+                tool_call_id: remTc.id,
+                content: `[${skipNotice}，请优先响应用户紧随其后的最新指令]`,
+              });
+            }
             active.liveText.delete(msgId);
             sessionStore.updateMessage(msgId, text, 'done', records);
             injectQueued(steers);
@@ -195,24 +219,35 @@ export async function executeAgentLoop(params: AgentLoopParams, deps: AgentLoopD
         deps.pushSession(id);
       }
 
-      const nextFollowUp = deps.takeQueue(id, 'follow_up', true);
-      if (nextFollowUp.length > 0 && turn < MAX_TURNS) {
-        injectQueued(nextFollowUp);
-        continue outer;
+      // 必须在确认 turn < MAX_TURNS 后再消费 follow_up 队列，防止在达到步数上限时将用户排队消息弹出丢失
+      if (turn < MAX_TURNS) {
+        const nextFollowUp = deps.takeQueue(id, 'follow_up', true);
+        if (nextFollowUp.length > 0) {
+          injectQueued(nextFollowUp);
+          continue outer;
+        }
       }
       break;
     }
 
-    if (!completedNaturally && !active.abort.signal.aborted) {
+    const hitMaxTurns = !completedNaturally && !endedOnEmptyFollowTurn && turn >= MAX_TURNS;
+    if ((hitMaxTurns || endedOnEmptyFollowTurn) && !active.abort.signal.aborted) {
       lastAssistantText = await runMaxTurnsWrapUp({
         sessionId: id,
         runId,
         token,
         active,
         wire,
+        reachedLimit: hitMaxTurns,
         burnTurnScreenshots,
         deps,
       });
+    }
+
+    // 若收尾阶段又有新入队的 steer / follow_up，落盘保留为用户消息并提示，绝不静默丢弃或跨轮残留
+    const leftoverPrompts = [...deps.takeQueue(id, 'steer'), ...deps.takeQueue(id, 'follow_up')];
+    if (leftoverPrompts.length > 0) {
+      injectQueued(leftoverPrompts);
     }
 
     sessionStore.checkpoint(id, runId, 'completed', token, '运行完成并释放写锁');

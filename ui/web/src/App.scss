@@ -51,6 +51,12 @@
       transform: translateY(-2px);
       box-shadow: $shadow-modal;
     }
+
+    @media (max-width: 440px) {
+      right: 0.75rem;
+      left: 0.75rem;
+      max-width: none;
+    }
   }
 
   &__toast-body {

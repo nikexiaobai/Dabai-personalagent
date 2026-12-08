@@ -311,12 +311,14 @@ export async function compactSessionIfNeeded(
   if (!summary) return { compacted: false };
 
   const finalSummary = clipText(summary, 4_000);
+  const latestDetail = sessionStore.getDetail(sessionId);
+  if (!latestDetail) return { compacted: false };
   sessionStore.saveCompactionState(sessionId, finalSummary, slice.untilMsgId);
   sessionStore.checkpoint(
     sessionId,
     `compact-${Date.now()}`,
-    detail.status,
-    detail.fencingToken,
+    latestDetail.status,
+    latestDetail.fencingToken,
     `上下文滚动压缩（折叠 ${slice.toCompact.length} 条历史消息）`,
     { kind: 'compaction', compactedCount: slice.toCompact.length, untilMsgId: slice.untilMsgId },
   );

@@ -32,6 +32,15 @@ interface AgentRow {
   updated_at: string;
 }
 
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 function rowToAgent(r: AgentRow): AgentProfile {
   return {
     id: r.id,
@@ -39,9 +48,9 @@ function rowToAgent(r: AgentRow): AgentProfile {
     tagline: r.tagline,
     avatar: r.avatar,
     systemPrompt: r.system_prompt,
-    allowedTools: JSON.parse(r.allowed_tools_json || '[]') as string[],
-    notifyChannels: JSON.parse(r.notify_channels_json || '[]') as NotificationChannelId[],
-    schedule: r.schedule_json ? (JSON.parse(r.schedule_json) as AgentSchedule) : null,
+    allowedTools: safeJsonParse<string[]>(r.allowed_tools_json, []),
+    notifyChannels: safeJsonParse<NotificationChannelId[]>(r.notify_channels_json, []),
+    schedule: safeJsonParse<AgentSchedule | null>(r.schedule_json, null),
     sessionId: r.session_id,
     unreadCount: r.unread_count,
     isDefault: r.is_default === 1,
@@ -122,28 +131,39 @@ export const agentRepo = {
     const notifyChannels = Array.isArray(req.notifyChannels) ? [...new Set(req.notifyChannels)] : [];
     const schedule = req.schedule ?? null;
 
-    // 专项角色固定绑定 1 条持续对话流（像微信联系人一样按时间往下排）
-    db.prepare(
-      `INSERT INTO sessions (id, agent_id, title, status, fencing_token, created_at, updated_at)
-       VALUES (?, ?, ?, 'idle', 0, ?, ?)`,
-    ).run(sessionId, id, name, ts, ts);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      // 专项角色固定绑定 1 条持续对话流（像微信联系人一样按时间往下排）
+      db.prepare(
+        `INSERT INTO sessions (id, agent_id, title, status, fencing_token, created_at, updated_at)
+         VALUES (?, ?, ?, 'idle', 0, ?, ?)`,
+      ).run(sessionId, id, name, ts, ts);
 
-    db.prepare(
-      `INSERT INTO agents (id, name, tagline, avatar, system_prompt, allowed_tools_json, notify_channels_json, schedule_json, session_id, unread_count, is_default, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
-    ).run(
-      id,
-      name,
-      tagline,
-      avatar,
-      req.systemPrompt.trim(),
-      JSON.stringify(allowedTools),
-      JSON.stringify(notifyChannels),
-      schedule ? JSON.stringify(schedule) : null,
-      sessionId,
-      ts,
-      ts,
-    );
+      db.prepare(
+        `INSERT INTO agents (id, name, tagline, avatar, system_prompt, allowed_tools_json, notify_channels_json, schedule_json, session_id, unread_count, is_default, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+      ).run(
+        id,
+        name,
+        tagline,
+        avatar,
+        req.systemPrompt.trim(),
+        JSON.stringify(allowedTools),
+        JSON.stringify(notifyChannels),
+        schedule ? JSON.stringify(schedule) : null,
+        sessionId,
+        ts,
+        ts,
+      );
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
 
     return agentRepo.getAgent(id)!;
   },
@@ -159,7 +179,8 @@ export const agentRepo = {
       req.avatar !== undefined && req.avatar.length <= 120_000
         ? normalizeAgentAvatar(req.avatar)
         : existing.avatar;
-    const nextPrompt = req.systemPrompt !== undefined ? req.systemPrompt.trim() : existing.systemPrompt;
+    const nextPrompt =
+      req.systemPrompt !== undefined ? req.systemPrompt.trim() || existing.systemPrompt : existing.systemPrompt;
     const nextTools = req.allowedTools !== undefined ? req.allowedTools : existing.allowedTools;
     const nextChannels =
       req.notifyChannels !== undefined ? [...new Set(req.notifyChannels)] : (existing.notifyChannels ?? []);
@@ -196,9 +217,20 @@ export const agentRepo = {
   deleteAgent(id: string): { deleted: boolean; sessionId: string | null } {
     const existing = agentRepo.getAgent(id);
     if (!existing || existing.isDefault) return { deleted: false, sessionId: null };
-    db.prepare(`DELETE FROM agents WHERE id = ?`).run(id);
-    if (existing.sessionId) {
-      db.prepare(`DELETE FROM sessions WHERE id = ?`).run(existing.sessionId);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(`DELETE FROM agents WHERE id = ?`).run(id);
+      if (existing.sessionId) {
+        db.prepare(`DELETE FROM sessions WHERE id = ?`).run(existing.sessionId);
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
     }
     return { deleted: true, sessionId: existing.sessionId };
   },

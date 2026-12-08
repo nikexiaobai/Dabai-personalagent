@@ -8,10 +8,11 @@ function ensureColumn(db: DatabaseSync, table: string, column: string, def: stri
 }
 
 export function initSchema(db: DatabaseSync): void {
+  // 必须最先设置 busy_timeout，避免多进程并发打开同一 SQLite 文件切换 WAL 时立即报 database is locked
+  db.exec('PRAGMA busy_timeout = 5000;');
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 5000;
 
     CREATE TABLE IF NOT EXISTS agents (
       id TEXT PRIMARY KEY,
@@ -175,4 +176,16 @@ export function initSchema(db: DatabaseSync): void {
       );
     `);
   }
+
+  // 高频查询与外键关联索引（避免含大体积附件 base64 的 messages 表发生全表扫描）
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id);
+    CREATE INDEX IF NOT EXISTS idx_checkpoints_session_id ON checkpoints(session_id);
+    CREATE INDEX IF NOT EXISTS idx_approvals_session_status ON approvals(session_id, status);
+    CREATE INDEX IF NOT EXISTS idx_sessions_agent_updated ON sessions(agent_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_tasks_worker_session ON tasks(worker_session_id);
+    CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+    CREATE INDEX IF NOT EXISTS idx_memory_meta_scope_updated ON memory_meta(scope, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_idempotency_created_at ON idempotency_keys(created_at);
+  `);
 }

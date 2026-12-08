@@ -1,6 +1,5 @@
 import {
   VALID_NOTIFICATION_CHANNELS,
-  type ModelConnectionTestResult,
   type NotificationChannelId,
   type UpdateModelSettingsRequest,
   type UpsertMcpServerRequest,
@@ -8,11 +7,12 @@ import {
 import { Hono } from 'hono';
 import { dispatchNotifications, listNotificationChannels } from '../channels/dispatcher.ts';
 import { wechatBridge } from '../channels/wechat/bridge.ts';
-import { ensureMemoryStore } from '../memory/store.ts';
+import { testLLMConnection } from '../llm/client.ts';
+import { ensureMemoryStore, listMemories } from '../memory/store.ts';
+import { isOwnerAuthenticated } from '../middleware/auth.ts';
 import { sessionRuntime } from '../session/runtime.ts';
 import { mcpManager } from '../tools/mcp/manager.ts';
 import { tools } from '../tools/registry.ts';
-import { sessionStore } from '../storage/sessionStore.ts';
 import {
   getLLMConfig,
   getModelSettingsView,
@@ -26,20 +26,39 @@ import {
 export const systemRoutes = new Hono();
 
 systemRoutes.get('/health', (c) => {
+  const authRequired = Boolean(getOwnerToken());
+  if (authRequired && !isOwnerAuthenticated(c)) {
+    return c.json({
+      ok: true,
+      service: 'dabai-brain',
+      runtime: 'pi-durable',
+      authRequired: true,
+      mode: 'mock',
+      model: 'protected',
+      toolModel: 'protected',
+      sandbox: 'off',
+      agents: 0,
+      memories: 0,
+      tasks: 0,
+      tools: [],
+    });
+  }
+
   ensureMemoryStore();
   const llm = getLLMConfig();
   const sandbox = getSandboxVaultConfig();
+  const hasRealLLM = Boolean(llm.apiKey || llm.allowKeylessLocal);
   return c.json({
     ok: true,
     service: 'dabai-brain',
     runtime: 'pi-durable',
-    authRequired: Boolean(getOwnerToken()),
-    mode: llm.apiKey ? 'llm' : 'mock',
-    model: llm.apiKey ? llm.model : 'local-mock',
-    toolModel: llm.apiKey ? llm.toolModel : 'local-mock',
+    authRequired,
+    mode: hasRealLLM ? 'llm' : 'mock',
+    model: hasRealLLM ? llm.model : 'local-mock',
+    toolModel: hasRealLLM ? llm.toolModel : 'local-mock',
     sandbox: sandbox.provider,
     agents: sessionRuntime.listAgents().length,
-    memories: sessionStore.listMemoryMeta().length,
+    memories: listMemories().length,
     tasks: sessionRuntime.listTasks().filter((t) => t.status !== 'done').length,
     tools: tools.map((t) => ({
       name: t.name,
@@ -170,73 +189,8 @@ systemRoutes.post('/settings/model/test', async (c) => {
     return c.json({ error: e instanceof Error ? e.message : '配置参数无效' }, 400);
   }
 
-  if (!target.apiKey) {
-    const result: ModelConnectionTestResult = {
-      ok: false,
-      model: target.model,
-      baseUrl: target.baseUrl,
-      latencyMs: 0,
-      error: '尚未填写 API Key，请先输入 API Key 后再测试连接',
-    };
-    return c.json({ result }, 400);
-  }
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${target.apiKey}`,
-    'User-Agent': 'dabai-brain/0.4',
-  };
-  if (target.baseUrl.includes('opencode.ai')) {
-    headers['x-opencode-session'] = 'dabai-model-test';
-  }
-
-  const t0 = Date.now();
-  try {
-    const res = await fetch(`${target.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      signal: AbortSignal.timeout(15_000),
-      body: JSON.stringify({
-        model: target.model,
-        stream: false,
-        max_tokens: 16,
-        messages: [{ role: 'user', content: '请仅回复 OK' }],
-      }),
-    });
-    const latencyMs = Date.now() - t0;
-    if (!res.ok) {
-      const detail = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 180);
-      const result: ModelConnectionTestResult = {
-        ok: false,
-        model: target.model,
-        baseUrl: target.baseUrl,
-        latencyMs,
-        error: `上游接口返回 HTTP ${res.status}${detail ? `：${detail}` : ''}`,
-      };
-      return c.json({ result }, 502);
-    }
-    const data = (await res.json().catch(() => ({}))) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const reply = data.choices?.[0]?.message?.content?.trim() || 'OK';
-    const result: ModelConnectionTestResult = {
-      ok: true,
-      model: target.model,
-      baseUrl: target.baseUrl,
-      latencyMs,
-      reply: reply.slice(0, 80),
-    };
-    return c.json({ result });
-  } catch (e) {
-    const result: ModelConnectionTestResult = {
-      ok: false,
-      model: target.model,
-      baseUrl: target.baseUrl,
-      latencyMs: Date.now() - t0,
-      error: e instanceof Error ? e.message : '无法连接模型接口',
-    };
-    return c.json({ result }, 502);
-  }
+  const { status, result } = await testLLMConnection(target);
+  return c.json({ result }, status);
 });
 
 systemRoutes.post('/channels/:id/test', async (c) => {

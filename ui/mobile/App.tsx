@@ -18,6 +18,7 @@ import {
   deleteSession,
   getConnectionConfig,
   getScreenLease,
+  getSession,
   getWechatStatus,
   listAgents,
   listSessions,
@@ -180,9 +181,11 @@ function MainApp() {
     if (!activeId || tab !== 'chat') return;
     const bound = agents.find((a) => a.sessionId === activeId && a.unreadCount > 0);
     if (!bound) return;
-    void markAgentRead(bound.id).then(() => {
-      setAgents((prev) => prev.map((a) => (a.id === bound.id ? { ...a, unreadCount: 0 } : a)));
-    });
+    void markAgentRead(bound.id)
+      .then(() => {
+        setAgents((prev) => prev.map((a) => (a.id === bound.id ? { ...a, unreadCount: 0 } : a)));
+      })
+      .catch(() => {});
   }, [activeId, agents, tab]);
 
   // 订阅当前会话的 Pi Durable SSE 流
@@ -246,17 +249,22 @@ function MainApp() {
   };
 
   const handleDelete = async (id: string) => {
-    await deleteSession(id);
-    const rest = sessions.filter((s) => s.id !== id);
-    const mainRest = rest.filter((s) => !s.isWorker);
-    if (!mainRest.length) {
-      const fresh = await createSession();
-      setSessions([fresh, ...rest]);
-      setActiveId(fresh.id);
-      return;
+    try {
+      setError(null);
+      await deleteSession(id);
+      const rest = sessions.filter((s) => s.id !== id);
+      const mainRest = rest.filter((s) => (!s.agentId || s.agentId === 'dabai') && !s.isWorker);
+      if (!mainRest.length) {
+        const fresh = await createSession();
+        setSessions([fresh, ...rest]);
+        if (id === activeId) setActiveId(fresh.id);
+        return;
+      }
+      setSessions(rest);
+      if (id === activeId) setActiveId(mainRest[0].id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '删除会话失败');
     }
-    setSessions(rest);
-    if (id === activeId) setActiveId(mainRest[0].id);
   };
 
   const handleSend = async (
@@ -288,6 +296,10 @@ function MainApp() {
       await resolveApproval(approvalId, { decision });
     } catch (e) {
       setError(e instanceof Error ? e.message : '审批处理失败');
+      if (activeId) {
+        const latest = await getSession(activeId).catch(() => null);
+        if (latest) setActive(latest);
+      }
     }
   };
 
@@ -317,7 +329,12 @@ function MainApp() {
     setActive(null);
   };
 
-  const activeAgent = active ? (agents.find((a) => a.id === active.agentId) ?? null) : null;
+  const dabaiAgent = agents.find((a) => a.isDefault || a.id === 'dabai') ?? null;
+  const activeAgent = active
+    ? active.agentId && active.agentId !== 'dabai'
+      ? (agents.find((a) => a.id === active.agentId) ?? null)
+      : dabaiAgent
+    : dabaiAgent;
 
   const taskDot = useMemo<'red' | 'amber' | undefined>(() => {
     if (tasks.some((t) => t.status === 'needs_human')) return 'red';
@@ -336,6 +353,7 @@ function MainApp() {
       <SafeAreaView style={styles.main} edges={['top']}>
         {tab === 'chat' ? (
           <ChatScreen
+            key={activeId ?? 'empty'}
             session={active?.id === activeId ? active : null}
             agent={activeAgent}
             screenLease={screenLease}
@@ -349,7 +367,13 @@ function MainApp() {
               void bootstrapAll();
             }}
             onSend={(t, m, att) => void handleSend(t, m, att)}
-            onAbort={() => activeId && void abortSession(activeId)}
+            onAbort={() => {
+              if (activeId) {
+                void abortSession(activeId).catch((e) =>
+                  setError(e instanceof Error ? e.message : '停止任务失败'),
+                );
+              }
+            }}
             onTriggerAgent={
               activeAgent && !activeAgent.isDefault
                 ? () => void handleTriggerAgent(activeAgent)

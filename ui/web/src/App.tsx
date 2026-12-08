@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { Bot, Brain, CheckSquare, MessageSquare, Wrench } from 'lucide-react';
 import type {
@@ -29,15 +29,16 @@ import { ToastBanner } from './components/ToastBanner';
 import { TopNav, type TopNavTab } from './components/TopNav';
 import { useTaskActions } from './hooks/useTaskActions';
 import { useWorkspaceStreams } from './hooks/useWorkspaceStreams';
-import { AgentsPage } from './pages/AgentsPage';
 import { ChatView } from './pages/ChatView';
-import { MemoryPage } from './pages/MemoryPage';
 import { NotFound } from './pages/NotFound';
-import { TasksPage } from './pages/TasksPage';
-import { ToolsPage } from './pages/ToolsPage';
 import { resolveDabaiAvatarSrc } from './utils/avatar';
 import { applyThemeMode, getInitialTheme, type ThemeMode } from './utils/theme';
 import './App.scss';
+
+const AgentsPage = lazy(() => import('./pages/AgentsPage').then((m) => ({ default: m.AgentsPage })));
+const MemoryPage = lazy(() => import('./pages/MemoryPage').then((m) => ({ default: m.MemoryPage })));
+const TasksPage = lazy(() => import('./pages/TasksPage').then((m) => ({ default: m.TasksPage })));
+const ToolsPage = lazy(() => import('./pages/ToolsPage').then((m) => ({ default: m.ToolsPage })));
 
 export function App() {
   const [notice, setNotice] = useState<string | null>(null);
@@ -68,6 +69,7 @@ export function App() {
     setTasks,
     loading,
     active,
+    sessionMissing,
     error,
     setError,
     authRequired,
@@ -77,7 +79,9 @@ export function App() {
     setToast,
     screenLease,
     setScreenLease,
+    wechatStatus,
     refreshAll,
+    refreshActiveSession,
     handleSubmitToken,
   } = useWorkspaceStreams({
     activeId,
@@ -123,8 +127,8 @@ export function App() {
     else if (activeTab === 'agents') document.title = '助手 · Dabai';
     else if (activeTab === 'memory') document.title = '记忆 · Dabai';
     else if (activeTab === 'tools') document.title = '工具 · Dabai';
-    else document.title = active ? `${active.title} · Dabai` : 'Dabai · Personal Agent';
-  }, [active, activeTab]);
+    else document.title = active && active.id === activeId ? `${active.title} · Dabai` : 'Dabai · Personal Agent';
+  }, [active, activeId, activeTab]);
 
   const handleSelectTab = (key: string) => {
     if (key === 'chat') {
@@ -139,13 +143,20 @@ export function App() {
   };
 
   const handleOpenAgentChat = async (agent: AgentProfile) => {
-    if (agent.unreadCount > 0) await markAgentRead(agent.id);
+    if (agent.unreadCount > 0) {
+      await markAgentRead(agent.id).catch(() => {});
+    }
     if (agent.sessionId) {
-      if (!sessions.some((s) => s.id === agent.sessionId)) await refreshAll();
+      if (!sessions.some((s) => s.id === agent.sessionId)) {
+        await refreshAll().catch(() => {});
+      }
       navigate(`/c/${agent.sessionId}`);
       return;
     }
-    const dabaiSession = sessions.find((s) => !s.agentId || s.agentId === 'dabai') ?? sessions[0];
+    const dabaiSession =
+      sessions.find((s) => (!s.agentId || s.agentId === 'dabai') && !s.isWorker) ??
+      sessions.find((s) => !s.isWorker) ??
+      sessions[0];
     navigate(dabaiSession ? `/c/${dabaiSession.id}` : '/');
   };
 
@@ -181,7 +192,11 @@ export function App() {
     await deleteAgent(id);
     const { sessions: nextSessions } = await refreshAll();
     if (target?.sessionId && target.sessionId === activeId) {
-      navigate(nextSessions[0] ? `/c/${nextSessions[0].id}` : '/', { replace: true });
+      const nextMain =
+        nextSessions.find((s) => (!s.agentId || s.agentId === 'dabai') && !s.isWorker) ??
+        nextSessions.find((s) => !s.isWorker) ??
+        nextSessions[0];
+      navigate(nextMain ? `/c/${nextMain.id}` : '/', { replace: true });
     }
   };
 
@@ -197,23 +212,37 @@ export function App() {
   };
 
   const handleNew = async () => {
-    const created = await createSession();
-    setSessions((prev) => [created, ...prev]);
-    setSidebarOpen(false);
-    navigate(`/c/${created.id}`);
+    try {
+      setError(null);
+      const created = await createSession();
+      setSessions((prev) => [created, ...prev]);
+      setSidebarOpen(false);
+      navigate(`/c/${created.id}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '创建新对话失败');
+    }
   };
 
   const handleDelete = async (id: string) => {
-    await deleteSession(id);
-    const rest = sessions.filter((s) => s.id !== id);
-    if (!rest.length) {
-      const fresh = await createSession();
-      setSessions([fresh]);
-      navigate(`/c/${fresh.id}`, { replace: true });
-      return;
+    try {
+      setError(null);
+      await deleteSession(id);
+      const rest = sessions.filter((s) => s.id !== id);
+      const mainRest = rest.filter((s) => (!s.agentId || s.agentId === 'dabai') && !s.isWorker);
+      if (mainRest.length === 0) {
+        const fresh = await createSession();
+        setSessions([fresh, ...rest]);
+        if (id === activeId) navigate(`/c/${fresh.id}`, { replace: true });
+        return;
+      }
+      setSessions(rest);
+      if (id === activeId) {
+        if (lastSessionIdRef.current === id) lastSessionIdRef.current = mainRest[0].id;
+        navigate(`/c/${mainRest[0].id}`, { replace: true });
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '删除对话失败');
     }
-    setSessions(rest);
-    if (id === activeId) navigate(`/c/${rest[0].id}`, { replace: true });
   };
 
   const handleSend = async (text: string, mode?: PromptMode, attachments?: PromptAttachmentInput[]) => {
@@ -223,6 +252,15 @@ export function App() {
       await sendPrompt(activeId, { content: text, mode, attachments });
     } catch (e) {
       setError(e instanceof Error ? e.message : '发送失败');
+    }
+  };
+
+  const handleAbort = async () => {
+    if (!activeId) return;
+    try {
+      await abortSession(activeId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '停止任务失败');
     }
   };
 
@@ -251,10 +289,11 @@ export function App() {
       await resolveApproval(approvalId, { decision });
     } catch (e) {
       setError(e instanceof Error ? e.message : '审批处理失败');
+      // 审批单若已在微信端处理或已超时过期，主动重拉会话快照解除前端输入锁定
+      await refreshActiveSession(activeId);
     }
   };
 
-  const exists = Boolean(activeId && sessions.some((s) => s.id === activeId));
   const dabaiAgent = agents.find((a) => a.isDefault || a.id === 'dabai') ?? null;
   const dabaiAvatar = dabaiAgent?.avatar ?? 'dabai';
   const activeAgent = active
@@ -273,6 +312,7 @@ export function App() {
     iconEl.href = src;
     iconEl.type = src.startsWith('data:image/png') || src.endsWith('.png') ? 'image/png' : 'image/jpeg';
   }, [dabaiAvatar]);
+
   const defaultLandingSession =
     sessions.find((s) => (!s.agentId || s.agentId === 'dabai') && !s.isWorker) ??
     sessions.find((s) => !s.isWorker) ??
@@ -345,110 +385,113 @@ export function App() {
           />
         )}
 
-        <Routes>
-          <Route
-            path="/"
-            element={
-              defaultLandingSession ? (
-                <Navigate to={`/c/${defaultLandingSession.id}`} replace />
-              ) : (
-                <main className="app__loading">{loading ? '正在连接 Dabai Brain...' : error || '暂无会话'}</main>
-              )
-            }
-          />
-          <Route
-            path="/c/:sessionId"
-            element={
-              loading ? (
-                <main className="app__loading">正在加载会话...</main>
-              ) : exists && active && active.id === activeId ? (
-                <ChatView
-                  key={active.id}
-                  session={active}
-                  agent={activeAgent}
-                  dabaiAvatar={dabaiAvatar}
-                  workerTask={activeWorkerTask}
-                  screenLease={screenLease ?? active.screenLease ?? null}
-                  errorBanner={error}
-                  onSend={(t, m, atts) => void handleSend(t, m, atts)}
-                  onAbort={() => activeId && void abortSession(activeId)}
-                  onPreemptScreen={handlePreemptScreen}
-                  onResumeScreen={handleResumeScreen}
-                  onOpenDabaiSettings={() => openSettings('profile')}
-                  onOpenTasks={(taskId) =>
-                    navigate(taskId ? `/tasks?task=${encodeURIComponent(taskId)}` : '/tasks')
-                  }
-                  onEditAgent={
-                    activeAgent && !activeAgent.isDefault
-                      ? () => {
-                          setEditingAgent(activeAgent);
-                          setAgentModalOpen(true);
-                        }
-                      : undefined
-                  }
-                  onTriggerAgent={
-                    activeAgent && !activeAgent.isDefault
-                      ? () => void handleTriggerAgent(activeAgent)
-                      : undefined
-                  }
-                  onResolveApproval={handleResolveApproval}
+        <Suspense fallback={<main className="app__loading">正在加载页面...</main>}>
+          <Routes>
+            <Route
+              path="/"
+              element={
+                defaultLandingSession ? (
+                  <Navigate to={`/c/${defaultLandingSession.id}`} replace />
+                ) : (
+                  <main className="app__loading">{loading ? '正在连接 Dabai Brain...' : error || '暂无会话'}</main>
+                )
+              }
+            />
+            <Route
+              path="/c/:sessionId"
+              element={
+                loading ? (
+                  <main className="app__loading">正在加载会话...</main>
+                ) : sessionMissing ? (
+                  <Navigate to="/" replace />
+                ) : active && active.id === activeId ? (
+                  <ChatView
+                    key={active.id}
+                    session={active}
+                    agent={activeAgent}
+                    dabaiAvatar={dabaiAvatar}
+                    workerTask={activeWorkerTask}
+                    screenLease={screenLease ?? active.screenLease ?? null}
+                    errorBanner={error}
+                    onSend={(t, m, atts) => void handleSend(t, m, atts)}
+                    onAbort={() => void handleAbort()}
+                    onPreemptScreen={handlePreemptScreen}
+                    onResumeScreen={handleResumeScreen}
+                    onOpenDabaiSettings={() => openSettings('profile')}
+                    onOpenTasks={(taskId) =>
+                      navigate(taskId ? `/tasks?task=${encodeURIComponent(taskId)}` : '/tasks')
+                    }
+                    onEditAgent={
+                      activeAgent && !activeAgent.isDefault
+                        ? () => {
+                            setEditingAgent(activeAgent);
+                            setAgentModalOpen(true);
+                          }
+                        : undefined
+                    }
+                    onTriggerAgent={
+                      activeAgent && !activeAgent.isDefault
+                        ? () => void handleTriggerAgent(activeAgent)
+                        : undefined
+                    }
+                    onResolveApproval={handleResolveApproval}
+                  />
+                ) : (
+                  <main className="app__loading">{error || '正在同步会话...'}</main>
+                )
+              }
+            />
+            <Route
+              path="/tasks"
+              element={
+                <TasksPage
+                  tasks={tasks}
+                  onCreate={taskActions.handleCreateTask}
+                  onUpdate={taskActions.handleUpdateTask}
+                  onDispatch={taskActions.handleDispatchTask}
+                  onStop={taskActions.handleStopTask}
+                  onDelete={taskActions.handleDeleteTask}
+                  onClearCompleted={taskActions.handleClearCompletedTasks}
+                  onOpenSession={(sid) => navigate(`/c/${sid}`)}
                 />
-              ) : exists ? (
-                <main className="app__loading">正在同步...</main>
-              ) : (
-                <Navigate to="/" replace />
-              )
-            }
-          />
-          <Route
-            path="/tasks"
-            element={
-              <TasksPage
-                tasks={tasks}
-                onCreate={taskActions.handleCreateTask}
-                onUpdate={taskActions.handleUpdateTask}
-                onDispatch={taskActions.handleDispatchTask}
-                onStop={taskActions.handleStopTask}
-                onDelete={taskActions.handleDeleteTask}
-                onClearCompleted={taskActions.handleClearCompletedTasks}
-                onOpenSession={(sid) => navigate(`/c/${sid}`)}
-              />
-            }
-          />
-          <Route
-            path="/agents"
-            element={
-              <AgentsPage
-                agents={agents}
-                notice={notice}
-                error={error}
-                onOpenNew={() => {
-                  setEditingAgent(null);
-                  setAgentModalOpen(true);
-                }}
-                onEdit={(agent) => {
-                  setEditingAgent(agent);
-                  setAgentModalOpen(true);
-                }}
-                onTrigger={(agent) => void handleTriggerAgent(agent)}
-                onOpenChat={(agent) => void handleOpenAgentChat(agent)}
-                onOpenDabaiSettings={() => openSettings('profile')}
-              />
-            }
-          />
-          <Route path="/memory" element={<MemoryPage agents={agents} />} />
-          <Route
-            path="/tools"
-            element={
-              <ToolsPage
-                key={toolsRefreshKey}
-                onGoChat={() => handleSelectTab('chat')}
-                onOpenSession={(sid) => navigate(`/c/${sid}`)}
-              />
-            }
-          />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+              }
+            />
+            <Route
+              path="/agents"
+              element={
+                <AgentsPage
+                  agents={agents}
+                  notice={notice}
+                  error={error}
+                  onOpenNew={() => {
+                    setEditingAgent(null);
+                    setAgentModalOpen(true);
+                  }}
+                  onEdit={(agent) => {
+                    setEditingAgent(agent);
+                    setAgentModalOpen(true);
+                  }}
+                  onTrigger={(agent) => void handleTriggerAgent(agent)}
+                  onOpenChat={(agent) => void handleOpenAgentChat(agent)}
+                  onOpenDabaiSettings={() => openSettings('profile')}
+                />
+              }
+            />
+            <Route path="/memory" element={<MemoryPage agents={agents} />} />
+            <Route
+              path="/tools"
+              element={
+                <ToolsPage
+                  key={toolsRefreshKey}
+                  liveWechatStatus={wechatStatus}
+                  onGoChat={() => handleSelectTab('chat')}
+                  onOpenSession={(sid) => navigate(`/c/${sid}`)}
+                />
+              }
+            />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
       </div>
 
       <AgentModal

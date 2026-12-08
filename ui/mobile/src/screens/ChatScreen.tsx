@@ -31,12 +31,15 @@ import {
   SquarePen,
   X,
 } from 'lucide-react-native';
-import type {
-  AgentProfile,
-  PromptAttachmentInput,
-  PromptMode,
-  ScreenLeaseState,
-  SessionDetail,
+import {
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_ATTACHMENT_RAW_BYTES,
+  formatAgentSchedule,
+  type AgentProfile,
+  type PromptAttachmentInput,
+  type PromptMode,
+  type ScreenLeaseState,
+  type SessionDetail,
 } from '@dabai/shared';
 import { AgentAvatar } from '../components/AgentAvatar';
 import { MessageItem } from '../components/MessageItem';
@@ -47,8 +50,8 @@ import { ApprovalCard } from './chat/ApprovalCard';
 import { buildRenderEntries, type RenderEntry } from './chat/buildRenderEntries';
 import { styles } from './chat/styles';
 
-const MAX_ATTACHMENTS = 4;
-const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+const MAX_ATTACHMENTS = MAX_ATTACHMENTS_PER_MESSAGE;
+const MAX_ATTACHMENT_BYTES = MAX_ATTACHMENT_RAW_BYTES;
 
 const QUICK_PROMPTS = [
   { title: '沙箱跑一段代码', desc: '在 E2B 云沙箱执行 Python', prompt: '在沙箱里用 Python 算一下 2 的 100 次方，并输出当前环境' },
@@ -115,8 +118,12 @@ export function ChatScreen({
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [leaseBusy, setLeaseBusy] = useState(false);
   const listRef = useRef<FlatList<RenderEntry>>(null);
+  const nearBottomRef = useRef(true);
+  const prevEntryCountRef = useRef(0);
 
   const isRole = Boolean(agent && !agent.isDefault);
+  const dabaiName = agent?.name?.trim() || '大白';
+  const dabaiAvatar = agent?.avatar || 'dabai';
   const isRunning = session?.status === 'running';
   const pendingApproval = session?.pendingApproval ?? null;
   const messages = session?.messages ?? [];
@@ -128,16 +135,21 @@ export function ChatScreen({
   );
 
   useEffect(() => {
-    if (renderEntries.length > 0) {
-      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 60);
-    }
-  }, [renderEntries.length, lastMsg?.content, lastMsg?.toolCalls?.length, pendingApproval?.id]);
+    const added = renderEntries.length > prevEntryCountRef.current;
+    prevEntryCountRef.current = renderEntries.length;
+    if (renderEntries.length === 0 || (!nearBottomRef.current && !added)) return;
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated: added && !isRunning });
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [renderEntries.length, lastMsg?.content, lastMsg?.toolCalls?.length, pendingApproval?.id, isRunning]);
 
   const canSend = (Boolean(input.trim()) || attachments.length > 0) && !pendingApproval;
 
   const submit = (text: string) => {
     const cleanText = text.trim();
     if ((!cleanText && attachments.length === 0) || pendingApproval) return;
+    nearBottomRef.current = true;
     const payloadAttachments: PromptAttachmentInput[] | undefined = attachments.length
       ? attachments.map(({ name, mimeType, base64, size }) => ({ name, mimeType, base64, size }))
       : undefined;
@@ -191,6 +203,11 @@ export function ChatScreen({
       if (res.canceled || !res.assets?.length) return;
       for (const asset of res.assets) {
         if (!asset.base64) continue;
+        const computedSize = asset.fileSize ?? Math.round((asset.base64.length * 3) / 4);
+        if (computedSize > MAX_ATTACHMENT_BYTES) {
+          Alert.alert('图片过大', `「${asset.fileName || '所选图片'}」超过 8MB 上限，请选择较小的图片。`);
+          continue;
+        }
         const mime = asset.mimeType || 'image/jpeg';
         const ext = mime.split('/')[1] || 'jpg';
         pushAttachment({
@@ -198,7 +215,7 @@ export function ChatScreen({
           name: asset.fileName || `photo-${Date.now()}.${ext}`,
           mimeType: mime,
           base64: asset.base64,
-          size: asset.fileSize ?? Math.round((asset.base64.length * 3) / 4),
+          size: computedSize,
           previewUri: asset.uri,
           isImage: true,
         });
@@ -233,13 +250,18 @@ export function ChatScreen({
       const base64 = await FileSystem.readAsStringAsync(file.uri, {
         encoding: FileSystem.EncodingType.Base64,
       });
+      const computedSize = file.size ?? Math.round((base64.length * 3) / 4);
+      if (computedSize > MAX_ATTACHMENT_BYTES) {
+        Alert.alert('文件过大', '单个附件不能超过 8MB。');
+        return;
+      }
       const mime = file.mimeType || 'application/octet-stream';
       pushAttachment({
         localId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         name: file.name || 'document',
         mimeType: mime,
         base64,
-        size: file.size ?? Math.round((base64.length * 3) / 4),
+        size: computedSize,
         previewUri: mime.startsWith('image/') ? file.uri : undefined,
         isImage: mime.startsWith('image/'),
       });
@@ -248,10 +270,11 @@ export function ChatScreen({
     }
   };
 
-  const scheduleLabel = agent?.schedule?.enabled
-    ? agent.schedule.repeat === 'interval'
-      ? `每 ${agent.schedule.intervalMinutes || 60} 分钟提醒`
-      : `${agent.schedule.repeat === 'weekdays' ? '工作日' : '每天'} ${agent.schedule.time}`
+  const scheduleBase = formatAgentSchedule(agent?.schedule);
+  const scheduleLabel = scheduleBase
+    ? agent?.schedule?.repeat === 'interval'
+      ? `${scheduleBase}提醒`
+      : scheduleBase
     : '未开启定时提醒';
 
   const showThinking =
@@ -266,7 +289,7 @@ export function ChatScreen({
       if (kind === 'preempt') {
         await onPreemptScreen?.();
       } else {
-        await onResumeScreen?.(session?.id);
+        await onResumeScreen?.(screenLease?.holderSessionId ?? undefined);
       }
     } finally {
       setLeaseBusy(false);
@@ -407,7 +430,7 @@ export function ChatScreen({
             ) : (
               <>
                 <View style={styles.heroWrap}>
-                  <AgentAvatar avatar="dabai" size={68} />
+                  <AgentAvatar avatar={dabaiAvatar} size={68} />
                 </View>
                 <Text style={styles.greeting}>你好，今天想处理点什么？</Text>
                 <Text style={styles.subtitle}>支持发图、文档解析，与电脑、微信共享历史记录。</Text>
@@ -437,6 +460,11 @@ export function ChatScreen({
             keyExtractor={(item) => item.key}
             contentContainerStyle={styles.listContent}
             keyboardDismissMode="interactive"
+            onScroll={(e) => {
+              const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+              nearBottomRef.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 96;
+            }}
+            scrollEventThrottle={64}
             renderItem={({ item }) => {
               if (item.kind === 'activity_only') {
                 return (
@@ -607,7 +635,7 @@ export function ChatScreen({
                       : '输入排队任务，本轮完成后执行...'
                     : isRole && agent
                       ? `给「${agent.name}」发消息...`
-                      : '给大白发消息，可添加图片或文档...'
+                      : `给${dabaiName}发消息，可添加图片或文档...`
               }
               placeholderTextColor={colors.inkFaint}
               style={styles.input}

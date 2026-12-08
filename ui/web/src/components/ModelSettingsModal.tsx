@@ -47,8 +47,8 @@ const PROVIDER_PRESETS = [
   {
     name: 'DeepSeek 官方',
     baseUrl: 'https://api.deepseek.com/v1',
-    model: 'deepseek-flash',
-    toolModel: 'deepseek-flash',
+    model: 'deepseek-chat',
+    toolModel: 'deepseek-chat',
   },
   {
     name: 'Moonshot Kimi',
@@ -174,6 +174,7 @@ export function ModelSettingsModal({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);

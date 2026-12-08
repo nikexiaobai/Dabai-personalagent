@@ -2,19 +2,33 @@ import { randomUUID } from 'node:crypto';
 import type { Message, MessageAttachment, SessionStatus, ToolCallRecord } from '@dabai/shared';
 import { db, nowIso, shortHash } from '../db.ts';
 
+function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 export const messageRepo = {
   // ---------- 幂等提交 ----------
   getIdempotent<T>(key: string): T | null {
     const row = db.prepare(`SELECT response_json FROM idempotency_keys WHERE key = ?`).get(key) as
       | { response_json: string }
       | undefined;
-    return row ? (JSON.parse(row.response_json) as T) : null;
+    return row ? safeParseJson<T | null>(row.response_json, null) : null;
   },
 
   saveIdempotent(key: string, sessionId: string, response: unknown): void {
     db.prepare(
       `INSERT OR IGNORE INTO idempotency_keys (key, session_id, response_json, created_at) VALUES (?, ?, ?, ?)`,
     ).run(key, sessionId, JSON.stringify(response), nowIso());
+  },
+
+  pruneIdempotencyKeys(maxAgeMs = 24 * 3600_000): number {
+    const cutoff = new Date(Date.now() - maxAgeMs).toISOString();
+    return Number(db.prepare(`DELETE FROM idempotency_keys WHERE created_at < ?`).run(cutoff).changes);
   },
 
   // ---------- 树状消息与检查点 ----------
@@ -69,8 +83,10 @@ export const messageRepo = {
       content: m.content,
       status: m.status,
       deliveryMode: m.delivery_mode ?? undefined,
-      toolCalls: m.tool_calls_json ? (JSON.parse(m.tool_calls_json) as ToolCallRecord[]) : undefined,
-      attachments: m.attachments_json ? (JSON.parse(m.attachments_json) as MessageAttachment[]) : undefined,
+      toolCalls: m.tool_calls_json ? safeParseJson<ToolCallRecord[] | undefined>(m.tool_calls_json, undefined) : undefined,
+      attachments: m.attachments_json
+        ? safeParseJson<MessageAttachment[] | undefined>(m.attachments_json, undefined)
+        : undefined,
       createdAt: m.created_at,
     };
   },
@@ -82,6 +98,10 @@ export const messageRepo = {
       toolCalls && toolCalls.length > 0 ? JSON.stringify(toolCalls) : null,
       id,
     );
+  },
+
+  deleteMessage(id: string): boolean {
+    return Number(db.prepare(`DELETE FROM messages WHERE id = ?`).run(id).changes) > 0;
   },
 
   checkpoint(

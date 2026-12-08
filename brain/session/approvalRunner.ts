@@ -5,6 +5,7 @@ import { normalizeToolOutput, type ToolImageAttachment } from '../tools/types.ts
 import { sessionStore } from '../storage/sessionStore.ts';
 import { verifyApprovalForExecution } from '../vault/approval.ts';
 import { executeAgentLoop } from './agentLoop.ts';
+import { isScreenControlTool, screenLease } from './screenLease.ts';
 import { MAX_TURN_VISION_IMAGES, type ActiveRun, type AgentLoopDeps } from './types.ts';
 
 export interface ApprovalRunnerDeps extends AgentLoopDeps {
@@ -22,7 +23,7 @@ function patchOriginalToolCall(approval: ApprovalRequest, patch: Partial<ToolCal
 
 export function abortPendingApproval(
   sessionId: string,
-  deps: Pick<AgentLoopDeps, 'pushSession' | 'emitGlobal'>,
+  deps: Pick<AgentLoopDeps, 'pushSession' | 'emitGlobal' | 'onWorkerLifecycle'>,
 ): boolean {
   const pending = sessionStore.getPendingApprovalForSession(sessionId);
   if (!pending) return false;
@@ -30,6 +31,7 @@ export function abortPendingApproval(
   sessionStore.resolveApproval(pending.id, 'rejected', '用户中止待审批任务');
   patchOriginalToolCall(pending, { status: 'rejected', result: '用户已取消该高危操作' });
   sessionStore.releaseLock(sessionId, sessionStore.getDetail(sessionId)?.fencingToken ?? 0, 'idle');
+  deps.onWorkerLifecycle?.(sessionId, { state: 'aborted' });
   deps.pushSession(sessionId);
   deps.emitGlobal({ type: 'agents_changed' });
   return true;
@@ -60,11 +62,22 @@ async function executeApprovedAndResume(
   let status: 'success' | 'error' = 'success';
   let resultText = '';
   let resultImages: ToolImageAttachment[] = [];
+  const usesScreen = Boolean(def && isScreenControlTool(approval.toolName));
   try {
     if (!def) throw new Error(`工具 ${approval.toolName} 不存在`);
-    const out = normalizeToolOutput(await def.execute(approval.args, { sessionId, agentId: agent?.id ?? 'dabai' }));
-    resultText = out.text;
-    resultImages = out.images.slice(0, MAX_TURN_VISION_IMAGES);
+    if (usesScreen) {
+      screenLease.acquire(sessionId, agent?.name ?? '大白', () => {
+        active.abort.abort();
+      });
+      screenLease.beginAgentAction(sessionId);
+    }
+    try {
+      const out = normalizeToolOutput(await def.execute(approval.args, { sessionId, agentId: agent?.id ?? 'dabai' }));
+      resultText = out.text;
+      resultImages = out.images.slice(0, MAX_TURN_VISION_IMAGES);
+    } finally {
+      if (usesScreen) screenLease.endAgentAction(sessionId);
+    }
   } catch (e) {
     status = 'error';
     resultText = e instanceof Error ? e.message : '高危工具执行失败';

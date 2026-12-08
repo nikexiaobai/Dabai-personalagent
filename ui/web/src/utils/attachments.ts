@@ -1,7 +1,11 @@
-import type { PromptAttachmentInput } from '@dabai/shared';
+import {
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_ATTACHMENT_RAW_BYTES,
+  type PromptAttachmentInput,
+} from '@dabai/shared';
 
-export const MAX_PENDING_FILES = 4;
-export const MAX_RAW_FILE_BYTES = 8 * 1024 * 1024;
+export const MAX_PENDING_FILES = MAX_ATTACHMENTS_PER_MESSAGE;
+export const MAX_RAW_FILE_BYTES = MAX_ATTACHMENT_RAW_BYTES;
 export const ACCEPT_FILE_TYPES =
   'image/*,.pdf,.txt,.md,.markdown,.csv,.tsv,.xlsx,.xls,.docx,.json,.yaml,.yml,.ts,.tsx,.js,.jsx,.py,.go,.sql,.log,.html,.xml';
 
@@ -60,6 +64,9 @@ async function compressImageIfNeeded(
         resolve({ dataUrl: rawUrl, mimeType: mime, size: file.size });
         return;
       }
+      // JPEG 不含透明通道，先铺白底避免透明 PNG 截图或图表被压成纯黑底色
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
       ctx.drawImage(img, 0, 0, w, h);
       const outMime = 'image/jpeg';
       const outUrl = canvas.toDataURL(outMime, 0.86);

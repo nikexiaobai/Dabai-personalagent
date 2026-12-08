@@ -117,9 +117,18 @@ export interface SessionDetail extends SessionSummary {
   queue: QueuedPrompt[];
 }
 
+export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
+export const MAX_ATTACHMENT_RAW_BYTES = 8 * 1024 * 1024;
+
 export interface SendPromptRequest {
   requestId?: string;
   content?: string;
   mode?: PromptMode;
   attachments?: PromptAttachmentInput[];
+}
+
+export interface SendPromptResponse {
+  accepted: boolean;
+  delivery: DeliveryMode;
+  deduplicated?: boolean;
 }

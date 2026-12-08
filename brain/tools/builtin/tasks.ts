@@ -4,12 +4,15 @@ import {
   type TaskItem,
   type TaskPriority,
   type TaskStatus,
+  type UpdateTaskRequest,
 } from '@dabai/shared';
 import { sessionStore } from '../../storage/sessionStore.ts';
 import type { AgentTool } from '../types.ts';
 
 let onTasksChanged: (() => void) | null = null;
 let onDispatchTask: ((taskId: string) => TaskItem) | null = null;
+let onUpdateTask: ((taskId: string, req: UpdateTaskRequest) => TaskItem | null) | null = null;
+let onDeleteTask: ((taskId: string) => boolean) | null = null;
 
 export function setTaskChangeNotifier(fn: () => void): void {
   onTasksChanged = fn;
@@ -17,6 +20,14 @@ export function setTaskChangeNotifier(fn: () => void): void {
 
 export function setTaskDispatcher(fn: (taskId: string) => TaskItem): void {
   onDispatchTask = fn;
+}
+
+export function setTaskMutators(handlers: {
+  updateTask: (taskId: string, req: UpdateTaskRequest) => TaskItem | null;
+  deleteTask: (taskId: string) => boolean;
+}): void {
+  onUpdateTask = handlers.updateTask;
+  onDeleteTask = handlers.deleteTask;
 }
 
 function notifyChanged(): void {
@@ -240,14 +251,15 @@ export const updateTaskTool: AgentTool = {
       typeof args.priority === 'string' && VALID_TASK_PRIORITIES.includes(args.priority as TaskPriority)
         ? (args.priority as TaskPriority)
         : undefined;
-    const updated = sessionStore.updateTask(target.id, {
+    const patch: UpdateTaskRequest = {
       title: typeof args.title === 'string' ? args.title : undefined,
       notes: typeof args.notes === 'string' ? args.notes : undefined,
       status,
       priority,
       dueAt: typeof args.dueAt === 'string' ? args.dueAt : undefined,
-    });
-    notifyChanged();
+    };
+    const updated = onUpdateTask ? onUpdateTask(target.id, patch) : sessionStore.updateTask(target.id, patch);
+    if (!onUpdateTask) notifyChanged();
     if (!updated) return '任务更新失败';
     return `已更新任务 [${updated.id}]：${updated.title}（状态：${STATUS_LABEL[updated.status]}）`;
   },
@@ -270,9 +282,9 @@ export const deleteTaskTool: AgentTool = {
   async execute(args) {
     const id = typeof args.id === 'string' ? args.id.trim() : '';
     if (!id) throw new Error('缺少任务 id');
-    const deleted = sessionStore.deleteTask(id);
+    const deleted = onDeleteTask ? onDeleteTask(id) : sessionStore.deleteTask(id);
     if (!deleted) return `未找到任务 ${id}`;
-    notifyChanged();
+    if (!onDeleteTask) notifyChanged();
     return `已删除任务 ${id}`;
   },
 };

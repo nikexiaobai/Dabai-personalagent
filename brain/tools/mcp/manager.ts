@@ -59,9 +59,10 @@ function isSecretFieldKey(key: string): boolean {
 function maskSecretValue(key: string, value: string): string {
   const trimmed = value.trim();
   if (!trimmed) return '';
-  if (/^\$\{ENV:[A-Z0-9_]+\}$/.test(trimmed)) return trimmed;
+  if (/^\$\{(?:ENV:)?[A-Z0-9_]+\}$/.test(trimmed)) return trimmed;
   if (key.toLowerCase() === 'authorization' && /^bearer\s+/i.test(trimmed)) {
     const token = trimmed.replace(/^bearer\s+/i, '').trim();
+    if (/^\$\{(?:ENV:)?[A-Z0-9_]+\}$/.test(token)) return `Bearer ${token}`;
     return `Bearer ${maskApiKey(token)}`;
   }
   return maskApiKey(trimmed);
@@ -197,6 +198,16 @@ function toConfigView(cfg: McpServerConfig): McpServerConfigView {
 export class McpManager {
   private readonly clients = new Map<string, McpTransportClient>();
   private statuses: McpServerStatus[] = [];
+  private reloadChain: Promise<unknown> = Promise.resolve();
+
+  private runExclusive<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.reloadChain.then(task, task);
+    this.reloadChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
 
   private getConfigPath(override?: string): string {
     return override || process.env.DABAI_MCP_CONFIG_PATH?.trim() || DEFAULT_CONFIG_PATH;
@@ -324,7 +335,14 @@ export class McpManager {
   }
 
   async loadAndConnect(options?: { configPath?: string; fetcher?: McpFetcher }): Promise<McpServerStatus[]> {
-    await this.disconnectAll();
+    return this.runExclusive(() => this.loadAndConnectInternal(options));
+  }
+
+  private async loadAndConnectInternal(options?: {
+    configPath?: string;
+    fetcher?: McpFetcher;
+  }): Promise<McpServerStatus[]> {
+    await this.disconnectAllInternal();
 
     const configPath = this.getConfigPath(options?.configPath);
     let configs: McpServerConfig[] = [];
@@ -439,6 +457,10 @@ export class McpManager {
   }
 
   async disconnectAll(): Promise<void> {
+    return this.runExclusive(() => this.disconnectAllInternal());
+  }
+
+  private async disconnectAllInternal(): Promise<void> {
     const active = [...this.clients.values()];
     this.clients.clear();
     await Promise.allSettled(active.map((c) => c.close()));
@@ -450,5 +472,5 @@ export class McpManager {
 export const mcpManager = new McpManager();
 
 export function getDefaultMcpConfigPath(): string {
-  return join(DEFAULT_CONFIG_PATH);
+  return process.env.DABAI_MCP_CONFIG_PATH?.trim() || join(DEFAULT_CONFIG_PATH);
 }

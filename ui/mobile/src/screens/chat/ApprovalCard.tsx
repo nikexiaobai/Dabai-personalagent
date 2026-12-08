@@ -39,7 +39,10 @@ export function ApprovalCard({
         </View>
         <Text style={styles.approvalHash}>#{approval.argsHash.slice(0, 8)}</Text>
       </View>
-      <Text style={styles.approvalSummary}>{approval.summary}</Text>
+      <Text style={styles.approvalSummary}>
+        {approval.summary}
+        {approval.summary.includes(approval.toolName) ? '' : ` · ${approval.toolName}`}
+      </Text>
       <View style={styles.approvalArgsBox}>
         <Text selectable style={styles.approvalArgsText}>
           {previewText}

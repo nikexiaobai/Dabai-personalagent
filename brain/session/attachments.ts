@@ -4,14 +4,18 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { MessageAttachment, PromptAttachmentInput } from '@dabai/shared';
+import {
+  MAX_ATTACHMENT_RAW_BYTES,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  type MessageAttachment,
+  type PromptAttachmentInput,
+} from '@dabai/shared';
 import { extractText } from 'unpdf';
 import * as XLSX from 'xlsx';
 
 const execFileAsync = promisify(execFile);
 
-export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
-export const MAX_ATTACHMENT_RAW_BYTES = 8 * 1024 * 1024; // 8MB 原始文件上限
+export { MAX_ATTACHMENT_RAW_BYTES, MAX_ATTACHMENTS_PER_MESSAGE };
 export const MAX_EXTRACTED_TEXT_CHARS = 80_000;
 
 const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);

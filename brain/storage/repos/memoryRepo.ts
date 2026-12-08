@@ -39,20 +39,22 @@ export const memoryRepo = {
     expiresAt?: string | null;
   }): MemoryMeta {
     const ts = nowIso();
-    const existing = db.prepare(`SELECT scope, version, hit_count FROM memory_meta WHERE uri = ?`).get(params.uri) as
-      | { scope: MemoryScope; version: number; hit_count: number }
-      | undefined;
-
-    if (params.expectedVersion !== undefined && existing && existing.version !== params.expectedVersion) {
-      throw new Error(`记忆版本冲突 (CAS): ${params.uri} 当前为 v${existing.version}，预期 v${params.expectedVersion}`);
-    }
-
-    const scope: MemoryScope = params.scope ?? existing?.scope ?? 'global';
-    const nextVersion = existing ? existing.version + 1 : 1;
-    const hitCount = existing?.hit_count ?? 0;
 
     db.exec('BEGIN IMMEDIATE');
     try {
+      const existing = db.prepare(`SELECT scope, version, hit_count FROM memory_meta WHERE uri = ?`).get(params.uri) as
+        | { scope: MemoryScope; version: number; hit_count: number }
+        | undefined;
+
+      const actualVersion = existing?.version ?? 0;
+      if (params.expectedVersion !== undefined && actualVersion !== params.expectedVersion) {
+        throw new Error(`记忆版本冲突 (CAS): ${params.uri} 当前为 v${actualVersion}，预期 v${params.expectedVersion}`);
+      }
+
+      const scope: MemoryScope = params.scope ?? existing?.scope ?? 'global';
+      const nextVersion = existing ? existing.version + 1 : 1;
+      const hitCount = existing?.hit_count ?? 0;
+
       db.prepare(
         `INSERT INTO memory_meta (uri, scope, scene, tier, summary, version, expires_at, hit_count, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -74,6 +76,18 @@ export const memoryRepo = {
         params.body,
       );
       db.exec('COMMIT');
+
+      return {
+        uri: params.uri,
+        scope,
+        scene: params.scene,
+        tier: params.tier,
+        summary: params.summary,
+        version: nextVersion,
+        expiresAt: params.expiresAt ?? null,
+        hitCount,
+        updatedAt: ts,
+      };
     } catch (err) {
       try {
         db.exec('ROLLBACK');
@@ -82,23 +96,22 @@ export const memoryRepo = {
       }
       throw err;
     }
-
-    return {
-      uri: params.uri,
-      scope,
-      scene: params.scene,
-      tier: params.tier,
-      summary: params.summary,
-      version: nextVersion,
-      expiresAt: params.expiresAt ?? null,
-      hitCount,
-      updatedAt: ts,
-    };
   },
 
   reindexMemoryFtsEntry(uri: string, scope: MemoryScope, summary: string, body: string): void {
-    db.prepare(`DELETE FROM memory_fts WHERE uri = ?`).run(uri);
-    db.prepare(`INSERT INTO memory_fts (uri, scope, summary, body) VALUES (?, ?, ?, ?)`).run(uri, scope, summary, body);
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(`DELETE FROM memory_fts WHERE uri = ?`).run(uri);
+      db.prepare(`INSERT INTO memory_fts (uri, scope, summary, body) VALUES (?, ?, ?, ?)`).run(uri, scope, summary, body);
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
   },
 
   countMemoryFts(): number {
@@ -174,8 +187,41 @@ export const memoryRepo = {
   },
 
   deleteMemoryMeta(uri: string): boolean {
-    db.prepare(`DELETE FROM memory_fts WHERE uri = ?`).run(uri);
-    return Number(db.prepare(`DELETE FROM memory_meta WHERE uri = ?`).run(uri).changes) > 0;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(`DELETE FROM memory_fts WHERE uri = ?`).run(uri);
+      const changed = Number(db.prepare(`DELETE FROM memory_meta WHERE uri = ?`).run(uri).changes) > 0;
+      db.exec('COMMIT');
+      return changed;
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
+  },
+
+  deleteMemoriesByScope(scope: MemoryScope): string[] {
+    const rows = db
+      .prepare(`SELECT uri FROM memory_meta WHERE scope = ?`)
+      .all(scope) as Array<{ uri: string }>;
+    if (rows.length === 0) return [];
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.prepare(`DELETE FROM memory_fts WHERE scope = ?`).run(scope);
+      db.prepare(`DELETE FROM memory_meta WHERE scope = ?`).run(scope);
+      db.exec('COMMIT');
+      return rows.map((r) => r.uri);
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
   },
 
   getAppMeta(key: string): string | null {

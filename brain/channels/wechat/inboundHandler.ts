@@ -16,8 +16,14 @@ import { TURN_WAIT_TIMEOUT_MS } from './utils.ts';
 
 const APPROVE_RE = /^(批准|同意|放行|确认|通过|允许|approve|yes|ok)$/i;
 const REJECT_RE = /^(拒绝|取消|不同意|驳回|不允许|reject|no)$/i;
+const EXPLICIT_APPROVE_ID_RE = /^(?:批准|同意|放行|approve)\s+(apr-[a-z0-9-]+)$/i;
+const EXPLICIT_REJECT_ID_RE = /^(?:拒绝|驳回|取消|reject)\s+(apr-[a-z0-9-]+)$/i;
 const NEW_SESSION_RE = /^(\/new|新对话|开启新对话|重新开始)$/i;
 const STOP_TASK_RE = /^(\/stop|停止|中止|别干了)$/i;
+
+export function isWechatUrgentControlCommand(text: string): boolean {
+  return STOP_TASK_RE.test(text.trim());
+}
 
 export interface InboundHandlerDeps {
   fetcher: WechatFetcher;
@@ -180,12 +186,23 @@ export async function handleWechatInbound(
     return;
   }
 
-  // 4. L3 高危审批快捷远程确认（优先检查当前微信会话，其次检查全局待审单）
-  const pendingApproval =
-    sessionStore.getPendingApprovalForSession(sessionId) ?? deps.session.listPendingApprovals()[0] ?? null;
+  // 4. L3 高危审批快捷远程确认：
+  //    - 单字短词（如 ok / 确认 / 批准）仅匹配当前微信会话自身挂起的审批单，严防误放行网页端/后台无关会话的高危操作
+  //    - 跨会话远程审批须显式指定「批准 apr-xxxx」或「拒绝 apr-xxxx」
+  const explicitApproveMatch = EXPLICIT_APPROVE_ID_RE.exec(trimmed);
+  const explicitRejectMatch = EXPLICIT_REJECT_ID_RE.exec(trimmed);
+  const explicitId = explicitApproveMatch?.[1] ?? explicitRejectMatch?.[1] ?? null;
+  const pendingApproval = explicitId
+    ? (deps.session.listPendingApprovals().find((a) => a.id === explicitId) ?? null)
+    : sessionStore.getPendingApprovalForSession(sessionId);
 
-  if (pendingApproval && (APPROVE_RE.test(trimmed) || REJECT_RE.test(trimmed))) {
-    const decision = APPROVE_RE.test(trimmed) ? 'approve' : 'reject';
+  const isApprovalDecision = Boolean(
+    pendingApproval &&
+      (explicitApproveMatch || explicitRejectMatch || APPROVE_RE.test(trimmed) || REJECT_RE.test(trimmed)),
+  );
+
+  if (pendingApproval && isApprovalDecision) {
+    const decision = explicitApproveMatch || (!explicitRejectMatch && APPROVE_RE.test(trimmed)) ? 'approve' : 'reject';
     const targetSessionId = pendingApproval.sessionId;
     const prevCount = sessionStore.getDetail(targetSessionId)?.messages.length ?? 0;
 

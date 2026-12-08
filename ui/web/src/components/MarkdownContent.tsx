@@ -24,7 +24,12 @@ function isSafeHref(href?: string): boolean {
   if (!href) return false;
   const trimmed = href.trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith('#') || trimmed.startsWith('/')) return true;
+  if (
+    trimmed.startsWith('#') ||
+    (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.startsWith('/\\'))
+  ) {
+    return true;
+  }
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:';

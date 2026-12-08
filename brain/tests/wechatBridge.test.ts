@@ -9,6 +9,7 @@ const tmpDir = mkdtempSync(join(tmpdir(), 'dabai-wechat-test-'));
 const statePath = join(tmpDir, 'wechat.session.json');
 const prevStatePath = process.env.DABAI_WECHAT_STATE_PATH;
 process.env.DABAI_WECHAT_STATE_PATH = statePath;
+process.env.DABAI_DB_PATH = join(tmpDir, 'test.db');
 
 const {
   downloadWechatImage,

@@ -13,6 +13,15 @@ import { db, nowIso } from '../db.ts';
 import { approvalRepo } from './approvalRepo.ts';
 import { messageRepo } from './messageRepo.ts';
 
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 export const sessionRepo = {
   // ---------- 崩溃恢复 ----------
   recoverOnStartup(): number {
@@ -26,9 +35,10 @@ export const sessionRepo = {
         .prepare(`SELECT summary, payload_json FROM checkpoints WHERE session_id = ? ORDER BY rowid DESC LIMIT 1`)
         .get(s.id) as { summary: string; payload_json: string | null } | undefined;
 
-      const lastPayload = lastCp?.payload_json
-        ? (JSON.parse(lastCp.payload_json) as { kind?: string; toolName?: string; riskTier?: RiskTier })
-        : null;
+      const lastPayload = safeJsonParse<{ kind?: string; toolName?: string; riskTier?: RiskTier } | null>(
+        lastCp?.payload_json,
+        null,
+      );
       const ambiguousSideEffect =
         lastPayload?.kind === 'tool_intent' &&
         (lastPayload.riskTier === 'L2' || lastPayload.riskTier === 'L3');
@@ -54,14 +64,37 @@ export const sessionRepo = {
         nextStatus,
         token,
         ambiguousSideEffect ? '恢复检测到未闭合高危工具意图' : '启动崩溃恢复',
+        ambiguousSideEffect ? { kind: 'ambiguous_side_effect_frozen', toolName: lastPayload?.toolName } : undefined,
       );
     }
-    // 若重启前存在挂起的屏幕租约暂停状态，回收为 idle 避免永久卡死
+    // 若重启前存在挂起的屏幕租约暂停状态，回收为 idle 并同步释放对应后台 Worker 任务
+    db.prepare(
+      `UPDATE tasks
+       SET status = 'failed',
+           attention_reason = '上次服务重启解除了屏幕接管暂停态，可点击「重新执行」继续推进',
+           updated_at = ?
+       WHERE status = 'needs_human'
+         AND worker_session_id IN (SELECT id FROM sessions WHERE status = 'waiting_screen_lease')`,
+    ).run(ts);
     db.prepare(
       `UPDATE sessions SET status = 'idle', lock_owner = NULL, lock_expires_at = NULL, updated_at = ? WHERE status = 'waiting_screen_lease'`,
     ).run(ts);
 
     return stale.length;
+  },
+
+  isFrozenByAmbiguousSideEffect(id: string): boolean {
+    const s = db.prepare(`SELECT status FROM sessions WHERE id = ?`).get(id) as { status: SessionStatus } | undefined;
+    if (s?.status !== 'error') return false;
+    const lastCp = db
+      .prepare(`SELECT summary, payload_json FROM checkpoints WHERE session_id = ? ORDER BY rowid DESC LIMIT 1`)
+      .get(id) as { summary: string; payload_json: string | null } | undefined;
+    if (!lastCp) return false;
+    const payload = safeJsonParse<{ kind?: string } | null>(lastCp.payload_json, null);
+    return (
+      payload?.kind === 'ambiguous_side_effect_frozen' ||
+      lastCp.summary === '恢复检测到未闭合高危工具意图'
+    );
   },
 
   // ---------- 会话管理 ----------
@@ -155,8 +188,10 @@ export const sessionRepo = {
         content: m.content,
         status: m.status,
         deliveryMode: m.delivery_mode ?? undefined,
-        toolCalls: m.tool_calls_json ? (JSON.parse(m.tool_calls_json) as ToolCallRecord[]) : undefined,
-        attachments: m.attachments_json ? (JSON.parse(m.attachments_json) as MessageAttachment[]) : undefined,
+        toolCalls: m.tool_calls_json ? safeJsonParse<ToolCallRecord[] | undefined>(m.tool_calls_json, undefined) : undefined,
+        attachments: m.attachments_json
+          ? safeJsonParse<MessageAttachment[] | undefined>(m.attachments_json, undefined)
+          : undefined,
         createdAt: m.created_at,
       })),
     };

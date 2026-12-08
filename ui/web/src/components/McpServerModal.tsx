@@ -189,6 +189,16 @@ export function McpServerModal({ open, editing, onClose, onSaved }: McpServerMod
     }
   }, [open, editing]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const applyPreset = (p: McpPreset) => {
@@ -322,7 +332,13 @@ export function McpServerModal({ open, editing, onClose, onSaved }: McpServerMod
 
   return (
     <div className="mcp-modal-mask" onClick={onClose}>
-      <div className="mcp-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="mcp-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={editing ? `编辑 MCP 服务 ${editing.name}` : '添加外部 MCP 服务'}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mcp-modal__head">
           <div className="mcp-modal__head-left">
             <h2>{editing ? `编辑 MCP 服务 · ${editing.name}` : '添加外部 MCP 服务'}</h2>

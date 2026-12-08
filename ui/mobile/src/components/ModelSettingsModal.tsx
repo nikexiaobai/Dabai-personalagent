@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -130,7 +132,10 @@ export function ModelSettingsModal({ visible, onClose, onSaved }: ModelSettingsM
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.overlay}>
+      <KeyboardAvoidingView
+        style={styles.overlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <SafeAreaView style={styles.sheet} edges={['top', 'bottom']}>
           <View style={styles.head}>
             <View>
@@ -149,7 +154,7 @@ export function ModelSettingsModal({ visible, onClose, onSaved }: ModelSettingsM
               <ActivityIndicator color={colors.inkMuted} />
             </View>
           ) : (
-            <ScrollView contentContainerStyle={styles.body}>
+            <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
               <View style={styles.field}>
                 <Text style={styles.label}>API 地址（OpenAI 兼容 Base URL）</Text>
                 <TextInput
@@ -262,7 +267,7 @@ export function ModelSettingsModal({ visible, onClose, onSaved }: ModelSettingsM
             </Pressable>
           </View>
         </SafeAreaView>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

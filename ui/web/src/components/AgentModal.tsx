@@ -111,7 +111,19 @@ export function AgentModal({
   const [intervalMinutes, setIntervalMinutes] = useState(30);
   const [schedulePrompt, setSchedulePrompt] = useState('');
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setModalError(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -167,10 +179,11 @@ export function AgentModal({
     e.target.value = '';
     if (!file) return;
     try {
+      setModalError(null);
       const dataUrl = await compressAvatarImage(file);
       setAvatar(dataUrl);
-    } catch {
-      // ignore invalid image
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : '头像图片处理失败，请更换图片重试');
     }
   };
 
@@ -193,6 +206,7 @@ export function AgentModal({
   const handleSubmit = async () => {
     if (!name.trim() || !systemPrompt.trim() || saving) return;
     setSaving(true);
+    setModalError(null);
     try {
       if (scheduleEnabled) requestDesktopNotify();
       await onSave(
@@ -216,6 +230,8 @@ export function AgentModal({
         editing?.id,
       );
       onClose();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : '保存角色失败');
     } finally {
       setSaving(false);
     }
@@ -225,7 +241,13 @@ export function AgentModal({
 
   return (
     <div className="agent-modal-mask" onClick={onClose}>
-      <div className="agent-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="agent-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={editing ? '配置专项助手' : '新建专项助手'}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="agent-modal__head">
           <h2>{editing ? '配置专项助手' : '新建专项助手'}</h2>
           <button type="button" onClick={onClose} className="agent-modal__close" aria-label="关闭">
@@ -234,6 +256,7 @@ export function AgentModal({
         </div>
 
         <div className="agent-modal__body">
+          {modalError && <div className="agent-modal__error">{modalError}</div>}
           {!editing && (
             <div className="agent-modal__templates">
               <span>快速模板：</span>
@@ -450,8 +473,14 @@ export function AgentModal({
               <button
                 type="button"
                 onClick={async () => {
-                  await onDelete(editing.id);
-                  onClose();
+                  if (!window.confirm(`确定删除专项助手「${editing.name}」及其历史对话吗？`)) return;
+                  try {
+                    setModalError(null);
+                    await onDelete(editing.id);
+                    onClose();
+                  } catch (err) {
+                    setModalError(err instanceof Error ? err.message : '删除失败');
+                  }
                 }}
                 className="agent-modal__btn agent-modal__btn--danger"
               >

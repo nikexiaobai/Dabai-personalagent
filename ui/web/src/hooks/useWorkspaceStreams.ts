@@ -5,16 +5,19 @@ import type {
   SessionDetail,
   SessionSummary,
   TaskItem,
+  WechatBotStatus,
 } from '@dabai/shared';
 import {
   UnauthorizedError,
   createSession,
   getOwnerToken,
   getScreenLease,
+  getSession,
   listAgents,
   listSessions,
   listTasks,
   markAgentRead,
+  onUnauthorizedError,
   setOwnerToken,
   subscribeGlobalEvents,
   subscribeSession,
@@ -34,11 +37,19 @@ export function useWorkspaceStreams(options: {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [active, setActive] = useState<SessionDetail | null>(null);
+  const [sessionMissing, setSessionMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authRequired, setAuthRequired] = useState(false);
   const [tokenInput, setTokenInput] = useState(() => getOwnerToken());
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const [screenLease, setScreenLease] = useState<ScreenLeaseState | null>(null);
+  const [wechatStatus, setWechatStatus] = useState<WechatBotStatus | null>(null);
+
+  useEffect(() => {
+    return onUnauthorizedError(() => {
+      setAuthRequired(true);
+    });
+  }, []);
 
   const refreshAll = useCallback(async () => {
     const [agentList, sessionList, taskList, lease] = await Promise.all([
@@ -95,6 +106,11 @@ export function useWorkspaceStreams(options: {
         setScreenLease(ev.lease);
         return;
       }
+      if (ev.type === 'wechat_status_changed') {
+        setWechatStatus(ev.status);
+        void listSessions().then(setSessions).catch(() => {});
+        return;
+      }
       if (ev.type === 'tasks_changed') {
         void listTasks().then(setTasks).catch(() => {});
         void listSessions().then(setSessions).catch(() => {});
@@ -136,44 +152,101 @@ export function useWorkspaceStreams(options: {
     if (!activeId) return;
     const boundAgent = agents.find((a) => a.sessionId === activeId && a.unreadCount > 0);
     if (!boundAgent) return;
-    void markAgentRead(boundAgent.id).then(() => {
-      setAgents((prev) => prev.map((a) => (a.id === boundAgent.id ? { ...a, unreadCount: 0 } : a)));
-    });
+    void markAgentRead(boundAgent.id)
+      .then(() => {
+        setAgents((prev) => prev.map((a) => (a.id === boundAgent.id ? { ...a, unreadCount: 0 } : a)));
+      })
+      .catch(() => {});
   }, [activeId, agents]);
 
   useEffect(() => {
+    setSessionMissing(false);
+    setError(null);
     if (!activeId || authRequired) {
       setActive(null);
       return;
     }
+    setActive((prev) => (prev?.id === activeId ? prev : null));
 
-    return subscribeSession(activeId, (ev) => {
-      if (ev.type === 'session') {
-        setActive(ev.session);
-        if (ev.session.screenLease) setScreenLease(ev.session.screenLease);
-        setSessions((prev) =>
-          prev.map((s) =>
-            s.id === ev.session.id
-              ? { ...s, title: ev.session.title, status: ev.session.status, updatedAt: ev.session.updatedAt }
-              : s,
-          ),
-        );
-      } else if (ev.type === 'delta') {
-        setActive((prev) =>
-          prev && prev.id === ev.sessionId
-            ? {
-                ...prev,
-                messages: prev.messages.map((m) =>
-                  m.id === ev.messageId ? { ...m, content: m.content + ev.text } : m,
-                ),
-              }
-            : prev,
-        );
-      } else if (ev.type === 'error') {
-        setError(ev.message);
+    let cancelled = false;
+    const syncActiveSnapshot = async () => {
+      try {
+        const detail = await getSession(activeId);
+        if (cancelled) return;
+        setActive(detail);
+        if (detail.screenLease) setScreenLease(detail.screenLease);
+      } catch (e) {
+        if (cancelled) return;
+        if (e instanceof UnauthorizedError) {
+          setAuthRequired(true);
+          return;
+        }
+        const msg = e instanceof Error ? e.message : '';
+        if (msg.includes('不存在') || msg.includes('404')) {
+          setSessions((prev) => prev.filter((s) => s.id !== activeId));
+          setSessionMissing(true);
+        }
       }
-    });
+    };
+
+    const unsub = subscribeSession(
+      activeId,
+      (ev) => {
+        if (ev.type === 'session') {
+          setSessionMissing(false);
+          setError((prev) => (prev?.startsWith('实时连接已断开') ? null : prev));
+          setActive(ev.session);
+          if (ev.session.screenLease) setScreenLease(ev.session.screenLease);
+          setSessions((prev) => {
+            const summary: SessionSummary = {
+              id: ev.session.id,
+              agentId: ev.session.agentId,
+              title: ev.session.title,
+              status: ev.session.status,
+              isWorker: ev.session.isWorker,
+              updatedAt: ev.session.updatedAt,
+            };
+            const exists = prev.some((s) => s.id === ev.session.id);
+            if (!exists) return [summary, ...prev];
+            return prev.map((s) => (s.id === ev.session.id ? { ...s, ...summary } : s));
+          });
+        } else if (ev.type === 'delta') {
+          setActive((prev) =>
+            prev && prev.id === ev.sessionId
+              ? {
+                  ...prev,
+                  messages: prev.messages.map((m) =>
+                    m.id === ev.messageId ? { ...m, content: m.content + ev.text } : m,
+                  ),
+                }
+              : prev,
+          );
+        } else if (ev.type === 'error') {
+          setError(ev.message);
+        }
+      },
+      () => {
+        if (cancelled) return;
+        setError('实时连接已断开，正在尝试自动恢复...');
+        void syncActiveSnapshot();
+      },
+    );
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   }, [activeId, authRequired]);
+
+  const refreshActiveSession = useCallback(async (sessionId?: string) => {
+    if (!sessionId) return;
+    try {
+      const detail = await getSession(sessionId);
+      setActive((prev) => (prev?.id === sessionId || !prev ? detail : prev));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   return {
     agents,
@@ -183,6 +256,7 @@ export function useWorkspaceStreams(options: {
     setTasks,
     loading,
     active,
+    sessionMissing,
     error,
     setError,
     authRequired,
@@ -192,7 +266,10 @@ export function useWorkspaceStreams(options: {
     setToast,
     screenLease,
     setScreenLease,
+    wechatStatus,
+    setWechatStatus,
     refreshAll,
+    refreshActiveSession,
     handleSubmitToken,
   };
 }

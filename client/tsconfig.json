@@ -4,13 +4,14 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
-    "lib": ["ES2022", "DOM"],
+    "lib": ["ES2022"],
     "types": [],
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["**/*.ts"],
+  "files": ["env.d.ts"],
+  "include": ["index.ts"],
   "exclude": ["node_modules"]
 }

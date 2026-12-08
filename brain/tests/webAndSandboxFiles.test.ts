@@ -1,16 +1,28 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
 import { normalizeSandboxPath } from '@dabai/runner';
-import {
+
+const tmpDir = mkdtempSync(join(tmpdir(), 'dabai-web-sbx-test-'));
+process.env.DABAI_DB_PATH = join(tmpDir, 'test.db');
+
+const {
   assertSafePublicUrl,
   isPrivateIp,
   sanitizeHtmlToText,
   wrapUntrustedWebContent,
-} from '../tools/guards/web.ts';
-import { sandboxUploadFileTool } from '../tools/builtin/sandbox.ts';
-import { runWebSearch, safeFetchWebPage } from '../tools/builtin/web.ts';
+} = await import('../tools/guards/web.ts');
+const { sandboxUploadFileTool } = await import('../tools/builtin/sandbox.ts');
+const { runWebSearch, safeFetchWebPage } = await import('../tools/builtin/web.ts');
+const { sessionStore } = await import('../storage/sessionStore.ts');
 
 describe('联网防 SSRF / 防注入守卫与沙箱文件互传安全', () => {
+  after(() => {
+    sessionStore.close();
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
   it('拦截本机、私网、云元数据、非 HTTP 协议与 DNS 重绑定私网解析', async () => {
     assert.equal(isPrivateIp('127.0.0.1'), true);
     assert.equal(isPrivateIp('10.0.0.8'), true);
@@ -18,11 +30,18 @@ describe('联网防 SSRF / 防注入守卫与沙箱文件互传安全', () => {
     assert.equal(isPrivateIp('169.254.169.254'), true);
     assert.equal(isPrivateIp('::1'), true);
     assert.equal(isPrivateIp('::ffff:127.0.0.1'), true);
+    assert.equal(isPrivateIp('::ffff:7f00:1'), true);
+    assert.equal(isPrivateIp('64:ff9b::7f00:1'), true);
+    assert.equal(isPrivateIp('not-an-ip'), true);
     assert.equal(isPrivateIp('93.184.216.34'), false);
 
     for (const bad of [
       'http://localhost:8787/api/health',
+      'http://localhost.:8787/api/health',
       'http://127.0.0.1:8787/api/agents',
+      'http://[::ffff:127.0.0.1]:8787/api/sessions',
+      'http://[::ffff:169.254.169.254]/latest/meta-data/',
+      'http://[64:ff9b::127.0.0.1]:8787/',
       'http://169.254.169.254/latest/meta-data/',
       'http://192.168.1.1/',
       'http://[::1]:8787/',
@@ -118,20 +137,24 @@ describe('联网防 SSRF / 防注入守卫与沙箱文件互传安全', () => {
     assert.equal(normalizeSandboxPath('/workspace/out.txt'), '/workspace/out.txt');
     assert.throws(() => normalizeSandboxPath('../../etc/passwd'), /沙箱路径越界/);
     assert.throws(() => normalizeSandboxPath('/etc/hosts'), /沙箱路径越界/);
+    assert.throws(() => normalizeSandboxPath('/workspace/'), /具体文件/);
+    assert.throws(() => normalizeSandboxPath('./'), /具体文件/);
+    assert.throws(() => normalizeSandboxPath('sub/'), /具体文件/);
+    assert.throws(() => normalizeSandboxPath('a\0b.txt'), /非法空字节/);
 
-    // 上传工具必须先过 workspace 安全守卫，禁止将 .env 或 .db-wal 送进沙箱
-    await assert.rejects(
-      () => sandboxUploadFileTool.execute({ workspacePath: 'brain/.env' }, { sessionId: 's-1', agentId: 'dabai' }),
-      /安全策略拦截/,
-    );
-    await assert.rejects(
-      () =>
-        sandboxUploadFileTool.execute(
-          { workspacePath: 'brain/storage/dabai.db-wal' },
-          { sessionId: 's-1', agentId: 'dabai' },
-        ),
-      /安全策略拦截/,
-    );
+    // 上传工具必须先过 workspace 安全守卫，禁止将 .env、brain/vault 或 mcp.config.json 送进沙箱
+    for (const secretPath of [
+      'brain/.env',
+      'brain/storage/dabai.db-wal',
+      'brain/vault/llm.settings.json',
+      'brain/vault/wechat.session.json',
+      'brain/mcp.config.json',
+    ]) {
+      await assert.rejects(
+        () => sandboxUploadFileTool.execute({ workspacePath: secretPath }, { sessionId: 's-1', agentId: 'dabai' }),
+        /安全策略拦截/,
+      );
+    }
   });
 
   it('sanitizeHtmlToText 正确清理零宽字符并按上限截断', () => {

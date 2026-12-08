@@ -109,6 +109,7 @@ export function TasksPage({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') setOpenMenu(null);
     };
     document.addEventListener('mousedown', onPointerDown);

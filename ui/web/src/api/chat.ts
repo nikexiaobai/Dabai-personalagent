@@ -7,6 +7,14 @@ import { createBrainClient, UnauthorizedError } from '@dabai/client';
 export { UnauthorizedError };
 
 const OWNER_TOKEN_KEY = 'dabai.owner.token';
+const unauthorizedListeners = new Set<() => void>();
+
+export function onUnauthorizedError(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
 
 function bootstrapTokenFromUrl(): void {
   if (typeof window === 'undefined') return;
@@ -39,16 +47,27 @@ const client = createBrainClient({
   getBaseUrl: () => '',
   getToken: getOwnerToken,
   createRequestId: () => crypto.randomUUID(),
+  sseAuthMode: 'query',
+  onUnauthorized: () => {
+    unauthorizedListeners.forEach((fn) => fn());
+  },
   openEventStream: (url, eventTypes, { onData, onConnectionError }) => {
     const es = new EventSource(url);
-    const handle = (e: Event) => {
+    const handleNamedEvent = (e: Event) => {
       const data = (e as MessageEvent<string>).data;
       if (data) onData(data);
-      else if (e.type === 'error') onConnectionError?.();
     };
-    eventTypes.forEach((t) => es.addEventListener(t, handle));
+    const handleStreamError = (e: Event) => {
+      const data = (e as MessageEvent<string>).data;
+      if (!data && es.readyState !== EventSource.OPEN) {
+        onConnectionError?.();
+      }
+    };
+    eventTypes.forEach((t) => es.addEventListener(t, handleNamedEvent));
+    es.addEventListener('error', handleStreamError);
     return () => {
-      eventTypes.forEach((t) => es.removeEventListener(t, handle));
+      eventTypes.forEach((t) => es.removeEventListener(t, handleNamedEvent));
+      es.removeEventListener('error', handleStreamError);
       es.close();
     };
   },
@@ -62,12 +81,15 @@ export const {
   triggerAgent,
   markAgentRead,
   listSessions,
+  getSession,
   createSession,
   deleteSession,
   sendPrompt,
   abortSession,
+  listPendingApprovals,
   resolveApproval,
   listTasks,
+  getTask,
   createTask,
   updateTask,
   dispatchTask,

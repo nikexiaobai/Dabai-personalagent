@@ -1,5 +1,6 @@
 import type { WechatConnectionState } from '@dabai/shared';
 import { saveWechatState, type PersistedWechatState } from '../../vault/wechatStore.ts';
+import { isWechatUrgentControlCommand } from './inboundHandler.ts';
 import {
   STALE_TOKEN_ERRCODE,
   extractInboundWechatMessage,
@@ -141,6 +142,14 @@ export class WechatMonitor {
           if (!parsed) continue;
           if (this.seenMsgSet.has(parsed.messageId)) continue;
           this.recordSeenMessage(parsed.messageId);
+
+          // /stop 等紧急中止指令跳过长轮询等待队列立即执行，防止被当前正在等待回复的长耗时任务阻塞
+          if (isWechatUrgentControlCommand(parsed.text)) {
+            void this.cb.onInbound(parsed).catch((err) => {
+              console.warn('[dabai-wechat] 处理紧急控制指令失败:', err instanceof Error ? err.message : err);
+            });
+            continue;
+          }
 
           // 串行排入队列处理，避免多条并发抢写同一微信会话
           this.processingQueue = this.processingQueue

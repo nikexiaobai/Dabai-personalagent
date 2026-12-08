@@ -74,7 +74,11 @@ importers:
         specifier: ~5.8.3
         version: 5.8.3
 
-  shared: {}
+  shared:
+    devDependencies:
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
 
   ui/mobile:
     dependencies:

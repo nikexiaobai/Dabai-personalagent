@@ -122,6 +122,14 @@
       padding: 0.34rem 0.62rem;
       font-size: 0.74rem;
     }
+
+    @media (max-width: 440px) {
+      padding: 0.34rem 0.52rem;
+
+      svg {
+        display: none;
+      }
+    }
   }
 
   &__dot {

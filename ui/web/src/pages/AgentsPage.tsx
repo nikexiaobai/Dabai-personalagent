@@ -1,14 +1,15 @@
 import { Bell, Clock, MessageSquare, Play, Plus, Settings2 } from 'lucide-react';
-import type { AgentProfile, NotificationChannelId } from '@dabai/shared';
+import {
+  NOTIFICATION_CHANNEL_LABELS,
+  formatAgentSchedule,
+  type AgentProfile,
+} from '@dabai/shared';
 import { AgentAvatar } from '../components/AgentAvatar';
 import './AgentsPage.scss';
 
-const CHANNEL_NAME: Record<NotificationChannelId, string> = {
+const CHANNEL_NAME = {
+  ...NOTIFICATION_CHANNEL_LABELS,
   wechat: '微信',
-  feishu: '飞书',
-  telegram: 'Telegram',
-  ntfy: 'ntfy',
-  webhook: 'Webhook',
 };
 
 interface AgentsPageProps {
@@ -23,11 +24,9 @@ interface AgentsPageProps {
 }
 
 function formatSchedule(agent: AgentProfile): string | null {
-  const s = agent.schedule;
-  if (!s?.enabled) return null;
-  if (s.repeat === 'interval') return `每 ${s.intervalMinutes ?? 30} 分钟自动触发`;
-  if (s.repeat === 'weekdays') return `工作日 ${s.time}`;
-  return `每天 ${s.time}`;
+  const base = formatAgentSchedule(agent.schedule);
+  if (!base) return null;
+  return agent.schedule?.repeat === 'interval' ? `${base}自动触发` : base;
 }
 
 export function AgentsPage({

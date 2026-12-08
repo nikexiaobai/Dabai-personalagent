@@ -22,3 +22,11 @@ export const VALID_NOTIFICATION_CHANNELS: readonly NotificationChannelId[] = [
   'ntfy',
   'webhook',
 ];
+
+export const NOTIFICATION_CHANNEL_LABELS: Record<NotificationChannelId, string> = {
+  wechat: '个人微信',
+  feishu: '飞书',
+  telegram: 'Telegram',
+  ntfy: 'ntfy',
+  webhook: 'Webhook',
+};

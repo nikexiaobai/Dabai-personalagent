@@ -12,9 +12,11 @@ const { sessionStore } = await import('../storage/sessionStore.ts');
 const {
   appendMemoryBullet,
   buildMemoryPrompt,
+  canonicalizeMemoryUri,
   deleteMemory,
   ensureMemoryStore,
   governMemories,
+  purgeAgentMemories,
   readMemory,
   searchMemory,
   upsertMemory,
@@ -215,5 +217,56 @@ describe('memory/store CAS 原子写入、中文 Trigram 检索、角色隔离�
     assert.doesNotMatch(prompt, /L1详细正文_SHOULD_NOT_LOAD_AT_START/);
     assert.doesNotMatch(prompt, /L2归档摘要_SHOULD_STAY_HIDDEN/);
     assert.doesNotMatch(prompt, /L2隐藏正文_SHOULD_STAY_HIDDEN/);
+  });
+
+  it('URI 规范化防重复键碰撞、已删条目 CAS 冲突拦截与删除角色时级联清理私有记忆', () => {
+    assert.equal(canonicalizeMemoryUri('dabai://profile/preferences.md'), 'dabai://profile/preferences');
+    assert.equal(canonicalizeMemoryUri('profile/preferences'), 'dabai://profile/preferences');
+    assert.throws(() => canonicalizeMemoryUri('dabai://profile/'), /非法记忆 URI/);
+
+    upsertMemory({
+      uri: 'dabai://projects/canonical-demo.md',
+      scene: 'project',
+      tier: 'L1',
+      summary: '规范化写入 v1',
+      body: '# v1',
+    });
+    const v2 = upsertMemory({
+      uri: 'projects/canonical-demo',
+      scene: 'project',
+      tier: 'L1',
+      summary: '规范化写入 v2',
+      body: '# v2',
+      expectedVersion: 1,
+    });
+    assert.equal(v2.uri, 'dabai://projects/canonical-demo');
+    assert.equal(v2.version, 2);
+
+    // 删除后若旧写者仍携带 expectedVersion=2 提交，必须抛出 CAS 冲突而绝不能静默复活为 v1
+    assert.equal(deleteMemory('dabai://projects/canonical-demo'), true);
+    assert.throws(
+      () =>
+        upsertMemory({
+          uri: 'dabai://projects/canonical-demo',
+          scene: 'project',
+          tier: 'L1',
+          summary: '并发旧写',
+          body: '# stale',
+          expectedVersion: 2,
+        }),
+      /CAS/,
+    );
+
+    // 删除专项助手时清理其私有 scope 记忆
+    upsertMemory({
+      uri: 'dabai://agents/agent-temp/notes',
+      scope: 'agent:agent-temp',
+      scene: 'project',
+      tier: 'L1',
+      summary: '待清理私有记忆',
+      body: '# 私有笔记',
+    });
+    assert.equal(purgeAgentMemories('agent-temp'), 1);
+    assert.throws(() => readMemory('dabai://agents/agent-temp/notes'), /未找到记忆条目/);
   });
 });

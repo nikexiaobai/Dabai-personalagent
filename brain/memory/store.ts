@@ -26,12 +26,24 @@ function getShanghaiDateStr(nowMs = Date.now()): string {
   }).format(new Date(nowMs));
 }
 
-export function uriToFilePath(uri: string): string {
-  const clean = uri.replace(/^dabai:\/\//, '').replace(/^\/+/, '');
-  if (!clean || clean.includes('..') || clean.includes('\0')) {
+export function canonicalizeMemoryUri(uri: string): string {
+  const raw = uri.trim().replace(/\\/g, '/');
+  const body = raw.replace(/^dabai:\/\//i, '').replace(/^\/+/, '');
+  if (!body || body.endsWith('/') || body.includes('..') || body.includes('\0') || /[\r\n]/.test(body)) {
     throw new Error(`非法记忆 URI：${uri}`);
   }
-  const rel = clean.endsWith('.md') ? clean : `${clean}.md`;
+  const withoutExt = body.replace(/\.md$/i, '');
+  const segments = withoutExt.split('/');
+  if (!withoutExt || segments.some((s) => !s || s === '.' || s === '..')) {
+    throw new Error(`非法记忆 URI：${uri}`);
+  }
+  return `dabai://${withoutExt}`;
+}
+
+export function uriToFilePath(uri: string): string {
+  const canonical = canonicalizeMemoryUri(uri);
+  const clean = canonical.slice('dabai://'.length);
+  const rel = `${clean}.md`;
   const target = resolve(STORE_ROOT, rel);
   const relFromRoot = relative(STORE_ROOT, target);
   if (
@@ -167,6 +179,11 @@ export function ensureMemoryStore(options?: { forceCheck?: boolean }): void {
   }
 }
 
+export function listMemories(scopes?: readonly MemoryScope[]): MemoryMeta[] {
+  ensureMemoryStore();
+  return sessionStore.listMemoryMeta(scopes);
+}
+
 export function upsertMemory(params: {
   uri: string;
   scope?: MemoryScope;
@@ -178,9 +195,10 @@ export function upsertMemory(params: {
   expiresAt?: string | null;
 }): MemoryMeta {
   ensureMemoryStore();
+  const canonicalUri = canonicalizeMemoryUri(params.uri);
   // 先校验 URI 合法性与 SQLite CAS 版本号，冲突时直接抛 409，绝不污染磁盘原文件
-  const file = uriToFilePath(params.uri);
-  const meta = sessionStore.upsertMemoryMeta(params);
+  const file = uriToFilePath(canonicalUri);
+  const meta = sessionStore.upsertMemoryMeta({ ...params, uri: canonicalUri });
   atomicWriteFile(file, params.body);
   return meta;
 }
@@ -196,17 +214,18 @@ export function appendMemoryBullet(params: {
   expiresAt?: string | null;
 }): MemoryMeta {
   ensureMemoryStore();
-  const file = uriToFilePath(params.uri);
+  const canonicalUri = canonicalizeMemoryUri(params.uri);
+  const file = uriToFilePath(canonicalUri);
   const current = existsSync(file) ? readFileSync(file, 'utf8').trimEnd() : `# ${params.summary}`;
   const cleanBullet = params.bullet.trim();
   if (current.includes(cleanBullet)) {
-    const existing = sessionStore.getMemoryMeta(params.uri);
+    const existing = sessionStore.getMemoryMeta(canonicalUri);
     if (existing) return existing;
   }
   const expTag = params.bulletExpiresAt ? ` [有效期至 ${params.bulletExpiresAt.slice(0, 10)}]` : '';
   const nextBody = `${current}\n- ${cleanBullet}${expTag}\n`;
   return upsertMemory({
-    uri: params.uri,
+    uri: canonicalUri,
     scope: params.scope,
     scene: params.scene,
     tier: params.tier,
@@ -221,29 +240,46 @@ export function readMemory(
   options?: { trackHit?: boolean; agentId?: string | null },
 ): { meta: MemoryMeta | null; content: string } {
   ensureMemoryStore();
-  const file = uriToFilePath(uri);
-  const meta = sessionStore.getMemoryMeta(uri);
+  const canonicalUri = canonicalizeMemoryUri(uri);
+  const file = uriToFilePath(canonicalUri);
+  const meta = sessionStore.getMemoryMeta(canonicalUri);
   if (options?.agentId !== undefined && meta) {
     const allowed = visibleScopesForAgent(options.agentId);
     if (!allowed.includes(meta.scope)) {
-      throw new Error(`权限隔离：当前角色无权读取其他助手的私有记忆（${uri}）`);
+      throw new Error(`权限隔离：当前角色无权读取其他助手的私有记忆（${canonicalUri}）`);
     }
   }
-  if (!existsSync(file)) throw new Error(`未找到记忆条目：${uri}`);
+  if (!existsSync(file)) throw new Error(`未找到记忆条目：${canonicalUri}`);
   if (options?.trackHit !== false) {
-    sessionStore.bumpMemoryHit(uri);
+    sessionStore.bumpMemoryHit(canonicalUri);
   }
-  const freshMeta = sessionStore.getMemoryMeta(uri);
+  const freshMeta = sessionStore.getMemoryMeta(canonicalUri);
   return { meta: freshMeta, content: readFileSync(file, 'utf8') };
 }
 
 export function deleteMemory(uri: string): boolean {
   ensureMemoryStore();
-  const file = uriToFilePath(uri);
+  const canonicalUri = canonicalizeMemoryUri(uri);
+  const file = uriToFilePath(canonicalUri);
   if (existsSync(file)) {
     unlinkSync(file);
   }
-  return sessionStore.deleteMemoryMeta(uri);
+  return sessionStore.deleteMemoryMeta(canonicalUri);
+}
+
+export function purgeAgentMemories(agentId: string): number {
+  const scope = agentMemoryScope(agentId);
+  if (scope === 'global') return 0;
+  const uris = sessionStore.deleteMemoriesByScope(scope);
+  for (const uri of uris) {
+    try {
+      const file = uriToFilePath(uri);
+      if (existsSync(file)) unlinkSync(file);
+    } catch {
+      // ignore missing file
+    }
+  }
+  return uris.length;
 }
 
 export function searchMemory(

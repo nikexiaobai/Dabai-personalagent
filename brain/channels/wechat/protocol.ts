@@ -601,6 +601,39 @@ function detectImageMime(buf: Buffer): string {
   return 'image/jpeg';
 }
 
+const MAX_WECHAT_IMAGE_BYTES = 8 * 1024 * 1024;
+
+async function readBoundedBytes(res: Response, maxBytes: number): Promise<Buffer | null> {
+  const lenHeader = Number(res.headers.get('content-length'));
+  if (Number.isFinite(lenHeader) && lenHeader > maxBytes) return null;
+  if (!res.body) {
+    const ab = await res.arrayBuffer();
+    if (ab.byteLength === 0 || ab.byteLength > maxBytes) return null;
+    return Buffer.from(ab);
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return null;
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (total === 0) return null;
+  return Buffer.concat(chunks);
+}
+
 /**
  * 下载并解密微信图片附件（支持 AES-128-ECB 加密 CDN 媒体或明文 URL），返回 base64 供多模态模型直接查看
  */
@@ -617,10 +650,18 @@ export async function downloadWechatImage(
       : '');
   if (!directUrl) return null;
 
+  try {
+    const parsed = new URL(directUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  } catch {
+    return null;
+  }
+
   const res = await fetcher(directUrl, { signal: AbortSignal.timeout(DEFAULT_API_TIMEOUT_MS) });
   if (!res.ok) return null;
-  let bytes: Buffer = Buffer.from(await res.arrayBuffer());
-  if (bytes.byteLength === 0 || bytes.byteLength > 8 * 1024 * 1024) return null;
+  const rawBytes = await readBoundedBytes(res, MAX_WECHAT_IMAGE_BYTES);
+  if (!rawBytes) return null;
+  let bytes: Buffer = rawBytes;
 
   const keyRaw = imageItem.aeskey?.trim() || media?.aes_key?.trim() || '';
   if (keyRaw) {

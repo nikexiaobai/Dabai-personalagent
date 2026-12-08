@@ -8,3 +8,5 @@ export type ScheduleRepeat = 'daily' | 'weekdays' | 'interval';
 
 export const VALID_PROMPT_MODES: readonly PromptMode[] = ['steer', 'follow_up'];
 export const VALID_SCHEDULE_REPEATS: readonly ScheduleRepeat[] = ['daily', 'weekdays', 'interval'];
+export const VALID_RISK_TIERS: readonly RiskTier[] = ['L0', 'L1', 'L2', 'L3'];
+export const VALID_SANDBOX_PROVIDERS: readonly SandboxProviderType[] = ['e2b', 'docker', 'off'];

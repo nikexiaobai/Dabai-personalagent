@@ -38,3 +38,22 @@ export type GlobalEvent =
   | { type: 'wechat_status_changed'; status: WechatBotStatus }
   | { type: 'tasks_changed' }
   | { type: 'agents_changed' };
+
+export const AGENT_EVENT_TYPES = ['session', 'delta', 'error'] as const satisfies readonly AgentEvent['type'][];
+
+export const GLOBAL_EVENT_TYPES = [
+  'agent_notification',
+  'approval_requested',
+  'screen_lease_changed',
+  'wechat_status_changed',
+  'tasks_changed',
+  'agents_changed',
+] as const satisfies readonly GlobalEvent['type'][];
+
+type AssertExhaustive<Missing extends never> = Missing;
+export type _AssertAgentEventTypesExhaustive = AssertExhaustive<
+  Exclude<AgentEvent['type'], (typeof AGENT_EVENT_TYPES)[number]>
+>;
+export type _AssertGlobalEventTypesExhaustive = AssertExhaustive<
+  Exclude<GlobalEvent['type'], (typeof GLOBAL_EVENT_TYPES)[number]>
+>;
