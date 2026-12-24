@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dabai V0 全栈 TypeScript 模块化架构图</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--background, #ffffff);
+    color: var(--foreground, #171717);
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    padding: 20px;
+    max-width: 1080px;
+    margin: 0 auto;
+  }
+  .arch-root {
+    --c-blue: var(--chart-1, #2563eb);
+    --c-emerald: var(--chart-2, #059669);
+    --c-amber: var(--chart-3, #d97706);
+    --c-violet: var(--chart-4, #7c3aed);
+    --c-rose: var(--chart-5, #e11d48);
+    --surface: var(--card, #ffffff);
+    --surface-muted: var(--muted, #f4f4f5);
+    --fg: var(--foreground, #171717);
+    --fg-muted: var(--muted-foreground, #64748b);
+    --line: var(--border, #e4e4e7);
+    --rad: var(--radius, 10px);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .title-block h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+  }
+  .title-block p {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--fg-muted);
+  }
+  .tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px;
+    border-radius: calc(var(--rad) - 2px);
+    background: var(--surface-muted);
+    border: 1px solid var(--line);
+  }
+  .tab-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--fg-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 11px;
+    border-radius: calc(var(--rad) - 4px);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    white-space: nowrap;
+  }
+  .tab-btn:hover {
+    color: var(--accent-foreground, #18181b);
+    background: var(--accent, #e4e4e7);
+  }
+  .tab-btn[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--fg);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  .kpi-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .kpi-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    font-size: 11.5px;
+    color: var(--fg-muted);
+  }
+  .kpi-chip strong { color: var(--fg); font-weight: 600; }
+  .dot { width: 7px; height: 7px; border-radius: 999px; flex-shrink: 0; }
+
+  .canvas-panel {
+    background: var(--surface);
+    background-image: radial-gradient(color-mix(in srgb, var(--line) 85%, transparent) 1px, transparent 1px);
+    background-size: 18px 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+    padding: 16px;
+    overflow-x: auto;
+  }
+  .canvas-panel svg {
+    display: block;
+    width: 100%;
+    min-width: 680px;
+    height: auto;
+  }
+
+  .tab-panel { display: none; flex-direction: column; gap: 12px; }
+  .tab-panel.active { display: flex; }
+
+  .svg-node { cursor: pointer; transition: opacity 0.15s ease; }
+  .svg-node .node-box { transition: stroke-width 0.15s ease, filter 0.15s ease; }
+  .svg-node:hover .node-box { stroke-width: 2; }
+  .svg-node.selected .node-box {
+    stroke-width: 2.2;
+    filter: drop-shadow(0 2px 6px rgba(37, 99, 235, 0.22));
+  }
+  .svg-mono { font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace); }
+  .svg-sans { font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif); }
+
+  .inspector {
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+    background: var(--surface);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .inspector-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .inspector-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 650;
+    font-size: 13.5px;
+    color: var(--fg);
+  }
+  .badge {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--surface-muted);
+    color: var(--fg);
+  }
+  .badge-blue {
+    background: rgba(37, 99, 235, 0.1);
+    background: color-mix(in srgb, var(--c-blue) 12%, var(--surface));
+    border-color: color-mix(in srgb, var(--c-blue) 35%, transparent);
+    color: var(--c-blue);
+  }
+  .badge-green {
+    background: rgba(5, 150, 105, 0.1);
+    background: color-mix(in srgb, var(--c-emerald) 12%, var(--surface));
+    border-color: color-mix(in srgb, var(--c-emerald) 35%, transparent);
+    color: var(--c-emerald);
+  }
+  .badge-amber {
+    background: rgba(217, 119, 6, 0.1);
+    background: color-mix(in srgb, var(--c-amber) 14%, var(--surface));
+    border-color: color-mix(in srgb, var(--c-amber) 38%, transparent);
+    color: var(--c-amber);
+  }
+  .badge-violet {
+    background: rgba(124, 58, 237, 0.1);
+    background: color-mix(in srgb, var(--c-violet) 12%, var(--surface));
+    border-color: color-mix(in srgb, var(--c-violet) 35%, transparent);
+    color: var(--c-violet);
+  }
+  .badge-rose {
+    background: rgba(225, 29, 72, 0.1);
+    background: color-mix(in srgb, var(--c-rose) 12%, var(--surface));
+    border-color: color-mix(in srgb, var(--c-rose) 35%, transparent);
+    color: var(--c-rose);
+  }
+  .inspector-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px;
+    margin-top: 2px;
+  }
+  .inspector-item {
+    padding: 10px 12px;
+    border-radius: calc(var(--rad) - 2px);
+    background: var(--surface-muted);
+    border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  }
+  .inspector-item .lbl {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--fg-muted);
+    margin-bottom: 3px;
+  }
+  .inspector-item .val { font-size: 12px; color: var(--fg); }
+
+  .two-col {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 12px;
+  }
+  .sub-panel {
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+    background: var(--surface);
+    padding: 16px;
+  }
+  .sub-panel h3 {
+    margin: 0 0 10px;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--fg);
+  }
+  pre.tree {
+    margin: 0;
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 11.1px;
+    line-height: 1.56;
+    color: var(--fg);
+    background: var(--surface-muted);
+    border-radius: calc(var(--rad) - 2px);
+    padding: 12px 14px;
+    overflow-x: auto;
+  }
+  pre.tree .c { color: var(--fg-muted); }
+  pre.tree .d { color: var(--c-blue); font-weight: 600; }
+  pre.tree .b { color: var(--c-emerald); font-weight: 600; }
+  pre.tree .p { color: var(--c-violet); font-weight: 600; }
+  pre.tree .m { color: var(--c-amber); font-weight: 600; }
+
+  .rule-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .rule-list li {
+    display: flex;
+    gap: 9px;
+    align-items: flex-start;
+    font-size: 12px;
+    color: var(--fg);
+  }
+  .rule-num {
+    flex-shrink: 0;
+    width: 19px;
+    height: 19px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 650;
+    background: color-mix(in srgb, var(--c-blue) 14%, var(--surface));
+    color: var(--c-blue);
+    margin-top: 1px;
+  }
+
+  .table-wrap { overflow-x: auto; }
+  table.clean {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  table.clean th {
+    text-align: left;
+    font-weight: 600;
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  table.clean td {
+    padding: 8px 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+    vertical-align: top;
+    color: var(--fg);
+  }
+  table.clean tr:last-child td { border-bottom: none; }
+  table.clean .nowrap,
+  table.clean td:first-child { white-space: nowrap; }
+
+  code.inline {
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 11.2px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--surface-muted);
+    border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  }
+
+  .evo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+  }
+  .evo-card {
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+    background: var(--surface);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .evo-card.current {
+    border-color: color-mix(in srgb, var(--c-blue) 50%, var(--line));
+    background: color-mix(in srgb, var(--c-blue) 4%, var(--surface));
+  }
+  .evo-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .evo-card h4 { margin: 0; font-size: 14px; font-weight: 650; color: var(--fg); }
+  .evo-card ul {
+    margin: 0;
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--fg);
+  }
+  .evo-card .evo-trigger {
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px dashed var(--line);
+    font-size: 11.5px;
+    color: var(--fg-muted);
+  }
+
+  .legend-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    margin-top: 8px;
+    align-items: center;
+  }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .legend-swatch { width: 14px; height: 3px; border-radius: 2px; }
+  .legend-dash { width: 16px; height: 0; border-top: 2px dashed var(--c-amber); }
+  .hint-text { font-size: 11.5px; color: var(--fg-muted); }
+</style>
+</head>
+<body>
+<div class="arch-root">
+  <!-- Header -->
+  <div class="topbar">
+    <div class="title-block">
+      <h1>Dabai V0 全栈 TypeScript 模块化架构图</h1>
+      <p>全局 TypeScript · frontend/ 下拆 web/ 与 mobile/ · backend/ 按域建目录 · 单进程零数据库 · 点击模块查看详情</p>
+    </div>
+    <div class="tabs" role="tablist" aria-label="架构视角切换">
+      <button class="tab-btn" role="tab" aria-selected="true" data-tab="overview">分层架构图</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="sequence">执行与确认流</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="evolution">演进 &amp; 旧版对比</button>
+    </div>
+  </div>
+
+  <!-- KPI Row -->
+  <div class="kpi-row">
+    <span class="kpi-chip"><span class="dot" style="background:var(--c-blue)"></span><strong>全局 TypeScript</strong>（strict）</span>
+    <span class="kpi-chip"><span class="dot" style="background:var(--c-emerald)"></span><strong>前端双目录</strong> <code class="inline">web/</code> + <code class="inline">mobile/</code></span>
+    <span class="kpi-chip"><span class="dot" style="background:var(--c-amber)"></span><strong>后端 8 域目录</strong>（每域 1~2 文件）</span>
+    <span class="kpi-chip"><span class="dot" style="background:var(--c-violet)"></span><strong>0 数据库</strong>（<code class="inline">MD</code> + <code class="inline">JSONL</code>）</span>
+  </div>
+
+  <!-- TAB 1: Overview -->
+  <section class="tab-panel active" id="panel-overview" role="tabpanel">
+    <div class="canvas-panel">
+      <svg id="arch-svg" viewBox="0 0 840 584" xmlns="http://www.w3.org/2000/svg" aria-label="Dabai V0 全栈 TypeScript 分层架构图">
+        <defs>
+          <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M1 1.5L8.5 5L1 8.5Z" fill="var(--chart-1, #2563eb)" />
+          </marker>
+          <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M1 1.5L8.5 5L1 8.5Z" fill="var(--chart-2, #059669)" />
+          </marker>
+          <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M1 1.5L8.5 5L1 8.5Z" fill="var(--chart-3, #d97706)" />
+          </marker>
+          <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M1 1.5L8.5 5L1 8.5Z" fill="var(--chart-4, #7c3aed)" />
+          </marker>
+          <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M1 1.5L8.5 5L1 8.5Z" fill="var(--chart-5, #e11d48)" />
+          </marker>
+        </defs>
+
+        <!-- L1: frontend/ (web/ + mobile/) -->
+        <rect x="14" y="10" width="812" height="108" rx="10"
+              fill="color-mix(in srgb, var(--chart-1, #2563eb) 6%, var(--card, #ffffff))"
+              stroke="color-mix(in srgb, var(--chart-1, #2563eb) 34%, var(--border, #e4e4e7))" stroke-width="1.2" />
+        <rect x="26" y="19" width="286" height="20" rx="5"
+              fill="color-mix(in srgb, var(--chart-1, #2563eb) 14%, var(--card, #ffffff))" />
+        <text x="34" y="33" class="svg-sans" font-size="11" font-weight="650" fill="var(--chart-1, #2563eb)">L1 · 前端独立目录  frontend/  (web/ + mobile/)</text>
+
+        <!-- Sub-container: frontend/web/ -->
+        <rect x="24" y="44" width="644" height="65" rx="8"
+              fill="color-mix(in srgb, var(--chart-1, #2563eb) 5%, var(--card, #ffffff))"
+              stroke="color-mix(in srgb, var(--chart-1, #2563eb) 30%, var(--border, #e4e4e7))" stroke-width="1" />
+        <text x="34" y="56" class="svg-mono" font-size="9.2" font-weight="650" fill="var(--chart-1, #2563eb)">frontend/web/  (V0 实现 · Vite + React + TS)</text>
+
+        <g class="svg-node selected" data-node="fe-api">
+          <rect class="node-box" x="32" y="61" width="144" height="42" rx="7"
+                fill="var(--card, #ffffff)" stroke="var(--chart-1, #2563eb)" stroke-width="1.4" />
+          <text x="41" y="77" class="svg-mono" font-size="10.4" font-weight="650" fill="var(--chart-1, #2563eb)">web/src/api/</text>
+          <text x="41" y="93" class="svg-sans" font-size="9.6" fill="var(--muted-foreground, #64748b)">client.ts · REST + SSE</text>
+        </g>
+
+        <g class="svg-node" data-node="fe-hooks">
+          <rect class="node-box" x="188" y="61" width="148" height="42" rx="7"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-1, #2563eb) 45%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="197" y="77" class="svg-mono" font-size="10.4" font-weight="650" fill="var(--foreground, #171717)">web/src/hooks/</text>
+          <text x="197" y="93" class="svg-sans" font-size="9.6" fill="var(--muted-foreground, #64748b)">useChat.ts · 流式状态</text>
+        </g>
+
+        <g class="svg-node" data-node="fe-components">
+          <rect class="node-box" x="348" y="61" width="188" height="42" rx="7"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-1, #2563eb) 45%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="357" y="77" class="svg-mono" font-size="10.2" font-weight="650" fill="var(--foreground, #171717)">web/src/components/</text>
+          <text x="357" y="93" class="svg-sans" font-size="9.6" fill="var(--muted-foreground, #64748b)">对话 · 侧栏 · 确认卡 · 记忆</text>
+        </g>
+
+        <g class="svg-node" data-node="fe-assets">
+          <rect class="node-box" x="546" y="61" width="114" height="42" rx="7"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-1, #2563eb) 45%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="554" y="77" class="svg-mono" font-size="9.8" font-weight="650" fill="var(--foreground, #171717)">public/ + styles/</text>
+          <text x="554" y="93" class="svg-sans" font-size="9.4" fill="var(--muted-foreground, #64748b)">3 张大白头像</text>
+        </g>
+
+        <!-- L1 internal links -->
+        <line x1="188" y1="82" x2="180" y2="82" stroke="var(--chart-1, #2563eb)" stroke-width="1.2" marker-end="url(#arr-blue)" />
+        <line x1="348" y1="82" x2="340" y2="82" stroke="var(--chart-1, #2563eb)" stroke-width="1.2" marker-end="url(#arr-blue)" />
+
+        <!-- Sub-container: frontend/mobile/ (Reserved) -->
+        <g class="svg-node" data-node="fe-mobile">
+          <rect class="node-box" x="678" y="44" width="136" height="65" rx="8"
+                fill="color-mix(in srgb, var(--muted, #f4f4f5) 65%, var(--card, #ffffff))"
+                stroke="color-mix(in srgb, var(--chart-1, #2563eb) 45%, var(--border, #e4e4e7))" stroke-width="1.2" stroke-dasharray="4 3" />
+          <rect x="688" y="51" width="54" height="15" rx="4" fill="color-mix(in srgb, var(--chart-3, #d97706) 16%, var(--card, #fff))" />
+          <text x="715" y="61.5" text-anchor="middle" class="svg-sans" font-size="8.8" font-weight="650" fill="var(--chart-3, #d97706)">V1+ 预留</text>
+          <text x="688" y="81" class="svg-mono" font-size="10.5" font-weight="650" fill="var(--foreground, #171717)">frontend/mobile/</text>
+          <text x="688" y="97" class="svg-sans" font-size="9.4" fill="var(--muted-foreground, #64748b)">移动端 (TS · 复用 API)</text>
+        </g>
+
+        <!-- L2: backend/ -->
+        <rect x="14" y="160" width="812" height="198" rx="10"
+              fill="color-mix(in srgb, var(--chart-2, #059669) 5%, var(--card, #ffffff))"
+              stroke="color-mix(in srgb, var(--chart-2, #059669) 34%, var(--border, #e4e4e7))" stroke-width="1.3" stroke-dasharray="5 3" />
+        <rect x="218" y="150" width="336" height="20" rx="5"
+              fill="color-mix(in srgb, var(--chart-2, #059669) 14%, var(--card, #ffffff))"
+              stroke="color-mix(in srgb, var(--chart-2, #059669) 32%, var(--border, #e4e4e7))" stroke-width="0.9" />
+        <text x="228" y="164" class="svg-sans" font-size="10.8" font-weight="650" fill="var(--chart-2, #059669)">L2 · 后端独立目录  backend/src/  (Node 22+ · Hono · TS)</text>
+
+        <!-- L2 Row 1 -->
+        <g class="svg-node" data-node="be-server">
+          <rect class="node-box" x="28" y="198" width="164" height="66" rx="8"
+                fill="var(--card, #ffffff)" stroke="var(--chart-2, #059669)" stroke-width="1.4" />
+          <text x="39" y="217" class="svg-mono" font-size="11.5" font-weight="650" fill="var(--chart-2, #059669)">backend/src/server/</text>
+          <text x="39" y="235" class="svg-sans" font-size="10.8" font-weight="600" fill="var(--foreground, #171717)">HTTP + SSE 网关</text>
+          <text x="39" y="252" class="svg-mono" font-size="9.6" fill="var(--muted-foreground, #64748b)">app.ts (对话/确认/记忆)</text>
+        </g>
+
+        <g class="svg-node" data-node="be-agent">
+          <rect class="node-box" x="236" y="198" width="218" height="66" rx="8"
+                fill="var(--card, #ffffff)" stroke="var(--chart-2, #059669)" stroke-width="1.5" />
+          <text x="247" y="217" class="svg-mono" font-size="11.5" font-weight="650" fill="var(--chart-2, #059669)">backend/src/agent/</text>
+          <text x="390" y="217" class="svg-mono" font-size="9.5" font-weight="600" fill="var(--chart-3, #d97706)">STEPS≤12</text>
+          <text x="247" y="235" class="svg-sans" font-size="10.8" font-weight="600" fill="var(--foreground, #171717)">核心 ReAct 执行循环</text>
+          <text x="247" y="252" class="svg-mono" font-size="9.6" fill="var(--muted-foreground, #64748b)">loop.ts · prompt.ts</text>
+        </g>
+
+        <g class="svg-node" data-node="be-tools">
+          <rect class="node-box" x="498" y="198" width="198" height="66" rx="8"
+                fill="var(--card, #ffffff)" stroke="var(--chart-3, #d97706)" stroke-width="1.4" />
+          <text x="509" y="217" class="svg-mono" font-size="11.5" font-weight="650" fill="var(--chart-3, #d97706)">backend/src/tools/</text>
+          <text x="509" y="235" class="svg-sans" font-size="10.8" font-weight="600" fill="var(--foreground, #171717)">工具原语 + 确认挂起</text>
+          <text x="509" y="252" class="svg-mono" font-size="9.6" fill="var(--muted-foreground, #64748b)">index.ts · confirm.ts</text>
+        </g>
+
+        <g class="svg-node" data-node="be-types">
+          <rect class="node-box" x="714" y="198" width="98" height="66" rx="8"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--muted-foreground, #64748b) 55%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="723" y="217" class="svg-mono" font-size="10.8" font-weight="650" fill="var(--foreground, #171717)">types/</text>
+          <text x="723" y="235" class="svg-sans" font-size="10" fill="var(--muted-foreground, #64748b)">TS 契约</text>
+          <text x="723" y="252" class="svg-mono" font-size="9.3" fill="var(--muted-foreground, #64748b)">index.ts</text>
+        </g>
+
+        <!-- L2 Row 2 -->
+        <g class="svg-node" data-node="be-store">
+          <rect class="node-box" x="28" y="288" width="164" height="56" rx="8"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-4, #7c3aed) 60%, var(--border, #e4e4e7))" stroke-width="1.3" />
+          <text x="39" y="307" class="svg-mono" font-size="11.2" font-weight="650" fill="var(--chart-4, #7c3aed)">backend/src/store/</text>
+          <text x="39" y="324" class="svg-mono" font-size="9.6" fill="var(--foreground, #171717)">jsonl.ts</text>
+          <text x="39" y="337" class="svg-sans" font-size="9.6" fill="var(--muted-foreground, #64748b)">会话列表与追加落盘</text>
+        </g>
+
+        <g class="svg-node" data-node="be-llm">
+          <rect class="node-box" x="206" y="288" width="132" height="56" rx="8"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-5, #e11d48) 55%, var(--border, #e4e4e7))" stroke-width="1.3" />
+          <text x="217" y="307" class="svg-mono" font-size="11.2" font-weight="650" fill="var(--chart-5, #e11d48)">backend/src/llm/</text>
+          <text x="217" y="324" class="svg-mono" font-size="9.6" fill="var(--foreground, #171717)">client.ts</text>
+          <text x="217" y="337" class="svg-sans" font-size="9.6" fill="var(--muted-foreground, #64748b)">OpenAI 流式封装</text>
+        </g>
+
+        <g class="svg-node" data-node="be-memory">
+          <rect class="node-box" x="352" y="288" width="150" height="56" rx="8"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-4, #7c3aed) 60%, var(--border, #e4e4e7))" stroke-width="1.3" />
+          <text x="362" y="307" class="svg-mono" font-size="10.8" font-weight="650" fill="var(--chart-4, #7c3aed)">backend/src/memory/</text>
+          <text x="362" y="324" class="svg-mono" font-size="9.6" fill="var(--foreground, #171717)">loader.ts</text>
+          <text x="362" y="337" class="svg-sans" font-size="9.6" fill="var(--muted-foreground, #64748b)">记忆 + SKILL 摘要</text>
+        </g>
+
+        <g class="svg-node" data-node="tool-tiers">
+          <rect class="node-box" x="516" y="288" width="180" height="56" rx="8"
+                fill="color-mix(in srgb, var(--chart-3, #d97706) 8%, var(--card, #ffffff))"
+                stroke="color-mix(in srgb, var(--chart-3, #d97706) 45%, var(--border, #e4e4e7))" stroke-width="1.1" stroke-dasharray="4 2" />
+          <rect x="524" y="297" width="46" height="16" rx="4" fill="color-mix(in srgb, var(--chart-2, #059669) 18%, var(--card, #fff))" />
+          <text x="547" y="308.5" text-anchor="middle" class="svg-mono" font-size="9.2" font-weight="650" fill="var(--chart-2, #059669)">auto</text>
+          <text x="576" y="308.5" class="svg-mono" font-size="9.1" fill="var(--foreground, #171717)">read_file · fetch</text>
+
+          <rect x="524" y="319" width="46" height="16" rx="4" fill="color-mix(in srgb, var(--chart-3, #d97706) 20%, var(--card, #fff))" />
+          <text x="547" y="330.5" text-anchor="middle" class="svg-mono" font-size="9" font-weight="650" fill="var(--chart-3, #d97706)">confirm</text>
+          <text x="576" y="330.5" class="svg-mono" font-size="9.1" fill="var(--foreground, #171717)">write_file · bash</text>
+        </g>
+
+        <g class="svg-node" data-node="be-config">
+          <rect class="node-box" x="714" y="288" width="98" height="56" rx="8"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-5, #e11d48) 45%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="723" y="307" class="svg-mono" font-size="10.8" font-weight="650" fill="var(--chart-5, #e11d48)">config/</text>
+          <text x="723" y="324" class="svg-mono" font-size="9.3" fill="var(--foreground, #171717)">env.ts</text>
+          <text x="723" y="337" class="svg-sans" font-size="9.3" fill="var(--muted-foreground, #64748b)">环境变量校验</text>
+        </g>
+
+        <!-- L3: Local data/ + WORKSPACE + .env -->
+        <rect x="14" y="388" width="812" height="84" rx="10"
+              fill="color-mix(in srgb, var(--chart-4, #7c3aed) 5%, var(--card, #ffffff))"
+              stroke="color-mix(in srgb, var(--chart-4, #7c3aed) 30%, var(--border, #e4e4e7))" stroke-width="1.2" />
+        <rect x="26" y="397" width="318" height="19" rx="5"
+              fill="color-mix(in srgb, var(--chart-4, #7c3aed) 14%, var(--card, #ffffff))" />
+        <text x="34" y="410.5" class="svg-sans" font-size="11" font-weight="650" fill="var(--chart-4, #7c3aed)">L3 · 本地数据与环境  data/ + WORKSPACE_DIR + .env</text>
+
+        <g class="svg-node" data-node="data-sessions">
+          <rect class="node-box" x="28" y="423" width="164" height="39" rx="7"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-4, #7c3aed) 45%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="38" y="440" class="svg-mono" font-size="10.2" font-weight="600" fill="var(--foreground, #171717)">data/sessions/*.jsonl</text>
+          <text x="38" y="454" class="svg-sans" font-size="9.6" fill="var(--muted-foreground, #64748b)">单会话单文件 · 肉眼可读</text>
+        </g>
+
+        <g class="svg-node" data-node="data-memory">
+          <rect class="node-box" x="238" y="423" width="132" height="39" rx="7"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-4, #7c3aed) 45%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="248" y="440" class="svg-mono" font-size="10" font-weight="600" fill="var(--foreground, #171717)">data/MEMORY.md</text>
+          <text x="248" y="454" class="svg-sans" font-size="9.5" fill="var(--muted-foreground, #64748b)">全局记忆 · 人机共编</text>
+        </g>
+
+        <g class="svg-node" data-node="data-skills">
+          <rect class="node-box" x="380" y="423" width="148" height="39" rx="7"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-4, #7c3aed) 45%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="389" y="440" class="svg-mono" font-size="9.5" font-weight="600" fill="var(--foreground, #171717)">data/skills/*/SKILL.md</text>
+          <text x="389" y="454" class="svg-sans" font-size="9.5" fill="var(--muted-foreground, #64748b)">渐进披露 · 按需读全文</text>
+        </g>
+
+        <g class="svg-node" data-node="data-workspace">
+          <rect class="node-box" x="564" y="423" width="132" height="39" rx="7"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-3, #d97706) 45%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="575" y="440" class="svg-mono" font-size="10.2" font-weight="600" fill="var(--foreground, #171717)">WORKSPACE_DIR</text>
+          <text x="575" y="454" class="svg-sans" font-size="9.6" fill="var(--muted-foreground, #64748b)">路径防穿越白名单目录</text>
+        </g>
+
+        <g class="svg-node" data-node="data-env">
+          <rect class="node-box" x="714" y="423" width="98" height="39" rx="7"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-5, #e11d48) 45%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="725" y="440" class="svg-mono" font-size="10.4" font-weight="600" fill="var(--chart-5, #e11d48)">.env</text>
+          <text x="725" y="454" class="svg-sans" font-size="9.6" fill="var(--muted-foreground, #64748b)">Key / Model</text>
+        </g>
+
+        <!-- L4: External Targets -->
+        <rect x="14" y="496" width="812" height="74" rx="10"
+              fill="var(--muted, #f4f4f5)"
+              stroke="var(--border, #e4e4e7)" stroke-width="1.2" />
+        <text x="28" y="515" class="svg-sans" font-size="10.5" font-weight="650" fill="var(--muted-foreground, #64748b)">L4 · 外部依赖与执行目标</text>
+
+        <g class="svg-node" data-node="ext-llm">
+          <rect class="node-box" x="28" y="523" width="268" height="36" rx="7"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-5, #e11d48) 45%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="40" y="545" class="svg-sans" font-size="11.5" font-weight="600" fill="var(--foreground, #171717)">OpenAI 兼容 LLM API</text>
+          <text x="190" y="545" class="svg-mono" font-size="9.8" fill="var(--muted-foreground, #64748b)">Stream + Tools</text>
+        </g>
+
+        <g class="svg-node" data-node="ext-web">
+          <rect class="node-box" x="320" y="523" width="222" height="36" rx="7"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-2, #059669) 40%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="332" y="545" class="svg-sans" font-size="11.5" font-weight="600" fill="var(--foreground, #171717)">目标网页 HTTP(S)</text>
+          <text x="448" y="545" class="svg-mono" font-size="9.8" fill="var(--muted-foreground, #64748b)">web_fetch</text>
+        </g>
+
+        <g class="svg-node" data-node="ext-bash">
+          <rect class="node-box" x="568" y="523" width="244" height="36" rx="7"
+                fill="var(--card, #ffffff)" stroke="color-mix(in srgb, var(--chart-3, #d97706) 50%, var(--border, #e4e4e7))" stroke-width="1.2" />
+          <text x="580" y="545" class="svg-sans" font-size="11.5" font-weight="600" fill="var(--foreground, #171717)">本地 Shell / 脚本</text>
+          <text x="706" y="545" class="svg-mono" font-size="9.8" fill="var(--chart-3, #d97706)">run_bash 需确认</text>
+        </g>
+
+        <!-- CONNECTORS -->
+        <!-- L1 web/api -> L2 server -->
+        <line x1="78" y1="103" x2="78" y2="194" stroke="var(--chart-1, #2563eb)" stroke-width="1.5" marker-end="url(#arr-blue)" />
+        <line x1="142" y1="198" x2="142" y2="107" stroke="var(--chart-1, #2563eb)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-blue)" />
+        <rect x="44" y="129" width="66" height="16" rx="4" fill="var(--card, #fff)" stroke="color-mix(in srgb, var(--chart-1, #2563eb) 28%, var(--border, #e4e4e7))" stroke-width="0.8" />
+        <text x="77" y="140.5" text-anchor="middle" class="svg-mono" font-size="9" fill="var(--chart-1, #2563eb)">HTTP REST</text>
+        <rect x="116" y="129" width="68" height="16" rx="4" fill="var(--card, #fff)" stroke="color-mix(in srgb, var(--chart-1, #2563eb) 28%, var(--border, #e4e4e7))" stroke-width="0.8" />
+        <text x="150" y="140.5" text-anchor="middle" class="svg-mono" font-size="9" fill="var(--chart-1, #2563eb)">SSE 事件流</text>
+
+        <!-- L1 mobile future dashed line hint to server -->
+        <path d="M746 109 L746 136 L194 136 L194 194" fill="none" stroke="color-mix(in srgb, var(--chart-1, #2563eb) 42%, transparent)" stroke-width="1.1" stroke-dasharray="3 3" marker-end="url(#arr-blue)" />
+        <rect x="572" y="128" width="150" height="15" rx="4" fill="var(--card, #fff)" stroke="color-mix(in srgb, var(--chart-1, #2563eb) 22%, var(--border, #e4e4e7))" stroke-width="0.8" />
+        <text x="647" y="138.5" text-anchor="middle" class="svg-sans" font-size="8.8" fill="var(--muted-foreground, #64748b)">V1+ 复用同一 HTTP / SSE 接口</text>
+
+        <!-- L2 Horizontal -->
+        <line x1="192" y1="231" x2="232" y2="231" stroke="var(--chart-2, #059669)" stroke-width="1.5" marker-end="url(#arr-emerald)" marker-start="url(#arr-emerald)" />
+        <text x="214" y="223" text-anchor="middle" class="svg-sans" font-size="9" fill="var(--chart-2, #059669)">流式</text>
+
+        <line x1="454" y1="224" x2="494" y2="224" stroke="var(--chart-3, #d97706)" stroke-width="1.5" marker-end="url(#arr-amber)" />
+        <text x="476" y="217" text-anchor="middle" class="svg-sans" font-size="9" fill="var(--chart-3, #d97706)">调用</text>
+        <line x1="498" y1="240" x2="458" y2="240" stroke="var(--chart-3, #d97706)" stroke-width="1.3" stroke-dasharray="3 2" marker-end="url(#arr-amber)" />
+        <text x="476" y="252" text-anchor="middle" class="svg-sans" font-size="9" fill="var(--muted-foreground, #64748b)">结果</text>
+
+        <!-- Confirm callback -->
+        <path d="M597 198 L597 180 L196 180 L196 208 L192 208" fill="none" stroke="color-mix(in srgb, var(--chart-3, #d97706) 85%, transparent)" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arr-amber)" />
+        <rect x="330" y="172" width="152" height="15" rx="4" fill="var(--card, #fff)" />
+        <text x="406" y="182.5" text-anchor="middle" class="svg-mono" font-size="9" fill="var(--chart-3, #d97706)">confirm_request 经 SSE</text>
+
+        <!-- L2 Internal Vertical -->
+        <line x1="110" y1="264" x2="110" y2="284" stroke="var(--chart-4, #7c3aed)" stroke-width="1.3" marker-end="url(#arr-violet)" />
+        <path d="M254 264 L254 276 L166 276 L166 284" fill="none" stroke="var(--chart-4, #7c3aed)" stroke-width="1.2" marker-end="url(#arr-violet)" />
+        <line x1="286" y1="264" x2="286" y2="284" stroke="var(--chart-5, #e11d48)" stroke-width="1.4" marker-end="url(#arr-rose)" />
+        <line x1="418" y1="264" x2="418" y2="284" stroke="var(--chart-4, #7c3aed)" stroke-width="1.3" marker-end="url(#arr-violet)" />
+        <line x1="606" y1="264" x2="606" y2="284" stroke="var(--chart-3, #d97706)" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arr-amber)" />
+
+        <!-- L2 -> L3 -->
+        <line x1="110" y1="344" x2="110" y2="419" stroke="var(--chart-4, #7c3aed)" stroke-width="1.4" marker-end="url(#arr-violet)" />
+        <path d="M426 344 L426 372 L304 372 L304 419" fill="none" stroke="var(--chart-4, #7c3aed)" stroke-width="1.3" marker-end="url(#arr-violet)" />
+        <path d="M426 372 L454 372 L454 419" fill="none" stroke="var(--chart-4, #7c3aed)" stroke-width="1.3" marker-end="url(#arr-violet)" />
+        <line x1="630" y1="344" x2="630" y2="419" stroke="var(--chart-3, #d97706)" stroke-width="1.4" marker-end="url(#arr-amber)" />
+        <line x1="763" y1="423" x2="763" y2="348" stroke="color-mix(in srgb, var(--chart-5, #e11d48) 65%, transparent)" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arr-rose)" />
+        <rect x="738" y="365" width="50" height="14" rx="3" fill="var(--card, #fff)" />
+        <text x="763" y="375" text-anchor="middle" class="svg-mono" font-size="8.5" fill="var(--chart-5, #e11d48)">启动加载</text>
+
+        <!-- L2 llm/ -> L4 LLM -->
+        <line x1="217" y1="344" x2="217" y2="519" stroke="var(--chart-5, #e11d48)" stroke-width="1.5" marker-end="url(#arr-rose)" />
+        <rect x="184" y="365" width="66" height="15" rx="4" fill="var(--card, #fff)" stroke="color-mix(in srgb, var(--chart-5, #e11d48) 30%, var(--border, #e4e4e7))" stroke-width="0.8" />
+        <text x="217" y="375.5" text-anchor="middle" class="svg-mono" font-size="8.8" fill="var(--chart-5, #e11d48)">LLM API</text>
+
+        <!-- L2 tools/ -> L4 web & bash -->
+        <path d="M543 344 L543 486 L431 486 L431 519" fill="none" stroke="var(--chart-2, #059669)" stroke-width="1.4" marker-end="url(#arr-emerald)" />
+        <path d="M543 486 L690 486 L690 519" fill="none" stroke="var(--chart-3, #d97706)" stroke-width="1.4" marker-end="url(#arr-amber)" />
+      </svg>
+
+      <div class="legend-row">
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--c-blue)"></span>HTTP / SSE（Web &amp; 未来 Mobile 共用）</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--c-emerald)"></span>主循环 / 只读执行</span>
+        <span class="legend-item"><span class="legend-dash"></span>确认回调 / 预留路径</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--c-violet)"></span>本地文件持久化</span>
+        <span class="legend-item"><span class="legend-swatch" style="background:var(--c-rose)"></span>LLM API / 环境配置</span>
+        <span class="hint-text" style="margin-left:auto">点击图中任意目录节点查看详情</span>
+      </div>
+    </div>
+
+    <!-- Inspector -->
+    <div class="inspector" id="node-inspector">
+      <div class="inspector-head">
+        <div class="inspector-title">
+          <span id="ins-name">Web 端接口与流式客户端</span>
+          <span class="badge badge-blue" id="ins-path">frontend/web/src/api/</span>
+        </div>
+        <span class="badge" id="ins-layer">L1 · frontend/web/</span>
+      </div>
+      <div class="inspector-grid">
+        <div class="inspector-item">
+          <div class="lbl">核心职责（TypeScript）</div>
+          <div class="val" id="ins-role">client.ts 封装与 backend/server 的全部 HTTP REST 请求和 SSE 流式订阅，屏蔽网络解析细节。</div>
+        </div>
+        <div class="inspector-item">
+          <div class="lbl">依赖方向</div>
+          <div class="val" id="ins-io">供 web/src/hooks/ 调用；仅通过 HTTP/SSE 与后端通信，不接触密钥、本地文件或 Shell。</div>
+        </div>
+        <div class="inspector-item">
+          <div class="lbl">多端演进位</div>
+          <div class="val" id="ins-note">未来启动 frontend/mobile/ 时，如需复写或抽共享客户端，再按需提炼 frontend/shared/ 即可，V0 不提前过度设计。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tree + Rules -->
+    <div class="two-col">
+      <div class="sub-panel">
+        <h3>全栈 TypeScript 工程目录结构</h3>
+        <pre class="tree">Dabai-personalagent/
+├── <span class="b">backend/</span>                <span class="c"># 独立后端 (Hono · TS)</span>
+│   ├── package.json / tsconfig.json
+│   └── src/
+│       ├── index.ts        <span class="c"># 启动入口 (装配并监听)</span>
+│       ├── <span class="b">config/</span>  env.ts <span class="c"># .env 解析与目录边界</span>
+│       ├── <span class="b">server/</span>  app.ts <span class="c"># HTTP 路由 + SSE 推流</span>
+│       ├── <span class="b">agent/</span>   loop.ts<span class="c"># ReAct 循环 + prompt.ts</span>
+│       ├── <span class="b">llm/</span>     client.ts <span class="c"># OpenAI 流式调用</span>
+│       ├── <span class="b">tools/</span>   index.ts <span class="c"># 3 原语 + confirm.ts</span>
+│       ├── <span class="b">memory/</span>  loader.ts <span class="c"># MEMORY + SKILL 扫描</span>
+│       ├── <span class="b">store/</span>   jsonl.ts <span class="c"># 会话 .jsonl 追加读写</span>
+│       └── <span class="b">types/</span>   index.ts <span class="c"># 后端领域 TS 类型</span>
+├── <span class="d">frontend/</span>               <span class="c"># 独立前端 (双端目录)</span>
+│   ├── <span class="d">web/</span>                <span class="c"># V0 实现 (Vite+React+TS)</span>
+│   │   ├── package.json / tsconfig.json
+│   │   ├── public/         <span class="c"># 3 张大白头像素材</span>
+│   │   └── src/
+│   │       ├── main.tsx / App.tsx
+│   │       ├── <span class="d">api/</span>      client.ts
+│   │       ├── <span class="d">hooks/</span>    useChat.ts
+│   │       ├── <span class="d">components/</span> <span class="c"># 对话/侧栏/确认/记忆</span>
+│   │       └── <span class="d">styles/</span>   global.css
+│   └── <span class="m">mobile/</span>             <span class="c"># 移动端预留 (TS · V1+)</span>
+│       └── README.md       <span class="c"># 占位说明，后续接 RN</span>
+├── <span class="p">data/</span>                   <span class="c"># 运行期本地数据</span>
+│   ├── MEMORY.md
+│   ├── skills/*/SKILL.md
+│   └── sessions/*.jsonl
+├── <span class="p">docs/</span>                   <span class="c"># SPEC.md + architecture.html</span>
+└── .env                    <span class="c"># KEY/BASE_URL/WORKSPACE</span></pre>
+      </div>
+
+      <div class="sub-panel">
+        <h3>全栈 TS + 双端预留的 4 条设计准则</h3>
+        <ul class="rule-list">
+          <li><span class="rule-num">1</span><span><strong>全局统一 TypeScript</strong>：后端（Node 22+ / Hono / TS）、Web（Vite + React + TS）与未来 Mobile（TS）使用同一种语言与一致的严格类型配置（<code class="inline">strict: true</code>），心智切换成本为零。</span></li>
+          <li><span class="rule-num">2</span><span><strong><code class="inline">frontend/</code> 双端显式占位</strong>：顶层直接建 <code class="inline">frontend/web/</code> 与 <code class="inline">frontend/mobile/</code>；V0 只落 <code class="inline">web/</code> 业务代码，<code class="inline">mobile/</code> 保持轻量占位，既不拖慢进度、又省去日后整体搬迁。</span></li>
+          <li><span class="rule-num">3</span><span><strong>暂不强行上重型 Monorepo</strong>：<code class="inline">backend/</code> 与 <code class="inline">frontend/web/</code> 各自维护独立精简的 <code class="inline">package.json</code> 与 <code class="inline">tsconfig.json</code>；等 <code class="inline">mobile/</code> 真正开工并出现大量重复契约时，再按需增设 <code class="inline">frontend/shared/</code>。</span></li>
+          <li><span class="rule-num">4</span><span><strong>按域建目录，单向清晰</strong>：后端保持 <code class="inline">server → agent → tools / llm / memory / store</code> 单向依赖，所有领域目录均可就近扩展文件与单元测试。</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: Execution Sequence -->
+  <section class="tab-panel" id="panel-sequence" role="tabpanel">
+    <div class="canvas-panel">
+      <svg viewBox="0 0 840 492" xmlns="http://www.w3.org/2000/svg" aria-label="Dabai V0 全栈 TS 执行与确认时序图">
+        <defs>
+          <marker id="s-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M1 1.5L8.5 5L1 8.5Z" fill="var(--chart-1, #2563eb)" />
+          </marker>
+          <marker id="s-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M1 1.5L8.5 5L1 8.5Z" fill="var(--chart-2, #059669)" />
+          </marker>
+          <marker id="s-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M1 1.5L8.5 5L1 8.5Z" fill="var(--chart-3, #d97706)" />
+          </marker>
+          <marker id="s-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M1 1.5L8.5 5L1 8.5Z" fill="var(--chart-4, #7c3aed)" />
+          </marker>
+          <marker id="s-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M1 1.5L8.5 5L1 8.5Z" fill="var(--chart-5, #e11d48)" />
+          </marker>
+        </defs>
+
+        <g>
+          <rect x="20" y="12" width="136" height="38" rx="7" fill="color-mix(in srgb, var(--chart-1, #2563eb) 12%, var(--card, #fff))" stroke="var(--chart-1, #2563eb)" stroke-width="1.2" />
+          <text x="88" y="29" text-anchor="middle" class="svg-mono" font-size="10.5" font-weight="650" fill="var(--chart-1, #2563eb)">frontend/web/</text>
+          <text x="88" y="43" text-anchor="middle" class="svg-sans" font-size="9.3" fill="var(--muted-foreground, #64748b)">未来 mobile/ 同协议</text>
+
+          <rect x="186" y="12" width="136" height="38" rx="7" fill="color-mix(in srgb, var(--chart-2, #059669) 12%, var(--card, #fff))" stroke="var(--chart-2, #059669)" stroke-width="1.2" />
+          <text x="254" y="29" text-anchor="middle" class="svg-mono" font-size="10.8" font-weight="650" fill="var(--chart-2, #059669)">backend/server/</text>
+          <text x="254" y="43" text-anchor="middle" class="svg-mono" font-size="9.3" fill="var(--muted-foreground, #64748b)">app.ts (Hono)</text>
+
+          <rect x="350" y="12" width="136" height="38" rx="7" fill="color-mix(in srgb, var(--chart-2, #059669) 12%, var(--card, #fff))" stroke="var(--chart-2, #059669)" stroke-width="1.2" />
+          <text x="418" y="29" text-anchor="middle" class="svg-mono" font-size="10.8" font-weight="650" fill="var(--chart-2, #059669)">backend/agent/</text>
+          <text x="418" y="43" text-anchor="middle" class="svg-mono" font-size="9.3" fill="var(--muted-foreground, #64748b)">loop.ts</text>
+
+          <rect x="514" y="12" width="136" height="38" rx="7" fill="color-mix(in srgb, var(--chart-3, #d97706) 12%, var(--card, #fff))" stroke="var(--chart-3, #d97706)" stroke-width="1.2" />
+          <text x="582" y="29" text-anchor="middle" class="svg-mono" font-size="10.8" font-weight="650" fill="var(--chart-3, #d97706)">backend/tools/</text>
+          <text x="582" y="43" text-anchor="middle" class="svg-mono" font-size="9.3" fill="var(--muted-foreground, #64748b)">index + confirm</text>
+
+          <rect x="674" y="12" width="148" height="38" rx="7" fill="color-mix(in srgb, var(--chart-4, #7c3aed) 10%, var(--card, #fff))" stroke="var(--chart-4, #7c3aed)" stroke-width="1.2" />
+          <text x="748" y="29" text-anchor="middle" class="svg-mono" font-size="9.8" font-weight="650" fill="var(--chart-4, #7c3aed)">llm · store · memory</text>
+          <text x="748" y="43" text-anchor="middle" class="svg-sans" font-size="9.3" fill="var(--muted-foreground, #64748b)">外部 API 与 data/</text>
+        </g>
+
+        <line x1="88" y1="50" x2="88" y2="476" stroke="var(--border, #e4e4e7)" stroke-width="1.2" stroke-dasharray="4 3" />
+        <line x1="254" y1="50" x2="254" y2="476" stroke="var(--border, #e4e4e7)" stroke-width="1.2" stroke-dasharray="4 3" />
+        <line x1="418" y1="50" x2="418" y2="476" stroke="var(--border, #e4e4e7)" stroke-width="1.2" stroke-dasharray="4 3" />
+        <line x1="582" y1="50" x2="582" y2="476" stroke="var(--border, #e4e4e7)" stroke-width="1.2" stroke-dasharray="4 3" />
+        <line x1="748" y1="50" x2="748" y2="476" stroke="var(--border, #e4e4e7)" stroke-width="1.2" stroke-dasharray="4 3" />
+
+        <line x1="88" y1="78" x2="250" y2="78" stroke="var(--chart-1, #2563eb)" stroke-width="1.5" marker-end="url(#s-blue)" />
+        <text x="170" y="72" text-anchor="middle" class="svg-mono" font-size="10" fill="var(--chart-1, #2563eb)">1. POST /chat (建立 SSE)</text>
+
+        <line x1="254" y1="98" x2="414" y2="98" stroke="var(--chart-2, #059669)" stroke-width="1.5" marker-end="url(#s-emerald)" />
+        <text x="336" y="92" text-anchor="middle" class="svg-sans" font-size="10" fill="var(--foreground, #171717)">2. 调用 agent/loop.ts</text>
+
+        <line x1="418" y1="122" x2="744" y2="122" stroke="var(--chart-4, #7c3aed)" stroke-width="1.4" marker-end="url(#s-violet)" />
+        <rect x="458" y="106" width="252" height="14" rx="3" fill="var(--card, #fff)" />
+        <text x="584" y="116" text-anchor="middle" class="svg-sans" font-size="10" fill="var(--chart-4, #7c3aed)">3. 读 store/jsonl + memory/loader 简介</text>
+
+        <rect x="38" y="140" width="778" height="270" rx="8"
+              fill="color-mix(in srgb, var(--muted, #f4f4f5) 45%, transparent)"
+              stroke="color-mix(in srgb, var(--chart-2, #059669) 45%, var(--border, #e4e4e7))" stroke-width="1.2" />
+        <rect x="38" y="140" width="144" height="20" rx="4" fill="var(--chart-2, #059669)" />
+        <text x="110" y="154" text-anchor="middle" class="svg-mono" font-size="10" font-weight="650" fill="#ffffff">LOOP  step ≤ 12</text>
+
+        <line x1="418" y1="176" x2="744" y2="176" stroke="var(--chart-5, #e11d48)" stroke-width="1.5" marker-end="url(#s-rose)" />
+        <text x="582" y="170" text-anchor="middle" class="svg-sans" font-size="10" fill="var(--chart-5, #e11d48)">4. 通过 llm/client.ts 流式请求模型</text>
+
+        <line x1="748" y1="199" x2="92" y2="199" stroke="var(--chart-1, #2563eb)" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#s-blue)" />
+        <rect x="176" y="182" width="194" height="14" rx="3" fill="var(--card, #fff)" />
+        <text x="273" y="192" text-anchor="middle" class="svg-mono" font-size="9.8" fill="var(--chart-1, #2563eb)">5. SSE: delta 文本流 / tool_calls</text>
+
+        <line x1="418" y1="224" x2="578" y2="224" stroke="var(--chart-3, #d97706)" stroke-width="1.5" marker-end="url(#s-amber)" />
+        <text x="500" y="218" text-anchor="middle" class="svg-sans" font-size="10" fill="var(--chart-3, #d97706)">6. 分发 tool_call</text>
+
+        <rect x="528" y="236" width="268" height="36" rx="6"
+              fill="color-mix(in srgb, var(--chart-2, #059669) 10%, var(--card, #fff))"
+              stroke="color-mix(in srgb, var(--chart-2, #059669) 45%, transparent)" stroke-width="1" />
+        <text x="538" y="252" class="svg-mono" font-size="9.5" font-weight="650" fill="var(--chart-2, #059669)">分支 A · auto</text>
+        <text x="630" y="252" class="svg-sans" font-size="9.5" fill="var(--foreground, #171717)">read_file / web_fetch 直接执行</text>
+        <text x="538" y="266" class="svg-sans" font-size="9.2" fill="var(--muted-foreground, #64748b)">需要某技能时，模型在此调 read_file 读 SKILL.md 全文</text>
+
+        <rect x="56" y="284" width="740" height="86" rx="6"
+              fill="color-mix(in srgb, var(--chart-3, #d97706) 9%, var(--card, #fff))"
+              stroke="color-mix(in srgb, var(--chart-3, #d97706) 50%, transparent)" stroke-width="1.1" stroke-dasharray="4 2" />
+        <text x="68" y="301" class="svg-mono" font-size="9.8" font-weight="650" fill="var(--chart-3, #d97706)">分支 B · confirm（tools/confirm.ts 挂起：write_file 覆盖 / run_bash）</text>
+
+        <line x1="582" y1="328" x2="92" y2="328" stroke="var(--chart-3, #d97706)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#s-amber)" />
+        <text x="336" y="321" text-anchor="middle" class="svg-mono" font-size="9.6" fill="var(--chart-3, #d97706)">7. SSE 推送 confirm_request(id, tool, args) · await Map&lt;id, resolve&gt;</text>
+
+        <line x1="88" y1="356" x2="578" y2="356" stroke="var(--chart-3, #d97706)" stroke-width="1.5" marker-end="url(#s-amber)" />
+        <text x="336" y="349" text-anchor="middle" class="svg-mono" font-size="9.6" fill="var(--foreground, #171717)">8. POST /confirm(id, allow/deny) → resolve() · 超时自动拒绝</text>
+
+        <line x1="582" y1="395" x2="422" y2="395" stroke="var(--chart-2, #059669)" stroke-width="1.4" marker-end="url(#s-emerald)" />
+        <text x="500" y="388" text-anchor="middle" class="svg-sans" font-size="9.8" fill="var(--chart-2, #059669)">9. 工具结果追加到 messages</text>
+
+        <line x1="418" y1="436" x2="744" y2="436" stroke="var(--chart-4, #7c3aed)" stroke-width="1.5" marker-end="url(#s-violet)" />
+        <text x="582" y="429" text-anchor="middle" class="svg-mono" font-size="10" fill="var(--chart-4, #7c3aed)">10. 回复完成 → store/jsonl.ts 追加写入 data/sessions/&lt;id&gt;.jsonl</text>
+
+        <line x1="254" y1="462" x2="92" y2="462" stroke="var(--chart-1, #2563eb)" stroke-width="1.4" marker-end="url(#s-blue)" />
+        <text x="172" y="455" text-anchor="middle" class="svg-mono" font-size="9.8" fill="var(--chart-1, #2563eb)">11. SSE: done (本轮结束)</text>
+      </svg>
+    </div>
+
+    <div class="two-col">
+      <div class="sub-panel">
+        <h3>工具原语与确认档位（<code class="inline">backend/src/tools/</code>）</h3>
+        <div class="table-wrap">
+          <table class="clean">
+            <thead>
+              <tr><th>工具名</th><th>档位</th><th>职责与护栏</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code class="inline">read_file</code></td>
+                <td><span class="badge badge-green">auto</span></td>
+                <td>读取工作区文件、<code class="inline">MEMORY.md</code> 与按需加载 <code class="inline">SKILL.md</code> 全文。</td>
+              </tr>
+              <tr>
+                <td><code class="inline">web_fetch</code></td>
+                <td><span class="badge badge-green">auto</span></td>
+                <td>抓取指定网页纯文本供资料检索。</td>
+              </tr>
+              <tr>
+                <td><code class="inline">write_file</code></td>
+                <td><span class="badge badge-amber">confirm</span></td>
+                <td>写入允许目录内文件与记忆（禁止路径穿越；覆盖重要文件先确认）。</td>
+              </tr>
+              <tr>
+                <td><code class="inline">run_bash</code></td>
+                <td><span class="badge badge-amber">confirm</span></td>
+                <td>执行本地命令行 / Python / Node 脚本，默认先弹允许/拒绝，超时自动拒绝。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="sub-panel">
+        <h3>SSE 事件协议（Web / 未来 Mobile 统一契约）</h3>
+        <div class="table-wrap">
+          <table class="clean">
+            <thead>
+              <tr><th>事件类型</th><th>方向</th><th>含义</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code class="inline">delta</code></td><td class="nowrap">后端 → 前端</td><td>LLM 流式文本增量片段。</td></tr>
+              <tr><td><code class="inline">tool_start</code></td><td class="nowrap">后端 → 前端</td><td>模型发起工具调用，前端渲染折叠块。</td></tr>
+              <tr><td><code class="inline">confirm_request</code></td><td class="nowrap">后端 → 前端</td><td>携带 <code class="inline">{ id, tool, args }</code>，前端弹出确认卡。</td></tr>
+              <tr><td><code class="inline">tool_result</code></td><td class="nowrap">后端 → 前端</td><td>工具输出摘要或拒绝提示。</td></tr>
+              <tr><td><code class="inline">done / error</code></td><td class="nowrap">后端 → 前端</td><td>本轮结束并落盘 <code class="inline">.jsonl</code>，或异常提示。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: Evolution & Comparison -->
+  <section class="tab-panel" id="panel-evolution" role="tabpanel">
+    <div class="evo-grid">
+      <div class="evo-card current">
+        <span class="evo-tag" style="color:var(--c-blue)">● V0 · 当前工程骨架</span>
+        <h4>全栈 TS + 极简闭环</h4>
+        <ul>
+          <li><code class="inline">backend/</code>（Node 22+ · Hono · TS · 8 域目录）</li>
+          <li><code class="inline">frontend/web/</code>（Vite + React + TS · 3 张头像）</li>
+          <li><code class="inline">frontend/mobile/</code> 预留目录占位</li>
+          <li><code class="inline">agent/loop.ts</code> + 3 原语 + 内存确认</li>
+          <li><code class="inline">data/</code> 独立存放 MD / SKILL / JSONL</li>
+        </ul>
+        <div class="evo-trigger">价值：全栈 TS 统一，目录规范但零过度封装</div>
+      </div>
+
+      <div class="evo-card">
+        <span class="evo-tag" style="color:var(--c-emerald)">→ V1 · 双端与通道扩展</span>
+        <h4>Mobile 接入 + 微信 / 定时</h4>
+        <ul>
+          <li>在 <code class="inline">frontend/mobile/</code> 初始化 Expo / RN（TS），直连同一套 HTTP/SSE</li>
+          <li>按需抽 <code class="inline">frontend/shared/</code> 复用 TS 类型与客户端</li>
+          <li>后端新增 <code class="inline">backend/src/channels/</code>（微信/TG）与 <code class="inline">scheduler/</code>（Cron）</li>
+        </ul>
+        <div class="evo-trigger">零重构：V0 已有目录与业务路径完全不动</div>
+      </div>
+
+      <div class="evo-card">
+        <span class="evo-tag" style="color:var(--c-violet)">→ V2 · 生态与隔离</span>
+        <h4>MCP 扩展与容器沙箱</h4>
+        <ul>
+          <li><code class="inline">backend/src/tools/</code> 内新增 <code class="inline">mcp.ts</code>（浏览器 / GitHub / Obsidian）</li>
+          <li><code class="inline">backend/src/tools/</code> 内新增 <code class="inline">sandbox.ts</code>（Docker 替换本地 bash）</li>
+          <li>如需数据库升级，仅在 <code class="inline">backend/src/store/</code> 内新增 <code class="inline">sqlite.ts</code></li>
+        </ul>
+        <div class="evo-trigger">平滑替换：面向接口扩展，不影响前端与主循环</div>
+      </div>
+    </div>
+
+    <div class="sub-panel">
+      <h3>V0 全栈 TS 工程版 vs 旧版 Dabai（commit <code class="inline">a519d28</code>）核心取舍</h3>
+      <div class="table-wrap">
+        <table class="clean">
+          <thead>
+            <tr>
+              <th>维度</th>
+              <th>旧版 Dabai（<code class="inline">a519d28</code>）</th>
+              <th>新版 V0 全栈 TS 架构</th>
+              <th>工程收益</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>工程结构</strong></td>
+              <td>6 包 pnpm Monorepo（<code class="inline">ui/web</code> + <code class="inline">ui/mobile</code> + <code class="inline">shared</code> + <code class="inline">client</code> + <code class="inline">brain</code> + <code class="inline">runner</code>）</td>
+              <td><code class="inline">backend/</code>（8 域目录）+ <code class="inline">frontend/web/</code>（实现）+ <code class="inline">frontend/mobile/</code>（预留）</td>
+              <td>保留双端扩展位置，但 V0 免去跨包构建与 Metro 联动成本</td>
+            </tr>
+            <tr>
+              <td><strong>语言栈</strong></td>
+              <td>全栈 TypeScript（复杂 workspace 互引）</td>
+              <td>全局统一 TypeScript（前后端独立配置、零复杂构建链）</td>
+              <td>严格类型检查与开发体验兼具，启动极快</td>
+            </tr>
+            <tr>
+              <td><strong>工具与扩展</strong></td>
+              <td>6 组业务工具 + MCP 热重载 + L0–L3 分级</td>
+              <td><code class="inline">backend/src/tools/</code> 3 类原语 + <code class="inline">data/skills/*/SKILL.md</code></td>
+              <td>常规能力写 Markdown 即可；V2 直接同目录挂 MCP</td>
+            </tr>
+            <tr>
+              <td><strong>持久化方案</strong></td>
+              <td>10 张 SQLite 表 + FTS5 trigram + MD 双写 + CAS + <code class="inline">vault/*.json</code></td>
+              <td><code class="inline">backend/src/store/jsonl.ts</code> + <code class="inline">data/MEMORY.md</code></td>
+              <td>零数据库迁移、肉眼可读；未来换 SQLite 仅改 <code class="inline">store/</code></td>
+            </tr>
+            <tr>
+              <td><strong>安全与运行态</strong></td>
+              <td>SHA-256 审批表 + Docker/E2B + <code class="inline">IOHIDSystem</code> 屏幕租约</td>
+              <td><code class="inline">tools/confirm.ts</code>（<code class="inline">auto/confirm</code> + 内存 Promise 挂起）</td>
+              <td>逻辑直线透明，先跑顺每天真正用到的闭环</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  const NODE_DETAILS = {
+    'fe-api': {
+      name: 'Web 端接口与流式客户端', path: 'frontend/web/src/api/', layer: 'L1 · frontend/web/', tone: 'badge-blue',
+      role: 'client.ts 封装与 backend/server 的全部 HTTP REST 请求和 SSE 流式订阅，屏蔽网络解析细节。',
+      io: '供 web/src/hooks/ 调用；仅通过 HTTP/SSE 与后端通信，不接触密钥、本地文件或 Shell。',
+      note: '未来启动 frontend/mobile/ 时，如需抽共享客户端，再按需提炼 frontend/shared/ 即可，V0 不提前过度设计。'
+    },
+    'fe-hooks': {
+      name: 'Web 流式与会话状态 Hook', path: 'frontend/web/src/hooks/', layer: 'L1 · frontend/web/', tone: 'badge-blue',
+      role: 'useChat.ts 管理当前消息列表、SSE 增量拼接、工具折叠状态与待确认弹窗状态。',
+      io: '向上给 web/src/components/ 提供响应式状态与动作函数；向下调用 web/src/api/client.ts。',
+      note: '纯 TypeScript 状态逻辑，与视图组件解耦，方便测试与复用。'
+    },
+    'fe-components': {
+      name: 'Web 端 UI 组件库', path: 'frontend/web/src/components/', layer: 'L1 · frontend/web/', tone: 'badge-blue',
+      role: '包含 ChatPanel、SessionSidebar、ConfirmCard（允许/拒绝条）与 MemoryDrawer（直改 MEMORY.md）。',
+      io: '纯 TSX 展示与用户交互触发，通过 props / hooks 驱动请求。',
+      note: '按组件独立建文件，避免所有界面堆在一个 App.tsx 中。'
+    },
+    'fe-assets': {
+      name: '静态头像与全局样式', path: 'frontend/web/public/ + styles/', layer: 'L1 · frontend/web/', tone: 'badge-blue',
+      role: '存放精简仓库保留的 3 张大白素材（avatar.jpg、avatar-classic.jpg、avatar-stare.png）以及 global.css。',
+      io: '由 Web 页面静态加载，头像偏好可仅存 localStorage。',
+      note: '静态资源明确归属 frontend/web/public/，与后端运行期 data/ 彻底隔离。'
+    },
+    'fe-mobile': {
+      name: '移动端预留工程目录', path: 'frontend/mobile/', layer: 'L1 · V1+ 预留', tone: 'badge-amber',
+      role: '为后续移动端 App（React Native / Expo + TypeScript）预留的独立目录；V0 阶段仅放 README.md 说明与占位。',
+      io: '未来接入时直接调用 backend/src/server/ 同一套 HTTP REST + SSE 接口，后端无需为移动端重写业务。',
+      note: '先占好目录坑位、但不提前引入 Metro/原生依赖，保证 V0 启动轻快。'
+    },
+    'be-server': {
+      name: '后端 HTTP + SSE 接入层', path: 'backend/src/server/', layer: 'L2 · 后端域目录', tone: 'badge-green',
+      role: 'app.ts（Hono + TS）注册 /chat(SSE)、/confirm、/sessions、/memory 路由并做请求参数校验。',
+      io: '对外同时服务 frontend/web/ 与未来 frontend/mobile/；对内协调 agent/、store/、memory/ 与 tools/confirm.ts。',
+      note: '后续接口变多时，可直接在 server/ 下拆分 routes/ 与 middleware/，不牵动根结构。'
+    },
+    'be-agent': {
+      name: '核心 ReAct 编排引擎', path: 'backend/src/agent/', layer: 'L2 · 后端域目录', tone: 'badge-green',
+      role: 'loop.ts 执行 MAX_STEPS ≤ 12 的直线循环；prompt.ts 负责将 MEMORY.md 与 SKILL 摘要拼成系统提示词。',
+      io: '读取 store/ 与 memory/；调用 llm/client.ts 推理并分发 tools/；结束时追加写回 store/。',
+      note: 'V1 新增微信/Telegram 通道与定时任务时，直接调用 agent/loop.ts 复用核心能力。'
+    },
+    'be-tools': {
+      name: '工具原语与确认闸门', path: 'backend/src/tools/', layer: 'L2 · 后端域目录', tone: 'badge-amber',
+      role: 'index.ts 注册 read_file/write_file、run_bash、web_fetch 及路径安全校验；confirm.ts 封装 Map<id, resolve> 挂起与超时拒绝。',
+      io: '被 agent/loop.ts 调用；confirm 档通过回调经 SSE 推送前端确认卡，等待 POST /confirm 唤醒。',
+      note: 'V2 只需在 tools/ 目录内新增 mcp.ts 和 sandbox.ts（Docker），上层 agent 与前端零改动。'
+    },
+    'be-llm': {
+      name: '大模型协议适配层', path: 'backend/src/llm/', layer: 'L2 · 后端域目录', tone: 'badge-rose',
+      role: 'client.ts 独立封装 OpenAI 兼容 Chat Completions 流式请求、SSE chunk 解析与 tool_calls 组装。',
+      io: '从 config/ 读取 Key/URL/Model，向 agent/loop.ts 输出强类型的增量事件流。',
+      note: '把模型协议单独建目录隔离出来，后续切 Anthropic/Gemini 原生 SDK 或加重试/限流互不干扰。'
+    },
+    'be-store': {
+      name: '会话持久化层', path: 'backend/src/store/', layer: 'L2 · 后端域目录', tone: 'badge-violet',
+      role: 'jsonl.ts 实现会话列表、读取、按轮追加写入与删除，每会话一个 data/sessions/<id>.jsonl。',
+      io: '供 server/（会话 CRUD）与 agent/（读写上下文历史）调用。',
+      note: '对外暴露抽象 TS 存储函数；未来若要迁移 SQLite，只需在 store/ 内换实现。'
+    },
+    'be-memory': {
+      name: '记忆与技能目录层', path: 'backend/src/memory/', layer: 'L2 · 后端域目录', tone: 'badge-violet',
+      role: 'loader.ts 负责读取/保存 data/MEMORY.md，并扫描 data/skills/*/SKILL.md 提取「名称 + 一句话描述」。',
+      io: '向 agent/ 提供精简上下文；模型真要用某技能时，自行通过 read_file 读取完整 SKILL.md。',
+      note: '后续如要增加摘要检索或按标签分组记忆，全部封装在 memory/ 目录内演进。'
+    },
+    'be-config': {
+      name: '配置与路径边界层', path: 'backend/src/config/', layer: 'L2 · 后端域目录', tone: 'badge-rose',
+      role: 'env.ts 统一加载并校验 .env（LLM_API_KEY、LLM_BASE_URL、LLM_MODEL、PORT、WORKSPACE_DIR）。',
+      io: '启动期解析一次，向 server/、llm/、tools/ 提供强类型只读配置，拒绝散落 process.env。',
+      note: '保证路径规范化与缺失关键 Key 时启动即报错（Fail Fast）。'
+    },
+    'be-types': {
+      name: '共享领域类型目录', path: 'backend/src/types/', layer: 'L2 · 后端域目录', tone: 'badge',
+      role: 'index.ts 集中定义 Message、ToolCall、SSEEvent、ConfirmDecision 等 TypeScript 契约。',
+      io: '被 backend/src/ 各域目录只读引用，无任何运行时依赖，防止循环引用。',
+      note: '与 frontend/web/src/api/ 保持协议对齐，V1 启动 mobile/ 时可平滑抽成共享类型包。'
+    },
+    'tool-tiers': {
+      name: '两档工具权限规则', path: 'backend/src/tools/confirm.ts', layer: 'L2 · 安全策略', tone: 'badge-amber',
+      role: 'auto（只读直接执行：read_file / web_fetch）与 confirm（写覆盖/执行命令：write_file / run_bash）。',
+      io: '触发 confirm 时经 SSE 推 confirm_request 并挂起 Promise，用户点击允许/拒绝或超时自动拒绝。',
+      note: '以最小代码量实现关键安全护栏，不引入审批表与参数哈希。'
+    },
+    'data-sessions': {
+      name: '对话历史文件', path: 'data/sessions/*.jsonl', layer: 'L3 · 本地数据', tone: 'badge-violet',
+      role: '每行一条完整 JSON 消息（角色、文本、工具调用记录、时间戳），单会话单文件。',
+      io: '由 backend/src/store/jsonl.ts 读写，数据目录与代码目录完全分离。',
+      note: '肉眼可读、易备份、零数据库迁移负担。'
+    },
+    'data-memory': {
+      name: '全局长期记忆', path: 'data/MEMORY.md', layer: 'L3 · 本地数据', tone: 'badge-violet',
+      role: '纯 Markdown 文件，记录习惯、常用目录和长期事实，人机共编、即时生效。',
+      io: '由 backend/src/memory/loader.ts 读取，前端抽屉或 VS Code 均可直接编辑。',
+      note: '取消 SQLite FTS5 双写与乐观锁。'
+    },
+    'data-skills': {
+      name: '按需加载技能目录', path: 'data/skills/*/SKILL.md', layer: 'L3 · 本地数据', tone: 'badge-violet',
+      role: '每个技能独立子目录，平时仅暴露一句话简介给 System Prompt，用时由模型 read_file 读全文。',
+      io: '由 memory/loader.ts 扫描目录，tools/read_file 按需读取。',
+      note: '扩展个人助理能力的首选方式，不用改后端代码。'
+    },
+    'data-workspace': {
+      name: '受限工作目录', path: 'WORKSPACE_DIR', layer: 'L3 · 本地数据', tone: 'badge-amber',
+      role: '限定 read_file / write_file 允许访问的根目录，防 .. 路径穿越。',
+      io: '由 backend/src/config/env.ts 解析，backend/src/tools/ 强制校验。',
+      note: '个人自用最直观可控的文件边界。'
+    },
+    'data-env': {
+      name: '环境变量文件', path: '.env', layer: 'L3 · 本地配置', tone: 'badge-rose',
+      role: '保存 LLM_API_KEY、LLM_BASE_URL、LLM_MODEL 与 WORKSPACE_DIR，被 .gitignore 忽略。',
+      io: '仅在启动时由 backend/src/config/env.ts 读取，永不暴露给前端。',
+      note: '简洁安全，暂不引入独立加密保险柜文件。'
+    },
+    'ext-llm': {
+      name: 'OpenAI 兼容 LLM API', path: 'External HTTP', layer: 'L4 · 外部依赖', tone: 'badge-rose',
+      role: '提供流式 Chat Completions 与 Tool Calling 能力。',
+      io: '由 backend/src/llm/client.ts 统一调用。',
+      note: '兼容主流云端 API 与本地模型服务。'
+    },
+    'ext-web': {
+      name: '目标网页 HTTP(S)', path: 'External HTTP', layer: 'L4 · 外部依赖', tone: 'badge-green',
+      role: '供 web_fetch 抓取网页正文文本。',
+      io: '默认属于 auto 只读档位，直接执行。',
+      note: 'V2 如需交互式浏览器可在 tools/ 接入 Playwright MCP。'
+    },
+    'ext-bash': {
+      name: '本地 Shell / 脚本进程', path: 'Local Process', layer: 'L4 · 外部依赖', tone: 'badge-amber',
+      role: '供 run_bash 运行本地命令行、Python 或 Node 脚本。',
+      io: '默认强制走 tools/confirm.ts 确认后执行。',
+      note: 'V2 可在 tools/ 内平滑替换为 Docker 容器执行。'
+    }
+  };
+
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const tabPanels = document.querySelectorAll('.tab-panel');
+  tabBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      tabBtns.forEach(b => b.setAttribute('aria-selected', String(b === btn)));
+      tabPanels.forEach(p => p.classList.toggle('active', p.id === 'panel-' + target));
+    });
+  });
+
+  const nodes = document.querySelectorAll('#arch-svg .svg-node');
+  const elName = document.getElementById('ins-name');
+  const elPath = document.getElementById('ins-path');
+  const elLayer = document.getElementById('ins-layer');
+  const elRole = document.getElementById('ins-role');
+  const elIo = document.getElementById('ins-io');
+  const elNote = document.getElementById('ins-note');
+
+  nodes.forEach(node => {
+    node.addEventListener('click', () => {
+      const d = NODE_DETAILS[node.dataset.node];
+      if (!d) return;
+      nodes.forEach(n => n.classList.toggle('selected', n === node));
+      elName.textContent = d.name;
+      elPath.textContent = d.path;
+      elPath.className = 'badge ' + (d.tone || '');
+      elLayer.textContent = d.layer;
+      elRole.textContent = d.role;
+      elIo.textContent = d.io;
+      elNote.textContent = d.note;
+    });
+  });
+</script>
+</body>
+</html>

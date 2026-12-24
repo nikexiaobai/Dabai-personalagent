@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Local secrets & runtime session logs
+.env
+.env.local
+.env.*.local
+data/sessions/*.jsonl
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/*.log
