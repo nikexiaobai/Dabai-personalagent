@@ -1,38 +1,38 @@
 import { randomUUID } from 'node:crypto';
 
-interface PendingConfirm {
-  resolve: (approved: boolean) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
+type Decision = 'approved' | 'rejected' | 'timeout';
 
-export class ConfirmGate {
-  private readonly pending = new Map<string, PendingConfirm>();
+// 每个应用独立管理确认请求。注册后再通过 SSE 发送 id，避免漏掉立即返回的决定。
+export class Confirmations {
+  private pending = new Map<string, (approved: boolean) => boolean>();
 
-  request(timeoutMs: number): { id: string; decision: Promise<boolean> } {
-    const id = `cfm_${randomUUID().replace(/-/g, '').slice(0, 10)}`;
-
-    const decision = new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => {
+  request(timeoutMs: number, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const id = randomUUID();
+    const expires = Date.now() + timeoutMs;
+    const decision = new Promise<Decision>((resolve) => {
+      const finish = (value: Decision) => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', cancel);
         this.pending.delete(id);
-        resolve(false);
-      }, timeoutMs);
-
-      this.pending.set(id, { resolve, timer });
+        resolve(value);
+      };
+      const cancel = () => finish('rejected');
+      const timer = setTimeout(() => finish('timeout'), timeoutMs);
+      signal.addEventListener('abort', cancel, { once: true });
+      this.pending.set(id, (approved) => {
+        if (Date.now() >= expires) {
+          finish('timeout');
+          return false;
+        }
+        finish(approved ? 'approved' : 'rejected');
+        return true;
+      });
     });
-
     return { id, decision };
   }
 
-  resolve(id: string, approved: boolean): boolean {
-    const entry = this.pending.get(id);
-    if (!entry) return false;
-    clearTimeout(entry.timer);
-    this.pending.delete(id);
-    entry.resolve(approved);
-    return true;
-  }
-
-  cancel(id: string): void {
-    this.resolve(id, false);
+  respond(id: string, approved: boolean): boolean {
+    return this.pending.get(id)?.(approved) ?? false;
   }
 }

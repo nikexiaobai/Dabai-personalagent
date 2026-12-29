@@ -1,151 +1,151 @@
 import { randomUUID } from 'node:crypto';
 import type { AppConfig } from '../config/env.js';
-import type { LlmClient } from '../llm/client.js';
-import type { MemoryLoader } from '../memory/loader.js';
-import type { JsonlSessionStore } from '../store/jsonl.js';
-import type { ToolRegistry } from '../tools/index.js';
-import type { ChatMessage, SseEvent } from '../types/index.js';
+import { ModelError, streamCompletion } from '../llm/client.js';
+import { loadMemory } from '../memory/loader.js';
+import { appendMessages } from '../store/jsonl.js';
+import type { Confirmations } from '../tools/confirm.js';
+import { executeTool, toolSpecs } from '../tools/index.js';
+import type { ChatMessage, SseEvent, ToolCall, ToolExecutionResult } from '../types/index.js';
 import { buildSystemPrompt } from './prompt.js';
+import { TraceLogger, sanitizeArgsForTrace, truncateForTrace } from './trace.js';
 
 const MAX_STEPS = 12;
 
-function parseToolArgs(raw: string): Record<string, unknown> {
-  if (!raw.trim()) return {};
+export class AgentError extends Error {}
+
+interface Turn {
+  config: AppConfig;
+  traceId: string;
+  sessionId: string;
+  message: string;
+  history: ChatMessage[];
+  confirmations: Confirmations;
+  signal: AbortSignal;
+  emit: (event: SseEvent) => Promise<void>;
+}
+
+function message(role: ChatMessage['role'], content: string): ChatMessage {
+  return { id: randomUUID(), createdAt: new Date().toISOString(), role, content };
+}
+
+function parseArgs(raw: string): Record<string, unknown> | null {
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
+    const value = JSON.parse(raw);
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
   } catch {
-    return { raw };
+    return null;
   }
 }
 
-export async function runAgentLoop(params: {
-  sessionId: string;
-  userText: string;
-  config: AppConfig;
-  store: JsonlSessionStore;
-  memory: MemoryLoader;
-  llm: LlmClient;
-  tools: ToolRegistry;
-  onEvent: (event: SseEvent) => Promise<void>;
-  signal?: AbortSignal;
-}): Promise<void> {
-  const [loaded, memoryText, skills] = await Promise.all([
-    params.store.loadSession(params.sessionId),
-    params.memory.readMemory(),
-    params.memory.listSkills(),
-  ]);
+async function callTool(
+  turn: Turn, call: ToolCall, args: Record<string, unknown> | null,
+): Promise<ToolExecutionResult> {
+  const { config, emit, signal, confirmations } = turn;
+  const data = { callId: call.id, tool: call.name, args: args ?? {} };
+  await emit({ type: 'tool_start', data });
+  const spec = toolSpecs.find((item) => item.name === call.name);
+  if (!spec) return { ok: false, output: '未知工具' };
+  if (!args) return { ok: false, output: '工具参数必须是 JSON 对象' };
 
-  const systemMessage: ChatMessage = {
-    id: `sys_${randomUUID().slice(0, 8)}`,
-    role: 'system',
-    content: buildSystemPrompt({
-      memory: memoryText,
-      skills,
-      workspaceDir: params.config.workspaceDir,
-    }),
-    createdAt: new Date().toISOString(),
-  };
-
-  const userMessage: ChatMessage = {
-    id: `msg_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
-    role: 'user',
-    content: params.userText,
-    createdAt: new Date().toISOString(),
-  };
-
-  const history = loaded?.messages ?? [];
-  const turnMessages: ChatMessage[] = [userMessage];
-  const workingMessages: ChatMessage[] = [
-    systemMessage,
-    ...history,
-    userMessage,
-  ];
-
-  let steps = 0;
-
-  while (steps < MAX_STEPS) {
-    steps += 1;
-
-    const result = await params.llm.streamChat({
-      messages: workingMessages,
-      tools: params.tools.getSpecs(),
-      onDelta: async (text) => {
-        await params.onEvent({ type: 'delta', data: { text } });
-      },
-      signal: params.signal,
-    });
-
-    const assistantMessage: ChatMessage = {
-      id: `msg_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
-      role: 'assistant',
-      content: result.content,
-      toolCalls: result.toolCalls.length > 0 ? result.toolCalls : undefined,
-      createdAt: new Date().toISOString(),
-    };
-    workingMessages.push(assistantMessage);
-    turnMessages.push(assistantMessage);
-
-    if (result.toolCalls.length === 0) {
-      await params.store.appendMessages(params.sessionId, turnMessages);
-      await params.onEvent({
-        type: 'done',
-        data: { sessionId: params.sessionId, steps },
-      });
-      return;
-    }
-
-    for (const call of result.toolCalls) {
-      const args = parseToolArgs(call.arguments);
-      await params.onEvent({
-        type: 'tool_start',
-        data: { callId: call.id, tool: call.name, args },
-      });
-
-      const execResult = await params.tools.execute({
-        callId: call.id,
-        name: call.name,
-        args,
-        onEvent: params.onEvent,
-        signal: params.signal,
-      });
-
-      await params.onEvent({
-        type: 'tool_result',
-        data: {
-          callId: call.id,
-          tool: call.name,
-          ok: execResult.ok,
-          output: execResult.output,
-        },
-      });
-
-      const toolMessage: ChatMessage = {
-        id: `msg_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
-        role: 'tool',
-        toolCallId: call.id,
-        name: call.name,
-        content: execResult.output,
-        createdAt: new Date().toISOString(),
-      };
-      workingMessages.push(toolMessage);
-      turnMessages.push(toolMessage);
+  let approved = false;
+  if (spec.tier === 'confirm') {
+    const timeoutMs = config.confirmTimeoutMs;
+    const { id, decision } = confirmations.request(timeoutMs, signal);
+    await emit({ type: 'confirm_request', data: { ...data, id, timeoutMs } });
+    const result = await decision;
+    signal.throwIfAborted();
+    approved = result === 'approved';
+    if (!approved) {
+      return { ok: false, output: result === 'timeout' ? '确认超时，已自动拒绝' : '用户拒绝执行' };
     }
   }
+  signal.throwIfAborted();
+  return executeTool(config, spec.name, args, approved, signal);
+}
 
-  const limitNotice: ChatMessage = {
-    id: `msg_${randomUUID().replace(/-/g, '').slice(0, 12)}`,
-    role: 'assistant',
-    content: `已达到单轮最大步数上限（MAX_STEPS=${MAX_STEPS}），本次执行已安全停止。`,
-    createdAt: new Date().toISOString(),
-  };
-  turnMessages.push(limitNotice);
-  await params.onEvent({ type: 'delta', data: { text: `\n\n${limitNotice.content}` } });
-  await params.store.appendMessages(params.sessionId, turnMessages);
-  await params.onEvent({
-    type: 'done',
-    data: { sessionId: params.sessionId, steps },
+export async function runTurn(turn: Turn): Promise<void> {
+  const { config, sessionId, traceId, history, signal, emit } = turn;
+  const trace = new TraceLogger(config.tracesDir, traceId, sessionId, config.llmApiKey);
+  const startedAt = performance.now();
+  let steps = 0;
+  await trace.log({ event: 'turn_start', userText: truncateForTrace(turn.message, 1_000) });
+
+  try {
+    const { content, skills } = await loadMemory(config);
+    const system = message('system', buildSystemPrompt(content, skills));
+    const pending = [message('user', turn.message)];
+
+    while (steps < MAX_STEPS) {
+      signal.throwIfAborted();
+      steps++;
+      const modelStartedAt = performance.now();
+      const reply = await streamCompletion(
+        config, [system, ...history, ...pending], toolSpecs,
+        (text) => emit({ type: 'delta', data: { text } }), signal,
+      );
+      await trace.log({
+        event: 'llm_step',
+        step: steps,
+        durationMs: Math.round(performance.now() - modelStartedAt),
+        model: config.llmModel,
+        toolCallCount: reply.toolCalls.length,
+        toolNames: reply.toolCalls.map((call) => call.name),
+        contentChars: reply.content.length,
+        contentPreview: truncateForTrace(reply.content, 400),
+      });
+      signal.throwIfAborted();
+      const assistant = message('assistant', reply.content);
+      pending.push(assistant);
+
+      if (!reply.toolCalls.length) {
+        // 只保存完整的一轮。前端收到 done 时就能读到完整历史。
+        await appendMessages(config, sessionId, pending);
+        break;
+      }
+
+      // 最后一步后无法再将结果交给模型，避免发起无后续的写操作。
+      if (steps === MAX_STEPS) {
+        throw new AgentError(`已达到 ${MAX_STEPS} 步上限，请缩小任务范围后重试。`);
+      }
+      assistant.toolCalls = reply.toolCalls;
+      for (const call of reply.toolCalls) {
+        signal.throwIfAborted();
+        const args = parseArgs(call.arguments);
+        const toolStartedAt = performance.now();
+        const result = await callTool(turn, call, args);
+        await trace.log({
+          event: 'tool_call',
+          step: steps,
+          callId: call.id,
+          tool: call.name,
+          args: sanitizeArgsForTrace(args ?? {}),
+          ok: result.ok,
+          durationMs: Math.round(performance.now() - toolStartedAt),
+          outputChars: result.output.length,
+          output: truncateForTrace(result.output),
+        });
+        await emit({
+          type: 'tool_result',
+          data: { callId: call.id, tool: call.name, ...result },
+        });
+        pending.push({ ...message('tool', result.output), toolCallId: call.id, name: call.name });
+      }
+    }
+  } catch (error) {
+    await trace.log({
+      event: 'turn_end',
+      steps,
+      durationMs: Math.round(performance.now() - startedAt),
+      status: error instanceof AgentError ? 'max_steps' : 'error',
+      error: error instanceof AgentError || error instanceof ModelError
+        ? error.message
+        : signal.aborted ? '客户端已断开' : '本轮执行失败',
+    });
+    throw error;
+  }
+
+  await trace.log({
+    event: 'turn_end', steps, durationMs: Math.round(performance.now() - startedAt), status: 'done',
   });
+  await emit({ type: 'done', data: { sessionId, steps, traceId } });
 }

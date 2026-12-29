@@ -71,5 +71,8 @@ export type SseEvent =
       type: 'tool_result';
       data: { callId: string; tool: string; ok: boolean; output: string };
     }
-  | { type: 'done'; data: { sessionId: string; steps: number } }
-  | { type: 'error'; data: { message: string } };
+  | {
+      type: 'done';
+      data: { sessionId: string; steps: number; traceId: string };
+    }
+  | { type: 'error'; data: { message: string; traceId?: string } };

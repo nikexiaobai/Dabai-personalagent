@@ -491,7 +491,7 @@
         <rect x="218" y="150" width="336" height="20" rx="5"
               fill="color-mix(in srgb, var(--chart-2, #059669) 14%, var(--card, #ffffff))"
               stroke="color-mix(in srgb, var(--chart-2, #059669) 32%, var(--border, #e4e4e7))" stroke-width="0.9" />
-        <text x="228" y="164" class="svg-sans" font-size="10.8" font-weight="650" fill="var(--chart-2, #059669)">L2 · 后端独立目录  backend/src/  (Node 22+ · Hono · TS)</text>
+        <text x="228" y="164" class="svg-sans" font-size="10.8" font-weight="650" fill="var(--chart-2, #059669)">L2 · 后端独立目录  backend/src/  (Node 22+ · Express · TS)</text>
 
         <!-- L2 Row 1 -->
         <g class="svg-node" data-node="be-server">
@@ -737,7 +737,7 @@
       <div class="sub-panel">
         <h3>全栈 TypeScript 工程目录结构</h3>
         <pre class="tree">Dabai-personalagent/
-├── <span class="b">backend/</span>                <span class="c"># 独立后端 (Hono · TS)</span>
+├── <span class="b">backend/</span>                <span class="c"># 独立后端 (Express · TS)</span>
 │   ├── package.json / tsconfig.json
 │   └── src/
 │       ├── index.ts        <span class="c"># 启动入口 (装配并监听)</span>
@@ -772,7 +772,7 @@
       <div class="sub-panel">
         <h3>全栈 TS + 双端预留的 4 条设计准则</h3>
         <ul class="rule-list">
-          <li><span class="rule-num">1</span><span><strong>全局统一 TypeScript</strong>：后端（Node 22+ / Hono / TS）、Web（Vite + React + TS）与未来 Mobile（TS）使用同一种语言与一致的严格类型配置（<code class="inline">strict: true</code>），心智切换成本为零。</span></li>
+          <li><span class="rule-num">1</span><span><strong>全局统一 TypeScript</strong>：后端（Node 22+ / Express / TS）、Web（Vite + React + TS）与未来 Mobile（TS）使用同一种语言与一致的严格类型配置（<code class="inline">strict: true</code>），心智切换成本为零。</span></li>
           <li><span class="rule-num">2</span><span><strong><code class="inline">frontend/</code> 双端显式占位</strong>：顶层直接建 <code class="inline">frontend/web/</code> 与 <code class="inline">frontend/mobile/</code>；V0 只落 <code class="inline">web/</code> 业务代码，<code class="inline">mobile/</code> 保持轻量占位，既不拖慢进度、又省去日后整体搬迁。</span></li>
           <li><span class="rule-num">3</span><span><strong>暂不强行上重型 Monorepo</strong>：<code class="inline">backend/</code> 与 <code class="inline">frontend/web/</code> 各自维护独立精简的 <code class="inline">package.json</code> 与 <code class="inline">tsconfig.json</code>；等 <code class="inline">mobile/</code> 真正开工并出现大量重复契约时，再按需增设 <code class="inline">frontend/shared/</code>。</span></li>
           <li><span class="rule-num">4</span><span><strong>按域建目录，单向清晰</strong>：后端保持 <code class="inline">server → agent → tools / llm / memory / store</code> 单向依赖，所有领域目录均可就近扩展文件与单元测试。</span></li>
@@ -810,7 +810,7 @@
 
           <rect x="186" y="12" width="136" height="38" rx="7" fill="color-mix(in srgb, var(--chart-2, #059669) 12%, var(--card, #fff))" stroke="var(--chart-2, #059669)" stroke-width="1.2" />
           <text x="254" y="29" text-anchor="middle" class="svg-mono" font-size="10.8" font-weight="650" fill="var(--chart-2, #059669)">backend/server/</text>
-          <text x="254" y="43" text-anchor="middle" class="svg-mono" font-size="9.3" fill="var(--muted-foreground, #64748b)">app.ts (Hono)</text>
+          <text x="254" y="43" text-anchor="middle" class="svg-mono" font-size="9.3" fill="var(--muted-foreground, #64748b)">app.ts (Express)</text>
 
           <rect x="350" y="12" width="136" height="38" rx="7" fill="color-mix(in srgb, var(--chart-2, #059669) 12%, var(--card, #fff))" stroke="var(--chart-2, #059669)" stroke-width="1.2" />
           <text x="418" y="29" text-anchor="middle" class="svg-mono" font-size="10.8" font-weight="650" fill="var(--chart-2, #059669)">backend/agent/</text>
@@ -947,7 +947,7 @@
         <span class="evo-tag" style="color:var(--c-blue)">● V0 · 当前工程骨架</span>
         <h4>全栈 TS + 极简闭环</h4>
         <ul>
-          <li><code class="inline">backend/</code>（Node 22+ · Hono · TS · 8 域目录）</li>
+          <li><code class="inline">backend/</code>（Node 22+ · Express · TS · 8 域目录）</li>
           <li><code class="inline">frontend/web/</code>（Vite + React + TS · 3 张头像）</li>
           <li><code class="inline">frontend/mobile/</code> 预留目录占位</li>
           <li><code class="inline">agent/loop.ts</code> + 3 原语 + 内存确认</li>
@@ -1063,7 +1063,7 @@
     },
     'be-server': {
       name: '后端 HTTP + SSE 接入层', path: 'backend/src/server/', layer: 'L2 · 后端域目录', tone: 'badge-green',
-      role: 'app.ts（Hono + TS）注册 /chat(SSE)、/confirm、/sessions、/memory 路由并做请求参数校验。',
+      role: 'app.ts 创建 Express 应用并处理 /health。api.ts 注册 /api 下的会话、记忆、聊天、确认路由，chat.ts 负责 SSE 和断连取消。',
       io: '对外同时服务 frontend/web/ 与未来 frontend/mobile/；对内协调 agent/、store/、memory/ 与 tools/confirm.ts。',
       note: '后续接口变多时，可直接在 server/ 下拆分 routes/ 与 middleware/，不牵动根结构。'
     },
@@ -1075,8 +1075,8 @@
     },
     'be-tools': {
       name: '工具原语与确认闸门', path: 'backend/src/tools/', layer: 'L2 · 后端域目录', tone: 'badge-amber',
-      role: 'index.ts 注册 read_file/write_file、run_bash、web_fetch 及路径安全校验；confirm.ts 封装 Map<id, resolve> 挂起与超时拒绝。',
-      io: '被 agent/loop.ts 调用；confirm 档通过回调经 SSE 推送前端确认卡，等待 POST /confirm 唤醒。',
+      role: 'index.ts 注册并分发四个工具，files.ts 检查文件路径，confirm.ts 负责单次确认、超时拒绝与断连取消。',
+      io: '被 agent/loop.ts 调用；confirm 档通过回调经 SSE 推送前端确认卡，等待 POST /api/confirm 返回决定。',
       note: 'V2 只需在 tools/ 目录内新增 mcp.ts 和 sandbox.ts（Docker），上层 agent 与前端零改动。'
     },
     'be-llm': {

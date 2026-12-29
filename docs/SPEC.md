@@ -30,22 +30,32 @@
 
 ```text
 Dabai-personalagent/
-├── backend/                      # 独立后端工程（Node.js 22+ · Hono · TypeScript）
+├── backend/                      # 独立后端工程（Node.js 22+ · Express · TypeScript）
 │   ├── package.json
 │   ├── tsconfig.json
+│   ├── tsconfig.check.json       # 源码与测试的类型检查
+│   ├── test/                     # 本地接口、存储、模型流与工具测试
 │   └── src/
 │       ├── index.ts              # 进程入口：加载 config、装配 app 并监听端口
 │       ├── config/
-│       │   └── env.ts            # .env 加载、路径边界解析与 Fail-Fast 校验
+│       │   ├── env.ts            # 加载与校验环境变量
+│       │   └── data-path.ts      # 检查数据目录和普通文件
 │       ├── server/
-│       │   └── app.ts            # Hono 路由网关：/health /api/chat(SSE) /api/confirm /api/sessions /api/memory
+│       │   ├── app.ts            # Express 应用、本机来源检查、/health 与错误处理
+│       │   ├── api.ts            # /api 路由、请求校验和会话互斥
+│       │   └── chat.ts           # SSE 发送与断连取消
 │       ├── agent/
 │       │   ├── loop.ts           # 核心 ReAct 执行循环（MAX_STEPS = 12）
-│       │   └── prompt.ts         # System Prompt 拼装（注入 MEMORY.md 与 SKILL 简介）
+│       │   ├── prompt.ts         # System Prompt 拼装（注入 MEMORY.md 与 SKILL 简介）
+│       │   └── trace.ts          # 轻量链路追踪（每轮 traceId + 耗时/参数/返回值落盘 JSONL）
 │       ├── llm/
 │       │   └── client.ts         # OpenAI 兼容 Chat Completions 流式调用与 tool_calls 解析
 │       ├── tools/
-│       │   ├── index.ts          # 3 类工具原语注册、WORKSPACE_DIR 路径防穿越校验与执行分发
+│       │   ├── index.ts          # 注册与分发工具
+│       │   ├── files.ts          # 工作区文件读写与路径检查
+│       │   ├── web.ts            # 公网 HTTP(S) 请求
+│       │   ├── shell.ts          # 本机 Bash
+│       │   ├── output.ts         # 工具输出截断
 │       │   └── confirm.ts        # 内存 Map<id, resolve> 确认挂起与超时自动拒绝
 │       ├── memory/
 │       │   └── loader.ts         # 读写 data/MEMORY.md，扫描 data/skills/*/SKILL.md 简介目录
@@ -80,7 +90,8 @@ Dabai-personalagent/
 │   ├── MEMORY.md                 # 全局长期记忆（Markdown）
 │   ├── skills/                   # 渐进式披露技能目录（*/SKILL.md）
 │   │   └── daily-brief/SKILL.md  # 示例技能
-│   └── sessions/                 # 对话历史（<sessionId>.jsonl，不提交到 Git）
+│   ├── sessions/                 # 对话历史（<sessionId>.jsonl，不提交到 Git）
+│   └── traces/                   # 轻量链路追踪日志（<YYYY-MM-DD>.jsonl，不提交到 Git）
 ├── docs/
 │   ├── SPEC.md                   # 本文档（项目规范）
 │   └── architecture.html         # 可交互全栈架构图（浏览器离线打开）
@@ -109,18 +120,18 @@ index.ts
 ### 3.2 前后端隔离红线
 - `frontend/web/`（以及未来 `frontend/mobile/`）**只能**通过 HTTP REST 与 SSE 调用 `backend/src/server/`。
 - 密钥（`LLM_API_KEY`）仅驻留于本地 `.env` 与后端进程内存，绝不透传给前端响应或日志。
-- `data/sessions/*.jsonl` 与 `.env` 必须由 `.gitignore` 忽略，禁止误提交到远程仓库。
+- `data/sessions/*.jsonl`、`data/traces/*.jsonl` 与 `.env` 必须由 `.gitignore` 忽略，禁止误提交到远程仓库。
 
 ---
 
 ## 4. 接口与 SSE 事件协议
 
-后端默认监听 `http://localhost:8787`（可通过 `PORT` 覆盖），前端 Vite 开发服务器通过代理转发 `/api` 到后端。
+后端监听 `127.0.0.1`，端口默认为 `8787`，可通过 `PORT` 覆盖。Vite 代理 `/api` 和 `/health`。浏览器来源限本机 HTTP 开发端口 5173 和后端端口。
 
 ### 4.1 REST 端点
 | 方法与路径 | 用途 | 请求体 / 响应 |
 | --- | --- | --- |
-| `GET /health` | 健康检查 | `{ ok: true, modelConfigured: boolean, workspaceDir: string }` |
+| `GET /health` | 健康检查 | `{ ok: true, model: string, modelConfigured: boolean, workspaceDir: string }` |
 | `GET /api/sessions` | 获取会话列表（按更新时间倒序） | `{ sessions: SessionSummary[] }` |
 | `POST /api/sessions` | 新建会话 | `{ title?: string }` → `{ session: SessionSummary }` |
 | `GET /api/sessions/:id` | 读取指定会话完整消息历史 | `{ session: SessionSummary, messages: ChatMessage[] }` |
@@ -129,6 +140,10 @@ index.ts
 | `POST /api/confirm` | 响应挂起中的工具确认请求 | `{ id: string, approved: boolean }` → `{ ok: true }` |
 | `GET /api/memory` | 读取 `data/MEMORY.md` 原文与技能简介列表 | `{ content: string, skills: SkillSummary[] }` |
 | `PUT /api/memory` | 覆盖保存 `data/MEMORY.md` | `{ content: string }` → `{ ok: true }` |
+
+请求体使用 JSON，最大 1 MiB。创建会话成功返回 201，标题最多 200 个字符，省略时默认为「新对话」。首次对话完成后，默认标题从第一条用户消息提取。
+
+无效参数返回 400，来源受限返回 403，会话或确认 ID 不存在或失效返回 404。同一会话生成期间再次生成或删除返回 409。开始流式输出前，客户端用 HTTP 状态和响应文本判断错误。流开始后用 `error` 事件报告失败，包含未配置密钥的情况。只有成功完成的轮次才会追加到会话 JSONL。中止对话不会撤销已执行的工具。
 
 ### 4.2 单通道 SSE 事件格式（`POST /api/chat`）
 每条 SSE 帧采用标准 `event: <type>\ndata: <json>\n\n`：
@@ -139,8 +154,8 @@ index.ts
 | `tool_start` | `{ callId: string, tool: string, args: Record<string, unknown> }` | 模型发起工具调用 |
 | `confirm_request` | `{ id: string, callId: string, tool: string, args: Record<string, unknown>, timeoutMs: number }` | 危险工具挂起，等待前端提交 `/api/confirm` |
 | `tool_result` | `{ callId: string, tool: string, ok: boolean, output: string }` | 工具执行结果或用户拒绝提示 |
-| `done` | `{ sessionId: string, steps: number }` | 本轮推理完成且消息已追加写入 `.jsonl` |
-| `error` | `{ message: string }` | 本轮异常中止信息 |
+| `done` | `{ sessionId: string, steps: number, traceId: string }` | 本轮推理完成且消息已追加写入 `.jsonl` |
+| `error` | `{ message: string, traceId?: string }` | 本轮异常中止信息 |
 
 ---
 
@@ -163,9 +178,11 @@ index.ts
 | 工具名 | 权限档位 | 参数 | 安全边界 |
 | --- | --- | --- | --- |
 | `read_file` | `auto` | `{ path: string }` | 允许读取 `WORKSPACE_DIR`、`data/MEMORY.md` 与 `data/skills/` 下文件；严格校验 `path.resolve` 禁止 `..` 越界 |
-| `web_fetch` | `auto` | `{ url: string }` | 仅允许 `http://` 与 `https://`；设置超时与正文长度截断，防止超大页面撑爆上下文 |
+| `web_fetch` | `auto` | `{ url: string }` | 仅访问公网 HTTP(S)，不跟随重定向，10 秒超时 |
 | `write_file` | `confirm` | `{ path: string, content: string }` | 仅允许写入 `WORKSPACE_DIR` 或 `data/MEMORY.md`，禁止路径穿越；写入前触发人工确认 |
-| `run_bash` | `confirm` | `{ command: string, cwd?: string }` | 默认在 `WORKSPACE_DIR` 内执行，单次命令设超时与输出截断；每次执行前必须人工确认 |
+| `run_bash` | `confirm` | `{ command: string, cwd?: string }` | 启动目录限于工作区，每条命令须确认，15 秒超时。命令以本机用户权限执行，无操作系统沙箱 |
+
+文件、网页和命令的输出正文各限 16 KiB。每个确认 ID 仅能使用一次，超时或断连即失效。模型请求单次超时为 120 秒。
 
 ---
 
@@ -188,6 +205,10 @@ description: 根据工作区与记忆整理今日待办与简报
 ```
 `memory/loader.ts` 仅提取 `name`、`description` 和文件路径注入 System Prompt；模型判断需要该技能时，再自行调 `read_file` 加载全文。
 
+### 7.3 对话追踪
+
+按 UTC 日期向 `data/traces/YYYY-MM-DD.jsonl` 追加 `turn_start`、`llm_step`、`tool_call` 和 `turn_end` 事件。用 `traceId` 关联单轮的模型调用、工具参数、返回摘要及耗时。达到步数上限时记录 `max_steps` 并通过 SSE 发送 `error`。追踪写入失败不会中止对话。
+
 ---
 
 ## 8. 环境变量（`.env`）
@@ -197,7 +218,7 @@ description: 根据工作区与记忆整理今日待办与简报
 - `LLM_API_KEY`：OpenAI 兼容接口密钥
 - `LLM_BASE_URL`：接口基址（默认 `https://api.openai.com/v1`）
 - `LLM_MODEL`：模型名称（默认 `gpt-4o-mini`）
-- `WORKSPACE_DIR`：允许助手读写与执行命令的工作区根目录（默认指向项目外或当前指定目录）
+- `WORKSPACE_DIR`：允许助手读写与执行命令的工作区根目录（留空使用项目根目录，相对路径按项目根目录解析）
 - `CONFIRM_TIMEOUT_MS`：危险工具确认超时时间（默认 `60000` 毫秒）
 
 ---

@@ -1,27 +1,22 @@
-import { mkdir } from 'node:fs/promises';
-import { serve } from '@hono/node-server';
+import { once } from 'node:events';
+import { ensureDataDirectory } from './config/data-path.js';
 import { loadConfig } from './config/env.js';
 import { createApp } from './server/app.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
+  await ensureDataDirectory(config.dataDir);
   await Promise.all([
-    mkdir(config.sessionsDir, { recursive: true }),
-    mkdir(config.skillsDir, { recursive: true }),
+    ensureDataDirectory(config.sessionsDir),
+    ensureDataDirectory(config.skillsDir),
   ]);
 
   const app = createApp(config);
+  const server = app.listen(config.port, '127.0.0.1');
+  await once(server, 'listening');
 
-  serve(
-    {
-      fetch: app.fetch,
-      port: config.port,
-    },
-    (info) => {
-      console.log(
-        `[dabai-backend] listening on http://localhost:${info.port} (model=${config.llmModel}, apiKey=${config.llmApiKey ? 'configured' : 'missing'})`,
-      );
-    },
+  console.log(
+    `[dabai-backend] listening on http://localhost:${config.port} (model=${config.llmModel}, apiKey=${config.llmApiKey ? 'configured' : 'missing'})`,
   );
 }
 
