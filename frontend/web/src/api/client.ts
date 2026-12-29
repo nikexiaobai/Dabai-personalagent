@@ -1,199 +1,167 @@
-export interface SessionSummary {
-  id: string;
-  title: string;
-  createdAt: string;
-  updatedAt: string;
-  messageCount: number;
-}
+import type {
+  ChatMessage,
+  HealthResponse,
+  MemoryResponse,
+  SessionSummary,
+  SseEvent,
+} from '../types/agent';
+import { buildEndpoint } from './config';
 
-export interface ChatMessage {
-  id: string;
-  role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string;
-  name?: string;
-  toolCallId?: string;
-  createdAt: string;
-}
-
-export interface SkillSummary {
-  name: string;
-  description: string;
-  path: string;
-}
-
-export interface ConfirmRequestEvent {
-  id: string;
-  callId: string;
-  tool: string;
-  args: Record<string, unknown>;
-  timeoutMs: number;
-}
-
-export interface ToolTraceItem {
-  callId: string;
-  tool: string;
-  args: Record<string, unknown>;
-  status: 'running' | 'done' | 'error';
-  output?: string;
-}
-
-export type StreamCallbacks = {
-  onDelta: (text: string) => void;
-  onToolStart: (payload: {
-    callId: string;
-    tool: string;
-    args: Record<string, unknown>;
-  }) => void;
-  onConfirmRequest: (payload: ConfirmRequestEvent) => void;
-  onToolResult: (payload: {
-    callId: string;
-    tool: string;
-    ok: boolean;
-    output: string;
-  }) => void;
-  onDone: (payload: { sessionId: string; steps: number }) => void;
-  onError: (payload: { message: string }) => void;
-};
-
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-    ...init,
-  });
+async function parseJsonResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    throw new Error(`HTTP ${res.status}: ${detail || res.statusText}`);
+    const text = await res.text().catch(() => '');
+    throw new Error(text || `请求失败 (${res.status})`);
   }
   return (await res.json()) as T;
 }
 
-export const apiClient = {
-  listSessions(): Promise<{ sessions: SessionSummary[] }> {
-    return requestJson('/api/sessions');
-  },
+export class LiveApiClient {
+  private baseUrl: string;
 
-  createSession(title?: string): Promise<{ session: SessionSummary }> {
-    return requestJson('/api/sessions', {
+  constructor(baseUrl = '') {
+    this.baseUrl = baseUrl;
+  }
+
+  setBaseUrl(baseUrl: string): void {
+    this.baseUrl = baseUrl;
+  }
+
+  private url(path: string): string {
+    return buildEndpoint(this.baseUrl, path);
+  }
+
+  async checkHealth(): Promise<HealthResponse> {
+    const res = await fetch(this.url('/health'));
+    return parseJsonResponse<HealthResponse>(res);
+  }
+
+  async listSessions(): Promise<SessionSummary[]> {
+    const res = await fetch(this.url('/api/sessions'));
+    const data = await parseJsonResponse<{ sessions: SessionSummary[] }>(res);
+    return data.sessions;
+  }
+
+  async createSession(title?: string): Promise<SessionSummary> {
+    const res = await fetch(this.url('/api/sessions'), {
       method: 'POST',
-      body: JSON.stringify({ title }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(title ? { title } : {}),
     });
-  },
+    const data = await parseJsonResponse<{ session: SessionSummary }>(res);
+    return data.session;
+  }
 
-  loadSession(
-    sessionId: string,
+  async getSession(
+    id: string,
   ): Promise<{ session: SessionSummary; messages: ChatMessage[] }> {
-    return requestJson(`/api/sessions/${encodeURIComponent(sessionId)}`);
-  },
+    const res = await fetch(this.url(`/api/sessions/${encodeURIComponent(id)}`));
+    return parseJsonResponse<{
+      session: SessionSummary;
+      messages: ChatMessage[];
+    }>(res);
+  }
 
-  deleteSession(sessionId: string): Promise<{ ok: boolean }> {
-    return requestJson(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+  async deleteSession(id: string): Promise<void> {
+    const res = await fetch(this.url(`/api/sessions/${encodeURIComponent(id)}`), {
       method: 'DELETE',
     });
-  },
+    await parseJsonResponse<{ ok: boolean }>(res);
+  }
 
-  getMemory(): Promise<{ content: string; skills: SkillSummary[] }> {
-    return requestJson('/api/memory');
-  },
+  async getMemory(): Promise<MemoryResponse> {
+    const res = await fetch(this.url('/api/memory'));
+    return parseJsonResponse<MemoryResponse>(res);
+  }
 
-  saveMemory(content: string): Promise<{ ok: boolean }> {
-    return requestJson('/api/memory', {
+  async saveMemory(content: string): Promise<void> {
+    const res = await fetch(this.url('/api/memory'), {
       method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content }),
     });
-  },
+    await parseJsonResponse<{ ok: boolean }>(res);
+  }
 
-  submitConfirm(id: string, approved: boolean): Promise<{ ok: boolean }> {
-    return requestJson('/api/confirm', {
+  async submitConfirm(id: string, approved: boolean): Promise<void> {
+    const res = await fetch(this.url('/api/confirm'), {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, approved }),
     });
-  },
+    await parseJsonResponse<{ ok: boolean }>(res);
+  }
 
   async streamChat(
     sessionId: string,
     message: string,
-    callbacks: StreamCallbacks,
+    onEvent: (event: SseEvent) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const res = await fetch('/api/chat', {
+    const res = await fetch(this.url('/api/chat'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
       body: JSON.stringify({ sessionId, message }),
       signal,
     });
 
-    if (!res.ok || !res.body) {
-      const detail = await res.text().catch(() => '');
-      throw new Error(`对话请求失败 (HTTP ${res.status}): ${detail}`);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(errText || `SSE 连接失败 (${res.status})`);
     }
 
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
+    const reader = res.body?.getReader();
+    if (!reader) {
+      throw new Error('后端响应流不可读');
+    }
+
+    const decoder = new TextDecoder('utf-8');
     let buffer = '';
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+    const emitFrame = (rawFrame: string) => {
+      const trimmed = rawFrame.trim();
+      if (!trimmed) return;
+      let eventType = 'delta';
+      const dataLines: string[] = [];
 
-      const frames = buffer.split('\n\n');
-      buffer = frames.pop() ?? '';
-
-      for (const frame of frames) {
-        let eventName = 'message';
-        const dataLines: string[] = [];
-
-        for (const line of frame.split(/\r?\n/)) {
-          if (line.startsWith('event:')) {
-            eventName = line.slice(6).trim();
-          } else if (line.startsWith('data:')) {
-            dataLines.push(line.slice(5).trim());
-          }
-        }
-
-        if (dataLines.length === 0) continue;
-        const raw = dataLines.join('\n');
-        let data: unknown;
-        try {
-          data = JSON.parse(raw);
-        } catch {
-          continue;
-        }
-
-        switch (eventName) {
-          case 'delta':
-            callbacks.onDelta((data as { text: string }).text);
-            break;
-          case 'tool_start':
-            callbacks.onToolStart(
-              data as {
-                callId: string;
-                tool: string;
-                args: Record<string, unknown>;
-              },
-            );
-            break;
-          case 'confirm_request':
-            callbacks.onConfirmRequest(data as ConfirmRequestEvent);
-            break;
-          case 'tool_result':
-            callbacks.onToolResult(
-              data as {
-                callId: string;
-                tool: string;
-                ok: boolean;
-                output: string;
-              },
-            );
-            break;
-          case 'done':
-            callbacks.onDone(data as { sessionId: string; steps: number });
-            break;
-          case 'error':
-            callbacks.onError(data as { message: string });
-            break;
+      for (const line of trimmed.split(/\r?\n/)) {
+        if (line.startsWith('event:')) {
+          eventType = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trim());
         }
       }
+
+      if (dataLines.length === 0) return;
+      const payloadRaw = dataLines.join('\n');
+      try {
+        const parsed = JSON.parse(payloadRaw) as Record<string, unknown>;
+        onEvent({ type: eventType, data: parsed } as SseEvent);
+      } catch {
+        if (eventType === 'delta') {
+          onEvent({ type: 'delta', data: { text: payloadRaw } });
+        }
+      }
+    };
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          emitFrame(frame);
+        }
+      }
+      if (buffer.trim()) {
+        emitFrame(buffer);
+      }
+    } finally {
+      reader.releaseLock();
     }
-  },
-};
+  }
+}

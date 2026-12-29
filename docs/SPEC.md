@@ -71,19 +71,28 @@ Dabai-personalagent/
 │   │   ├── index.html
 │   │   ├── public/               # 3 张大白头像素材（avatar.jpg / avatar-classic.jpg / avatar-stare.png）
 │   │   └── src/
-│   │       ├── main.tsx          # React 挂载入口
-│   │       ├── App.tsx           # 顶层布局编排
+│   │       ├── main.tsx                # React 挂载入口
+│   │       ├── App.tsx                 # 顶层工作台布局编排（配 App.module.css）
+│   │       ├── types/
+│   │       │   └── agent.ts            # 对齐后端契约的前端 TS 类型与运行时模型
 │   │       ├── api/
-│   │       │   └── client.ts     # HTTP REST 与 SSE 单通道客户端封装
+│   │       │   ├── config.ts           # API 基址配置（默认走同源代理 /api）
+│   │       │   ├── client.ts           # LiveApiClient：HTTP REST 与 SSE 单通道解析
+│   │       │   └── service.ts          # 领域服务与消息映射层
 │   │       ├── hooks/
-│   │       │   └── useChat.ts    # 会话、流式消息、工具折叠与确认状态管理
+│   │       │   ├── useWorkspace.ts     # 会话、流式对话、工具轨迹与确认状态管理
+│   │       │   ├── useMemory.ts        # MEMORY.md 与 Skills 列表读写状态
+│   │       │   └── useAvatar.ts        # 大白三款头像切换状态
 │   │       ├── components/
-│   │       │   ├── ChatPanel.tsx       # 主对话区（SSE 打字机、工具块、确认条、大白头像）
-│   │       │   ├── SessionSidebar.tsx  # 左侧会话列表（新建 / 切换 / 删除）
-│   │       │   ├── ConfirmCard.tsx     # 危险工具「允许 / 拒绝」内联确认卡片
-│   │       │   └── MemoryDrawer.tsx    # 右上角 MEMORY.md 直改抽屉
+│   │       │   ├── Chat/               # ChatPanel、MessageItem、Composer、ConfirmCard、AgentTrace、MarkdownRenderer
+│   │       │   ├── Sidebar/            # SessionSidebar（会话列表与新建/切换/删除）
+│   │       │   ├── TopBar/             # TopBar（状态指示、头像切换与视图切换）
+│   │       │   ├── Knowledge/          # KnowledgeView、MemoryDrawer（记忆与技能管理）
+│   │       │   ├── Glass/              # GlassPrimitives 基础容器原语
+│   │       │   └── icons/              # Icons.tsx 图标集
 │   │       └── styles/
-│   │           └── global.css    # 轻量全局样式
+│   │           ├── tokens.css          # 设计变量令牌
+│   │           └── global.css          # 全局基础样式
 │   └── mobile/                   # 移动端预留目录（TypeScript · V1+ 接入 Expo / React Native）
 │       └── README.md             # 占位与接入说明
 ├── data/                         # 运行期本地数据（与源码完全分离）

@@ -1,0 +1,234 @@
+.userRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.userBubble {
+  position: relative;
+  max-width: min(82%, 620px);
+  background: var(--glass-tint), var(--glass-user-bubble);
+  backdrop-filter: var(--mist);
+  -webkit-backdrop-filter: var(--mist);
+  border: var(--glass-edge);
+  border-radius: 20px 20px 6px 20px;
+  box-shadow:
+    0 8px 18px -6px rgba(14, 47, 127, 0.14),
+    var(--shadow-lens);
+  padding: 11px 16px;
+}
+
+.userText {
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.attachmentList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.attachmentItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  border: var(--glass-edge);
+  background: var(--glass-paper-strong);
+  box-shadow: var(--shadow-lens);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.attachmentThumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.attachmentName {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistantRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.avatarWrap {
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.avatarBtn {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-full);
+  background: var(--glass-tint), var(--glass-paper-strong);
+  box-shadow:
+    0 4px 12px rgba(14, 47, 127, 0.14),
+    inset 0 1px 1px rgba(255, 255, 255, 0.92);
+  transition:
+    transform var(--duration-spring) var(--wave),
+    box-shadow var(--duration-normal) var(--curve);
+}
+
+.avatarBtn:hover {
+  transform: scale(1.07);
+  box-shadow:
+    0 6px 16px rgba(16, 95, 206, 0.24),
+    0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+.avatarBtn:active {
+  transform: scale(0.92);
+}
+
+.avatar {
+  display: block;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-full);
+  object-fit: cover;
+  background-color: var(--glass-paper);
+}
+
+.assistantBody {
+  flex: 1;
+  min-width: 0;
+}
+
+.assistantMetaHeader {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.assistantName {
+  font-size: var(--text-sm);
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.timestamp {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.markdownBody {
+  position: relative;
+}
+
+.cursor {
+  display: inline-block;
+  width: 2px;
+  height: 15px;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  background-color: var(--accent);
+  animation: blink 900ms steps(2, start) infinite;
+}
+
+@keyframes blink {
+  to {
+    opacity: 0;
+  }
+}
+
+.pendingHint {
+  font-size: var(--text-body);
+  color: var(--text-muted);
+}
+
+.errorBanner {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-bg);
+  backdrop-filter: var(--mist);
+  -webkit-backdrop-filter: var(--mist);
+  box-shadow: var(--shadow-lens), inset 3px 0 0 var(--danger);
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+.footerBar {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.footerActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.actionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    box-shadow var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--wave);
+}
+
+.actionBtn:hover:not(:disabled) {
+  background: var(--glass-paper-strong);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lens), 0 3px 8px rgba(14, 47, 127, 0.08);
+}
+
+.actionBtn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.stepCount {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .assistantRow {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .avatarWrap {
+    padding-top: 0;
+  }
+
+  .avatar {
+    width: 28px;
+    height: 28px;
+  }
+
+  .assistantBody {
+    width: 100%;
+  }
+
+  .userBubble {
+    max-width: 90%;
+  }
+}

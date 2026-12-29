@@ -1,0 +1,251 @@
+.traceContainer {
+  margin-bottom: 14px;
+  border: var(--glass-edge);
+  border-radius: var(--radius-md);
+  background: var(--glass-tint), var(--glass-paper);
+  backdrop-filter: var(--mist);
+  -webkit-backdrop-filter: var(--mist);
+  box-shadow: 0 8px 22px -6px rgba(14, 47, 127, 0.10), var(--shadow-lens);
+  overflow: hidden;
+}
+
+.progressBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(224, 240, 255, 0.56);
+}
+
+.progressText {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.progressTrack {
+  width: 108px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: rgba(16, 95, 206, 0.14);
+  box-shadow: inset 0 1px 2px rgba(14, 47, 127, 0.16);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background: var(--liquid-blue-grad);
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.72);
+  transition: width var(--duration-normal) var(--curve);
+}
+
+.thinkingBlock {
+  border-bottom: 1px solid var(--line);
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.thinkingBlock:last-child {
+  border-bottom: none;
+}
+
+.entryExpanded {
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.thinkingTrigger,
+.toolTrigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 14px;
+  text-align: left;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.thinkingTrigger:hover,
+.toolTrigger:hover {
+  background: var(--glass-hover);
+  color: var(--text-primary);
+}
+
+.chevronBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-full);
+  background: var(--glass-soft);
+  box-shadow: var(--shadow-lens);
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition:
+    transform var(--duration-normal) var(--curve),
+    color var(--duration-fast) var(--ease-out),
+    background-color var(--duration-fast) var(--ease-out);
+}
+
+.chevronOpen {
+  transform: rotate(90deg);
+  color: var(--accent);
+  background: var(--glass-paper-strong);
+}
+
+.thinkingIcon,
+.toolIcon {
+  display: inline-flex;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.thinkingLabel,
+.toolLabel {
+  font-weight: 600;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+/* Smooth CSS Grid fold animation (learned from kit72-glass-accordion) */
+.fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--duration-normal) var(--curve),
+    opacity var(--duration-fast) var(--ease-out);
+}
+
+.foldOpen {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.foldInner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.thinkingBody {
+  margin: 2px 14px 12px 24px;
+  padding: 4px 0 4px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-left: 2px solid var(--line-strong);
+}
+
+.thinkingLine {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.toolsList {
+  display: flex;
+  flex-direction: column;
+}
+
+.toolRow {
+  border-bottom: 1px solid var(--line);
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.toolRow:last-child {
+  border-bottom: none;
+}
+
+.toolRow > div[role='region'] {
+  margin: 4px 14px 14px;
+}
+
+.toolTarget {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.toolRight {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.duration {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.statusText {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.statusRunning {
+  color: var(--accent);
+}
+
+.statusWarning {
+  color: var(--warning);
+}
+
+.statusSuccess {
+  color: var(--success);
+}
+
+.statusDanger {
+  color: var(--danger);
+}
+
+.toolDetail {
+  padding: 2px 14px 14px 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.detailSection {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.detailTitle {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.detailPre {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: var(--glass-edge);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 2px rgba(14, 34, 70, 0.06);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--text-primary);
+  overflow-x: auto;
+  max-height: 180px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

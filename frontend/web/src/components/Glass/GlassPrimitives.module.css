@@ -1,0 +1,466 @@
+/* Liquid Glass Optical Primitives (re-implemented from scratch after studying kit72-glass) */
+
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: var(--radius-full);
+  font-weight: 560;
+  white-space: nowrap;
+  isolation: isolate;
+  transition:
+    transform var(--duration-spring) var(--wave),
+    box-shadow var(--duration-normal) var(--curve),
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    filter var(--duration-fast) var(--ease-out);
+}
+
+.btn:not(:disabled):active {
+  transform: scale(0.955);
+  transition-duration: 100ms;
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+/* Variant: Optical Liquid Glass Lens Pill (signature specular bevel rim) */
+.variantLens {
+  color: var(--text-primary);
+  background:
+    radial-gradient(ellipse at 16% -10%, rgba(255, 255, 255, 0.54), transparent 54%),
+    linear-gradient(162deg, rgba(255, 255, 255, 0.08), transparent 65%, rgba(255, 255, 255, 0.28)),
+    var(--glass-fill);
+  backdrop-filter: var(--mist);
+  -webkit-backdrop-filter: var(--mist);
+  box-shadow: var(--shadow-pill);
+}
+
+.variantLens::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.5px;
+  pointer-events: none;
+  background: linear-gradient(
+    143deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(255, 255, 255, 0.74) 19%,
+    rgba(255, 255, 255, 0.08) 38%,
+    rgba(255, 255, 255, 0) 55%,
+    rgba(235, 254, 255, 0.84) 76%,
+    rgba(255, 255, 255, 1) 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.variantLens:not(:disabled):hover {
+  transform: scale(1.022);
+  box-shadow: var(--shadow-pill-hover);
+}
+
+.variantLens:not(:disabled):active {
+  box-shadow: var(--shadow-press);
+}
+
+/* Variant: Glossy Liquid Azure Primary Button */
+.variantPrimary {
+  color: var(--text-inverse);
+  font-weight: 600;
+  background: var(--accent-grad);
+  box-shadow:
+    0 8px 18px rgba(16, 95, 206, 0.28),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.56),
+    inset 0 -2px 4px rgba(8, 42, 118, 0.26);
+}
+
+.variantPrimary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.2px;
+  pointer-events: none;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.75) 0%,
+    rgba(255, 255, 255, 0.12) 45%,
+    rgba(190, 232, 255, 0.55) 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.variantPrimary:not(:disabled):hover {
+  transform: scale(1.025);
+  filter: brightness(1.05);
+  box-shadow:
+    0 10px 22px rgba(16, 95, 206, 0.34),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.65),
+    inset 0 -2px 4px rgba(8, 42, 118, 0.26);
+}
+
+/* Variant: Liquid Crimson Danger Button */
+.variantDanger {
+  color: var(--text-inverse);
+  font-weight: 600;
+  background:
+    radial-gradient(ellipse at 55% -40%, rgba(255, 182, 200, 0.42), transparent 60%),
+    var(--danger-grad);
+  box-shadow:
+    0 6px 14px -2px rgba(153, 23, 57, 0.34),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.5),
+    inset 0 -3px 4px rgba(141, 6, 51, 0.5);
+}
+
+.variantDanger:not(:disabled):hover {
+  transform: scale(1.025);
+  filter: brightness(1.05);
+}
+
+/* Variant: Quiet Glass Ghost */
+.variantGhost {
+  color: var(--text-secondary);
+  background: transparent;
+}
+
+.variantGhost:not(:disabled):hover,
+.variantGhost.btnActive {
+  background: var(--glass-soft);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lens);
+}
+
+/* Sizes */
+.sizeSm {
+  height: 32px;
+  padding: 0 13px;
+  font-size: var(--text-sm);
+}
+
+.sizeMd {
+  height: 38px;
+  padding: 0 16px;
+  font-size: var(--text-body);
+}
+
+.sizeIcon {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+
+/* Sliding Liquid Glass Segmented Control (glider pill) */
+.segmented {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--count, 2), minmax(0, 1fr));
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background:
+    radial-gradient(ellipse at 16% -10%, rgba(255, 255, 255, 0.45), transparent 54%),
+    var(--glass-soft);
+  backdrop-filter: var(--mist);
+  -webkit-backdrop-filter: var(--mist);
+  box-shadow:
+    inset 0 1px 3px rgba(16, 44, 92, 0.10),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.72),
+    0 2px 6px rgba(14, 47, 127, 0.06);
+  isolation: isolate;
+}
+
+.segmented::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.2px;
+  pointer-events: none;
+  background: linear-gradient(
+    143deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 255, 255, 0.16) 45%,
+    rgba(230, 248, 255, 0.82) 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.glider {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / var(--count, 2));
+  border-radius: var(--radius-full);
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.72), transparent 55%),
+    var(--glass-tone);
+  box-shadow:
+    0 4px 9px -2px var(--glass-lift),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+    inset 0 -2px 4px rgba(166, 220, 255, 0.42);
+  transform: translateX(calc(100% * var(--pos, 0)));
+  transition: transform 360ms var(--wave);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.segOption {
+  position: relative;
+  z-index: 1;
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-weight: 550;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    color 220ms var(--ease-out),
+    transform 180ms var(--wave);
+}
+
+.segOption:hover:not(.segOptionActive) {
+  color: var(--text-primary);
+}
+
+.segOption:active {
+  transform: scale(0.95);
+}
+
+.segOptionActive {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.segSm .segOption {
+  height: 28px;
+  padding: 0 12px;
+}
+
+.segMd .segOption {
+  height: 32px;
+  padding: 0 15px;
+}
+
+/* Liquid Glass Toggle Switch (cyan-blue liquid wash + specular droplet bubble) */
+.switchWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.switchTrack {
+  position: relative;
+  width: 54px;
+  height: 30px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--glass-fill);
+  box-shadow:
+    0 5px 12px -4px var(--glass-lift),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.8),
+    inset 0 2px 4px rgba(20, 50, 108, 0.12);
+  display: inline-flex;
+  align-items: center;
+  transition: box-shadow var(--duration-normal) var(--curve);
+}
+
+.switchTrack::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  background: var(--liquid-blue-grad);
+  box-shadow:
+    inset 1px 1px 4px rgba(40, 73, 190, 0.35),
+    inset 0 -1px 3px rgba(72, 230, 255, 0.88);
+  opacity: 0.12;
+  transition: opacity 280ms var(--ease-out);
+}
+
+.switchTrack::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.4px;
+  pointer-events: none;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 255, 255, 0.14) 48%,
+    rgba(225, 250, 255, 0.92) 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.switchTrackOn::before {
+  opacity: 1;
+}
+
+.switchBubble {
+  position: relative;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  background:
+    radial-gradient(ellipse at 72% 82%, rgba(252, 255, 255, 0.7), rgba(175, 243, 255, 0.1) 62%),
+    linear-gradient(135deg, rgba(250, 252, 255, 0.92), rgba(232, 246, 255, 0.76));
+  box-shadow:
+    0 2px 6px rgba(21, 53, 120, 0.3),
+    inset 1px 1px 1px #ffffff,
+    inset -1px -1px 2px rgba(255, 255, 255, 0.65),
+    inset -2px -2px 5px rgba(57, 145, 238, 0.28);
+  transform: translateX(0);
+  transition:
+    transform 360ms cubic-bezier(0.24, 1.24, 0.4, 1),
+    filter 180ms var(--ease-out);
+}
+
+.switchBubble::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse 44% 25% at 35% 18%, rgba(255, 255, 255, 0.95), transparent),
+    radial-gradient(ellipse 54% 36% at 66% 90%, rgba(255, 255, 255, 0.65), transparent);
+  transform: rotate(-25deg);
+}
+
+.switchTrackOn .switchBubble {
+  transform: translateX(24px);
+}
+
+.switchTrack:hover .switchBubble {
+  filter: brightness(1.04);
+}
+
+.switchTrack:active .switchBubble {
+  transform: translateX(0) scale(1.08);
+}
+
+.switchTrackOn:active .switchBubble {
+  transform: translateX(24px) scale(1.08);
+}
+
+.switchLabelText {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  min-width: 42px;
+}
+
+/* Liquid Glass Pill Search Input (magnifying glass tilt + specular rim) */
+.searchPill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 8px 0 13px;
+  border-radius: var(--radius-full);
+  background:
+    radial-gradient(ellipse at 16% -10%, rgba(255, 255, 255, 0.52), transparent 54%),
+    var(--glass-fill);
+  backdrop-filter: var(--mist);
+  -webkit-backdrop-filter: var(--mist);
+  box-shadow:
+    0 5px 12px -5px var(--glass-lift),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.78),
+    inset 0 1.5px 3px rgba(16, 44, 92, 0.08),
+    inset 0 -2px 4px rgba(10, 124, 255, 0.09);
+  transition: box-shadow var(--duration-normal) var(--curve);
+}
+
+.searchPill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.3px;
+  pointer-events: none;
+  background: linear-gradient(
+    143deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(255, 255, 255, 0.14) 44%,
+    rgba(232, 252, 255, 0.88) 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.searchPill:focus-within {
+  box-shadow: var(--ring), var(--shadow-pill-hover);
+}
+
+.searchIcon {
+  display: inline-flex;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition:
+    transform 255ms var(--wave),
+    color 200ms var(--ease-out);
+}
+
+.searchPill:focus-within .searchIcon {
+  transform: rotate(-16deg);
+  color: var(--accent);
+}
+
+.searchField {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.searchField::placeholder {
+  color: var(--text-muted);
+}
+
+.searchField::-webkit-search-cancel-button {
+  display: none;
+}
+
+.searchClear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-full);
+  background: rgba(50, 71, 106, 0.16);
+  color: var(--text-primary);
+  flex-shrink: 0;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    transform var(--duration-fast) var(--wave);
+}
+
+.searchClear:hover {
+  background: rgba(50, 71, 106, 0.26);
+}
+
+.searchClear:active {
+  transform: scale(0.9);
+}
