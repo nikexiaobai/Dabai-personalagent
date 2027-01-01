@@ -13,6 +13,9 @@ build/
 data/sessions/*.jsonl
 data/traces/*.jsonl
 
+# Local docs (not uploaded to GitHub)
+docs/
+
 # OS & editor files
 .DS_Store
 Thumbs.db
